@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Cadence Plan backend. Uses the project's existing build system (Ant); pinned jars come
+     from tools/deps.txt via tools/bootstrap.(sh|ps1), which tools/ant.(sh|cmd) runs first. -->
+<project name="cadence-backend" default="dist" basedir=".">
+	<property name="root" location=".."/>
+	<property name="tools" location="${root}/.tools"/>
+	<property name="engine.dist" location="${root}/openproj_build/dist"/>
+	<property name="build" location="build"/>
+	<property name="dist" location="${build}/dist"/>
+	<property name="web.dist" location="${root}/web/dist"/>
+	<property name="port" value="8080"/>
+	<property name="projects" location="${root}/projects"/>
+
+	<path id="engine.cp">
+		<pathelement location="${engine.dist}/projectlibre.jar"/>
+		<fileset dir="${engine.dist}/lib" includes="*.jar" erroronmissingdir="false"/>
+		<fileset dir="${tools}/jaxb" includes="*.jar"/>
+	</path>
+	<path id="compile.cp">
+		<path refid="engine.cp"/>
+		<fileset dir="${tools}/backend" includes="*.jar"/>
+	</path>
+	<path id="test.cp">
+		<path refid="compile.cp"/>
+		<fileset dir="${tools}/ant" includes="junit-*.jar,hamcrest-*.jar"/>
+		<pathelement location="${build}/classes"/>
+		<pathelement location="${build}/test-classes"/>
+	</path>
+
+	<target name="engine" description="Build the unmodified ProjectLibre engine with its own build.xml">
+		<!-- forked: the original build resolves some paths against the working directory -->
+		<java classname="org.apache.tools.ant.launch.Launcher" fork="true" failonerror="true"
+			dir="${root}/openproj_build" taskname="engine">
+			<classpath><fileset dir="${tools}/ant" includes="ant-launcher-*.jar,ant-1*.jar"/></classpath>
+			<arg value="-lib"/><arg value="${tools}/ant"/>
+			<arg value="-noclasspath"/><arg value="-quiet"/>
+			<arg value="dist"/>
+		</java>
+	</target>
+
+	<target name="compile" depends="engine">
+		<mkdir dir="${build}/classes"/>
+		<javac srcdir="src/main/java" destdir="${build}/classes" classpathref="compile.cp"
+			release="17" encoding="UTF-8" includeantruntime="false" debug="on"/>
+		<copy todir="${build}/classes"><fileset dir="src/main/resources" erroronmissingdir="false"/></copy>
+	</target>
+
+	<target name="compile-tests" depends="compile">
+		<mkdir dir="${build}/test-classes"/>
+		<javac srcdir="src/test/java" destdir="${build}/test-classes" classpathref="test.cp"
+			release="17" encoding="UTF-8" includeantruntime="false" debug="on"/>
+		<!-- the original repository's own test, compiled unchanged -->
+		<javac srcdir="${root}/openproj_exchange/src" destdir="${build}/test-classes" classpathref="test.cp"
+			release="17" encoding="ISO-8859-1" includeantruntime="false" nowarn="on">
+			<include name="test/**/*.java"/>
+		</javac>
+	</target>
+
+	<target name="test" depends="compile-tests" description="Original tests + .pod round-trip tests">
+		<mkdir dir="${build}/test-reports"/>
+		<junit fork="yes" forkmode="once" haltonfailure="no" failureproperty="tests.failed"
+			printsummary="yes" dir="${root}/openproj_exchange">
+			<jvmarg value="-Djava.awt.headless=true"/>
+			<sysproperty key="cadence.root" value="${root}"/>
+			<classpath refid="test.cp"/>
+			<formatter type="plain" usefile="false"/>
+			<formatter type="xml"/>
+			<batchtest todir="${build}/test-reports">
+				<fileset dir="${build}/test-classes" includes="org/**/*Test.class" excludes="**/*$*.class"/>
+			</batchtest>
+		</junit>
+		<fail if="tests.failed" message="Tests failed (see ${build}/test-reports)"/>
+	</target>
+
+	<target name="dist" depends="compile" description="Backend jar + runtime lib folder">
+		<mkdir dir="${dist}/lib"/>
+		<copy todir="${dist}/lib" flatten="true">
+			<path refid="compile.cp"/>
+		</copy>
+		<manifestclasspath property="dist.cp" jarfile="${dist}/cadence-backend.jar">
+			<classpath><fileset dir="${dist}/lib" includes="*.jar"/></classpath>
+		</manifestclasspath>
+		<jar destfile="${dist}/cadence-backend.jar" basedir="${build}/classes">
+			<manifest>
+				<attribute name="Main-Class" value="org.cadenceplan.server.App"/>
+				<attribute name="Class-Path" value="${dist.cp}"/>
+			</manifest>
+			<metainf dir="${root}/openproj_build/license" includes="**"/>
+		</jar>
+	</target>
+
+	<target name="run" depends="dist" description="Start the API (add -Dstatic=... to serve the web UI)">
+		<property name="static" value=""/>
+		<java jar="${dist}/cadence-backend.jar" fork="true" dir="${root}">
+			<jvmarg value="-Djava.awt.headless=true"/>
+			<arg value="--port"/><arg value="${port}"/>
+			<arg value="--projects"/><arg value="${projects}"/>
+			<arg value="--static=${static}"/>
+		</java>
+	</target>
+
+	<target name="clean">
+		<delete dir="${build}"/>
+	</target>
+</project>

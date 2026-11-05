@@ -1,0 +1,185 @@
+package org.cadenceplan.server;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+
+import io.javalin.Javalin;
+import io.javalin.http.Context;
+import io.javalin.http.UploadedFile;
+
+import org.cadenceplan.engine.Dto;
+import org.cadenceplan.engine.Engine;
+import org.cadenceplan.engine.EngineException;
+import org.cadenceplan.engine.OpenProject;
+import org.cadenceplan.engine.Ops;
+
+/** REST API under /api. Every mutation answers with the recalculated project snapshot. */
+final class Api {
+	private final Engine engine;
+	private final Ops ops;
+	private final Path projects;
+
+	Api(Engine engine, Path projects) {
+		this.engine = engine;
+		this.ops = new Ops(engine);
+		this.projects = projects;
+	}
+
+	void register(Javalin app) {
+		app.exception(EngineException.NotFound.class, (e, ctx) -> error(ctx, 404, e.getMessage()));
+		app.exception(EngineException.class, (e, ctx) -> error(ctx, 400, e.getMessage()));
+		app.exception(IOException.class, (e, ctx) -> error(ctx, 500, e.getMessage()));
+
+		app.get("/api/health", ctx -> ctx.json(Map.of("status", "ok")));
+
+		// files in the projects folder
+		app.get("/api/files", ctx -> ctx.json(files()));
+
+		// project lifecycle
+		app.get("/api/projects", ctx -> {
+			List<Dto.ProjectInfo> out = new ArrayList<>();
+			for (OpenProject p : engine.list()) out.add(ops.snapshot(p.id()).project());
+			ctx.json(out);
+		});
+		app.post("/api/projects", ctx -> {
+			Map<?, ?> body = body(ctx);
+			ctx.status(201).json(ops.snapshot(engine.create(str(body, "name")).id()));
+		});
+		app.post("/api/projects/open", ctx -> {
+			String name = str(body(ctx), "file");
+			if (name == null) throw new EngineException("Falta 'file'");
+			ctx.json(ops.snapshot(engine.open(Engine.resolveInside(projects, name)).id()));
+		});
+		app.post("/api/projects/upload", this::upload);
+		app.get("/api/projects/{id}", ctx -> ctx.json(ops.snapshot(id(ctx))));
+		app.patch("/api/projects/{id}", ctx -> ctx.json(ops.renameProject(id(ctx), str(body(ctx), "name"))));
+		app.delete("/api/projects/{id}", ctx -> {
+			engine.close(engine.find(id(ctx)));
+			ctx.status(204);
+		});
+		app.post("/api/projects/{id}/save", this::save);
+		app.get("/api/projects/{id}/download", ctx -> download(ctx, ".pod", "application/octet-stream"));
+		app.get("/api/projects/{id}/export", ctx -> {
+			String format = ctx.queryParam("format");
+			if (format != null && !"xml".equals(format)) throw new EngineException("Formato no soportado: " + format);
+			download(ctx, ".xml", "application/xml");
+		});
+		app.post("/api/projects/{id}/recalculate", ctx -> ctx.json(ops.recalculate(id(ctx))));
+
+		// tasks
+		app.get("/api/projects/{id}/tasks", ctx -> ctx.json(ops.snapshot(id(ctx)).tasks()));
+		app.post("/api/projects/{id}/tasks", ctx -> {
+			Map<?, ?> b = body(ctx);
+			ctx.status(201).json(ops.addTask(id(ctx), str(b, "name"), num(b, "parentUid"), num(b, "afterUid")));
+		});
+		app.patch("/api/projects/{id}/tasks/{uid}", ctx -> ctx.json(ops.updateTask(id(ctx), uid(ctx), changes(ctx))));
+		app.delete("/api/projects/{id}/tasks/{uid}", ctx -> ctx.json(ops.deleteTasks(id(ctx), List.of(uid(ctx)))));
+		app.post("/api/projects/{id}/tasks/{uid}/indent", ctx -> {
+			Long delta = num(body(ctx), "delta");
+			ctx.json(ops.indentTasks(id(ctx), List.of(uid(ctx)), delta == null ? 1 : delta.intValue()));
+		});
+
+		// resources and assignments
+		app.get("/api/projects/{id}/resources", ctx -> ctx.json(ops.snapshot(id(ctx)).resources()));
+		app.post("/api/projects/{id}/resources", ctx -> ctx.status(201).json(ops.addResource(id(ctx), str(body(ctx), "name"))));
+		app.patch("/api/projects/{id}/resources/{uid}", ctx -> ctx.json(ops.updateResource(id(ctx), uid(ctx), changes(ctx))));
+		app.delete("/api/projects/{id}/resources/{uid}", ctx -> ctx.json(ops.deleteResource(id(ctx), uid(ctx))));
+		app.get("/api/projects/{id}/resources/{uid}/histogram", ctx -> ctx.json(ops.histogram(id(ctx), uid(ctx),
+				Long.parseLong(ctx.queryParam("start")), Long.parseLong(ctx.queryParam("end")),
+				Long.parseLong(ctx.queryParamAsClass("step", String.class).getOrDefault("86400000")))));
+		app.get("/api/projects/{id}/assignments", ctx -> ctx.json(ops.snapshot(id(ctx)).assignments()));
+	}
+
+	private void save(Context ctx) {
+		OpenProject p = engine.find(id(ctx));
+		String name = ctx.body().isBlank() ? null : str(body(ctx), "file");
+		Path target;
+		if (name != null) {
+			if (!name.toLowerCase().endsWith(".pod")) name = name + ".pod";
+			target = Engine.resolveInside(projects, name);
+		} else if (p.file() != null && p.file().startsWith(projects)) {
+			target = p.file();
+		} else {
+			target = Engine.resolveInside(projects, safeName(p.project().getName()) + ".pod");
+		}
+		engine.save(p, target);
+		ctx.json(ops.snapshot(p.id()));
+	}
+
+	private void upload(Context ctx) throws IOException {
+		UploadedFile f = ctx.uploadedFile("file");
+		if (f == null) throw new EngineException("Falta el archivo 'file'");
+		String name = Path.of(f.filename()).getFileName().toString();
+		String lower = name.toLowerCase();
+		if (!lower.endsWith(".pod") && !lower.endsWith(".xml")) throw new EngineException("Solo se aceptan .pod o .xml (MSPDI)");
+		Path target = Engine.resolveInside(projects, name);
+		try (InputStream in = f.content()) {
+			Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+		}
+		ctx.json(ops.snapshot(engine.open(target).id()));
+	}
+
+	private void download(Context ctx, String ext, String type) throws IOException {
+		OpenProject p = engine.find(id(ctx));
+		byte[] data = engine.bytes(p, ext);
+		String base = p.file() != null ? p.file().getFileName().toString().replaceFirst("(?i)\\.pod$", "")
+				: safeName(p.project().getName());
+		ctx.header("Content-Disposition", "attachment; filename=\"" + base + ext + "\"");
+		ctx.contentType(type).result(data);
+	}
+
+	private List<Dto.FileEntry> files() throws IOException {
+		List<Dto.FileEntry> out = new ArrayList<>();
+		try (DirectoryStream<Path> ds = Files.newDirectoryStream(projects, "*.{pod,POD,xml}")) {
+			for (Path f : ds)
+				out.add(new Dto.FileEntry(f.getFileName().toString(), Files.size(f), Files.getLastModifiedTime(f).toMillis()));
+		}
+		out.sort(Comparator.comparing(Dto.FileEntry::modified).reversed());
+		return out;
+	}
+
+	private static String safeName(String s) {
+		String n = s == null ? "" : s.replaceAll("[^\\p{L}\\p{N} ._-]", "").trim();
+		return n.isEmpty() ? "proyecto" : n;
+	}
+
+	private static String id(Context ctx) {
+		return ctx.pathParam("id");
+	}
+
+	private static long uid(Context ctx) {
+		return Long.parseLong(ctx.pathParam("uid"));
+	}
+
+	private static Map<?, ?> body(Context ctx) {
+		if (ctx.body().isBlank()) return Map.of();
+		return ctx.bodyAsClass(Map.class);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> changes(Context ctx) {
+		return (Map<String, Object>) ctx.bodyAsClass(Map.class);
+	}
+
+	private static String str(Map<?, ?> m, String k) {
+		Object v = m.get(k);
+		return v == null ? null : v.toString();
+	}
+
+	private static Long num(Map<?, ?> m, String k) {
+		Object v = m.get(k);
+		return v instanceof Number n ? n.longValue() : v == null ? null : Long.valueOf(v.toString());
+	}
+
+	private static void error(Context ctx, int status, String message) {
+		ctx.status(status).json(Map.of("error", message == null ? "Error" : message));
+	}
+}

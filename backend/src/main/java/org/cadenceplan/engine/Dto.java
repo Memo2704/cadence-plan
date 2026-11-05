@@ -1,0 +1,51 @@
+package org.cadenceplan.engine;
+
+import java.util.List;
+
+/**
+ * JSON shapes exchanged with the web UI. Dates are epoch milliseconds as stored by the
+ * engine (it keeps working times as GMT wall-clock, so the UI must render them in UTC).
+ * Durations and work are milliseconds of working time; "*Text" fields are the engine's
+ * own formatted strings, the same the desktop grid shows.
+ */
+public final class Dto {
+	private Dto() {
+	}
+
+	public record Snapshot(ProjectInfo project, List<Task> tasks, List<Resource> resources,
+			List<Assignment> assignments) {
+	}
+
+	public record ProjectInfo(String id, String name, String file, long start, long finish,
+			boolean dirty, double hoursPerDay, String manager, String notes) {
+	}
+
+	public record Task(long uid, long id, Long parentUid, int level, String wbs, String name,
+			long start, long finish, long duration, String durationText, double percentComplete,
+			boolean milestone, boolean summary, boolean critical, String predecessorsText,
+			List<Link> predecessors, String resourceNames, double cost, double workHours,
+			Long baselineStart, Long baselineFinish, Long actualStart, Long actualFinish,
+			String constraintText, String notes) {
+	}
+
+	public record Link(long predecessorUid, String type, long lag) {
+	}
+
+	public record Resource(long uid, long id, String name, String initials, String type,
+			String group, String email, double maxUnits, String standardRateText,
+			String costPerUseText, double workHours, double cost) {
+	}
+
+	public record Assignment(long taskUid, long resourceUid, double units, double workHours,
+			double cost) {
+	}
+
+	public record Bucket(long start, long end, double workHours, double capacityHours) {
+	}
+
+	public record Histogram(long resourceUid, String name, List<Bucket> buckets) {
+	}
+
+	public record FileEntry(String name, long size, long modified) {
+	}
+}
