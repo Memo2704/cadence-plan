@@ -46,7 +46,9 @@ public final class Engine {
 		System.setProperty("java.awt.headless", "true");
 		// Same bootstrap the desktop app performs in Main/StartupFactory, minus the GUI.
 		Environment.setStandAlone(true);
-		Environment.setVisible(false); // no Swing frames: progress monitors and alerts stay off
+		Environment.setVisible(false); // no Swing frames: progress monitors stay off
+		// Alert.* only checks batch mode: warnings go to the log, confirmations answer "OK"
+		Environment.setBatchMode(true);
 		com.projity.init.Init.initialize();
 		SessionFactory.getInstance().setJobQueue(new JobQueue("cadence-plan", false));
 	}
