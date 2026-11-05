@@ -1,7 +1,6 @@
 package org.cadenceplan.engine;
 
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -181,7 +180,7 @@ public final class Ops {
 		if (field.isReadOnly(node, model, null)) throw new EngineException("Campo de solo lectura: " + fieldId);
 		try {
 			if (field.isDate() && value instanceof Number n) {
-				model.setFieldValue(field, node, this, new Date(n.longValue()), null, NodeModel.NORMAL);
+				model.setFieldValue(field, node, this, Long.valueOf(n.longValue()), null, NodeModel.NORMAL);
 			} else if ("Field.percentComplete".equals(fieldId) && value instanceof Number n) {
 				model.setFieldValue(field, node, this, n.doubleValue(), null, NodeModel.NORMAL);
 			} else {

@@ -26,11 +26,13 @@ final class Api {
 	private final Engine engine;
 	private final Ops ops;
 	private final Path projects;
+	private final Path samples;
 
-	Api(Engine engine, Path projects) {
+	Api(Engine engine, Path projects, Path samples) {
 		this.engine = engine;
 		this.ops = new Ops(engine);
 		this.projects = projects;
+		this.samples = samples;
 	}
 
 	void register(Javalin app) {
@@ -41,7 +43,16 @@ final class Api {
 		app.get("/api/health", ctx -> ctx.json(Map.of("status", "ok")));
 
 		// files in the projects folder
-		app.get("/api/files", ctx -> ctx.json(files()));
+		app.get("/api/files", ctx -> ctx.json(files(projects)));
+		// bundled sample plans: copied into the projects folder first, never modified in place
+		app.get("/api/samples", ctx -> ctx.json(samples == null ? List.of() : files(samples)));
+		app.post("/api/samples/open", ctx -> {
+			if (samples == null) throw new EngineException.NotFound("No hay carpeta de ejemplos");
+			Path src = Engine.resolveInside(samples, String.valueOf(str(body(ctx), "file")));
+			Path dst = Engine.resolveInside(projects, src.getFileName().toString());
+			if (!Files.exists(dst)) Files.copy(src, dst);
+			ctx.json(ops.snapshot(engine.open(dst).id()));
+		});
 
 		// project lifecycle
 		app.get("/api/projects", ctx -> {
@@ -136,9 +147,10 @@ final class Api {
 		ctx.contentType(type).result(data);
 	}
 
-	private List<Dto.FileEntry> files() throws IOException {
+	private static List<Dto.FileEntry> files(Path dir) throws IOException {
 		List<Dto.FileEntry> out = new ArrayList<>();
-		try (DirectoryStream<Path> ds = Files.newDirectoryStream(projects, "*.{pod,POD,xml}")) {
+		if (!Files.isDirectory(dir)) return out;
+		try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir, "*.{pod,POD,xml}")) {
 			for (Path f : ds)
 				out.add(new Dto.FileEntry(f.getFileName().toString(), Files.size(f), Files.getLastModifiedTime(f).toMillis()));
 		}

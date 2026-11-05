@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.List;
 
 import com.projity.configuration.Configuration;
+import com.projity.datatype.Duration;
 import com.projity.field.Field;
 import com.projity.grouping.core.Node;
 import com.projity.grouping.core.model.NodeModel;
@@ -50,7 +51,10 @@ final class Mapper {
 		for (Object o : children) {
 			Node n = (Node) o;
 			if (!(n.getImpl() instanceof NormalTask t)) continue; // void rows, subproject placeholders
-			out.add(task(t, parentUid, level));
+			Dto.Task dto = task(t, parentUid, level);
+			if (dto.summary()) // rolled up like the desktop grid does (Field.getValue on the node)
+				dto = withRollup(dto, number("Field.cost", n, model), hours("Field.work", n, model));
+			out.add(dto);
 			for (Object a : t.getAssignments()) {
 				Assignment as = (Assignment) a;
 				if (as.getResource() instanceof ResourceImpl r && !as.isDefault())
@@ -74,6 +78,24 @@ final class Mapper {
 				t.getResourceNames(), t.getCost(), t.getWork() / HOUR, date(t.getBaselineStart()),
 				date(t.getBaselineFinish()), date(t.getActualStart()), date(t.getActualFinish()),
 				text("Field.constraintType", t), t.getNotes());
+	}
+
+	private static Dto.Task withRollup(Dto.Task t, Double cost, Double work) {
+		return new Dto.Task(t.uid(), t.id(), t.parentUid(), t.level(), t.wbs(), t.name(), t.start(), t.finish(),
+				t.duration(), t.durationText(), t.percentComplete(), t.milestone(), t.summary(), t.critical(),
+				t.predecessorsText(), t.predecessors(), t.resourceNames(), cost == null ? t.cost() : cost,
+				work == null ? t.workHours() : work, t.baselineStart(), t.baselineFinish(), t.actualStart(),
+				t.actualFinish(), t.constraintText(), t.notes());
+	}
+
+	private static Double number(String fieldId, Node n, NodeModel model) {
+		Object v = Configuration.getFieldFromId(fieldId).getValue(n, model, null);
+		return v instanceof Number num ? num.doubleValue() : null;
+	}
+
+	private static Double hours(String fieldId, Node n, NodeModel model) {
+		Object v = Configuration.getFieldFromId(fieldId).getValue(n, model, null);
+		return v instanceof Duration d ? Duration.millis(d.getEncodedMillis()) / HOUR : null;
 	}
 
 	static Dto.Resource resource(ResourceImpl r) {

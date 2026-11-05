@@ -18,7 +18,8 @@ import org.cadenceplan.engine.Engine;
 /**
  * Entry point. Options (flag or environment variable):
  * --host / CADENCE_HOST (default 127.0.0.1), --port / CADENCE_PORT (8080),
- * --projects / CADENCE_PROJECTS (./projects), --static / CADENCE_STATIC (built web UI, optional).
+ * --projects / CADENCE_PROJECTS (./projects), --static / CADENCE_STATIC (built web UI, optional),
+ * --samples / CADENCE_SAMPLES (./openproj_build/resources/samples, read-only).
  */
 public final class App {
 	public static void main(String[] args) throws Exception {
@@ -28,16 +29,18 @@ public final class App {
 		Path projects = Paths.get(opt.getOrDefault("projects", env("CADENCE_PROJECTS", "projects"))).toAbsolutePath().normalize();
 		String staticDir = opt.getOrDefault("static", env("CADENCE_STATIC", null));
 		if (staticDir != null && staticDir.isBlank()) staticDir = null;
+		Path samples = Paths.get(opt.getOrDefault("samples", env("CADENCE_SAMPLES", "openproj_build/resources/samples"))).toAbsolutePath().normalize();
 		Files.createDirectories(projects);
 
 		Engine engine = Engine.get();
-		Javalin app = create(engine, projects, staticDir == null ? null : Paths.get(staticDir).toAbsolutePath());
+		Javalin app = create(engine, projects, Files.isDirectory(samples) ? samples : null,
+				staticDir == null ? null : Paths.get(staticDir).toAbsolutePath());
 		app.start(host, port);
 		System.out.println("Cadence Plan API on http://" + host + ":" + port + "  (projects: " + projects + ")");
 		if (staticDir != null) System.out.println("Serving web UI from " + staticDir);
 	}
 
-	public static Javalin create(Engine engine, Path projects, Path staticDir) {
+	public static Javalin create(Engine engine, Path projects, Path samples, Path staticDir) {
 		Javalin app = Javalin.create(cfg -> {
 			cfg.showJavalinBanner = false;
 			cfg.http.maxRequestSize = 64L * 1024 * 1024;
@@ -49,7 +52,7 @@ public final class App {
 				cfg.spaRoot.addFile("/", staticDir.resolve("index.html").toString(), Location.EXTERNAL);
 			}
 		});
-		new Api(engine, projects).register(app);
+		new Api(engine, projects, samples).register(app);
 		return app;
 	}
 
