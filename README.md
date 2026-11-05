@@ -8,7 +8,7 @@ Interfaz web para planificar proyectos sobre el motor de **ProjectLibre / OpenPr
 
 | Área | Cambio |
 |---|---|
-| `openproj_*`, `projectlibre_*` | **Ningún `.java` modificado.** Solo `build.xml` y `build.properties`: `source/target=1.8`, `encoding=ISO-8859-1` y JAXB en el classpath, para compilar con JDK actuales. |
+| `openproj_*`, `projectlibre_*` | `build.xml` y `build.properties`: `source/target=1.8`, `encoding=ISO-8859-1` y JAXB en el classpath, para compilar con JDK actuales. Un único cambio en Java: un observador opcional en `com.projity.util.Alert` para que la web reciba los avisos del motor. Sin observador, el comportamiento del escritorio es idéntico (D-13). Ningún algoritmo modificado. |
 | `backend/` | Nuevo servidor HTTP (Javalin) que expone el motor por REST. Incluye tests de ida y vuelta de `.pod`. |
 | `web/` | Nueva SPA con React, TypeScript y Vite: cartera, tabla WBS, Gantt, recursos e histograma. Tema claro y oscuro. |
 | `tools/` | Wrapper mínimo de Ant y dependencias fijadas con SHA-1 (`tools/deps.txt`). |
@@ -68,7 +68,8 @@ Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por 
 
 - **Guardar** escribe el `.pod` en `./projects/` (configurable). **Guardar como…** pide un nombre dentro de esa carpeta.
 - **Descargar .pod** lo baja desde el navegador. **Exportar MS Project XML** genera un MSPDI.
-- **Abrir** acepta archivos de `./projects/`, subidas `.pod` o `.xml` (MSPDI) y copias de los ejemplos de `openproj_build/resources/samples/`. Los originales nunca se modifican.
+- **Abrir** acepta archivos de `./projects/`, subidas `.pod`, `.mpp` o `.xml` (MS Project, leídos con el `MicrosoftImporter` del motor) y copias de los ejemplos de `openproj_build/resources/samples/`. Los originales nunca se modifican. Un `.mpp` o `.xml` importado se guarda como `.pod`.
+- El motor no admite dos proyectos abiertos con el mismo nombre. Los proyectos nuevos se numeran ("Nuevo proyecto 2"), y abrir el mismo proyecto desde otro archivo da un aviso.
 
 ## Compatibilidad de .pod
 
@@ -83,6 +84,7 @@ El backend no tiene formato propio. Para abrir y guardar llama a `ProjectFactory
    - `PodRoundTripTest.samplesSurviveRoundTrip`: abre cada ejemplo, lo guarda, lo vuelve a abrir y compara tareas (jerarquía, fechas, duraciones, % completado, hitos, ruta crítica, dependencias con tipo y lag, asignaciones con unidades y trabajo, costo, línea base, notas) y recursos. También comprueba la estructura del archivo (serialización Java + sección XML de recuperación) y que lo lea `LocalFileImporter`, la clase que usa el escritorio.
    - `PodRoundTripTest.projectBuiltFromApiSurvivesRoundTrip`: crea un proyecto por la API con resumen, subtareas, dos recursos, asignaciones y una dependencia, y repite la misma comprobación.
    - `LegacySuiteTest`: ejecuta sin cambios el test original `MicrosoftImporterTest`.
+   - `UndoTest`, `EngineMessagesTest`, `ImportTest`: deshacer y rehacer, avisos del motor, nombres únicos e importación de `.mpp` y `.xml`.
 
 2. **Manual, con la app de escritorio:** guarda un proyecto desde la web y ábrelo en ProjectLibre 1.6.x:
 
@@ -100,14 +102,16 @@ La comparación es semántica, no byte a byte: el motor reserializa sus objetos 
 - **Gantt:** barras redondeadas, resúmenes, hitos, ruta crítica en rojo, % completado, flechas FS/SS/FF/SF, marcador de hoy, 6 niveles de zoom. Arrastrar una barra mueve la tarea (el motor crea la restricción "Iniciar no antes del"). Arrastrar el borde derecho cambia el fin.
 - **Recursos:** tabla editable (nombre, iniciales, grupo, capacidad, tasas) e histograma de carga frente a capacidad del calendario, calculado por el motor. En la vista Proyecto hay un panel inferior con el histograma alineado al Gantt.
 - **Cartera:** proyectos abiertos, carpeta de proyectos, ejemplos y subida de archivos.
+- **Deshacer/rehacer** (↶ ↷, Ctrl+Z, Ctrl+Y o Ctrl+Mayús+Z, y el menú Archivo con el nombre de la acción). Cada acción web es un paso, aunque toque tareas y recursos a la vez. Usa los `UndoController` del motor y guarda hasta 100 pasos por proyecto.
+- **Avisos del motor:** lo que en el escritorio sería un diálogo aparece como aviso. Las confirmaciones (por ejemplo, "¿esta tarea puede comenzar antes del inicio del proyecto?") el motor las acepta solo, la web lo dice y se pueden deshacer.
 - Tema claro y oscuro (se recuerda en el navegador). Diseño probado con zoom del navegador al 100, 150 y 200 %.
 
 ## Limitaciones conocidas
 
 - **Riesgo, Mi trabajo y Mi equipo** son marcadores: el motor no modela riesgos y no hay usuarios ni servidor de recursos (D-11).
-- **Sin deshacer/rehacer** en la web todavía. El motor tiene un `UndoController`, pero la API no lo expone.
-- Los **avisos y confirmaciones** del motor no llegan a la UI: van al log del backend y las confirmaciones se aceptan (D-05).
-- No hay web para: calendarios (edición), nivelación manual, vistas PERT/RBS, informes, subproyectos, importación MPP desde la UI (la API acepta `.xml`), campos personalizados, filtros y agrupaciones. Siguen disponibles en el motor y en el escritorio.
+- Las **confirmaciones** del motor no se preguntan antes: se aplican con la respuesta por defecto del modo sin GUI (Aceptar / No), y la web lo avisa después para poder deshacer (D-05, D-13).
+- No hay web para: calendarios (edición), nivelación manual, vistas PERT/RBS, informes, subproyectos, campos personalizados, filtros y agrupaciones. Siguen disponibles en el motor y en el escritorio.
+- El historial de deshacer vive en memoria: se pierde al cerrar el proyecto o reiniciar el backend, igual que en el escritorio.
 - Los textos de duración y tasas salen con los formatos del motor según el locale de la JVM (por ejemplo, "5 days" en inglés con locale `es`, igual que en el escritorio).
 - El **escritorio original** compila con JDK 21, pero para ejecutarlo en Java 11+ hay que añadir `.tools/jaxb/*` al classpath (ver el comando de arriba). Su empaquetado nativo (`rpm`, `deb`, `wix`, `mac`) no se ha probado.
 - Edición concurrente: un único usuario local. No hay bloqueo de archivos entre varias pestañas.
@@ -119,7 +123,7 @@ backend/            servidor Javalin (org.cadenceplan.engine / .server) y tests
 web/                SPA React + Vite
 tools/              wrapper de Ant, bootstrap de dependencias, helpers de scripts
 docs/               AUDIT.md, DECISIONS.md
-openproj_*/ projectlibre_*/   código original (CPAL), sin cambios en .java
+openproj_*/ projectlibre_*/   código original (CPAL); solo Alert.java tiene un cambio (D-13)
 projects/           carpeta de trabajo por defecto (ignorada por git)
 ```
 

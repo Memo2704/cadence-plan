@@ -20,15 +20,16 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - Las nuevas dependencias (Ant, JAXB, Javalin) no se versionan como binarios en el repo: se descargan de Maven Central con suma de comprobación. Los JARs originales de `openproj_contrib/lib` siguen donde estaban.
 - Requiere red la primera vez. Para usar un mirror interno: `MAVEN_REPO_URL=...`.
 
-## D-04 · Cambios en el código original: solo en el build
+## D-04 · Cambios en el código original: el build y un observador
 
-- No se modificó ningún `.java` de `openproj_*` ni de `projectlibre_*`. Los cambios se limitan a los `build.xml` y `build.properties`: source/target/encoding parametrizados y JAXB en el classpath.
+- Los cambios en `openproj_*` y `projectlibre_*` se limitan a los `build.xml` y `build.properties` (source/target/encoding parametrizados y JAXB en el classpath) y al observador de `Alert.java` (D-13). Ningún algoritmo de planificación se tocó.
 - El target sube de 1.5 a **1.8**, el mínimo que aceptan los javac actuales. Ejecutar la app de escritorio requiere ahora Java 8+, cuando antes bastaba Java 5. En Java 11+ hay que añadir JAXB al classpath del escritorio (ver README, Limitaciones).
 
 ## D-05 · Arranque headless del motor
 
 - `Engine` replica el arranque del escritorio sin GUI: `setStandAlone(true)`, `setVisible(false)` (sin monitores de progreso), `setBatchMode(true)` (sin diálogos), `Init.initialize()` y una `JobQueue` propia.
-- Con `setBatchMode(true)`, las confirmaciones del motor, como mover una tarea antes del inicio del proyecto, se responden "Aceptar". Los avisos quedan en el log del backend y no llegan a la UI.
+- Con `setBatchMode(true)`, las confirmaciones del motor, como mover una tarea antes del inicio del proyecto, se responden con el valor por defecto del modo sin GUI: `okCancel` acepta, `confirm` y `confirmYesNo` responden "No". Desde D-13 la web recibe el texto de cada aviso y de cada respuesta automática.
+- `UndoController.undo()` y `redo()` desactivan batch mode al terminar. El backend lo reactiva tras cada undo o redo (`UndoJournal`).
 - Todas las llamadas al modelo pasan por un único lock (`Engine.call`), porque el modelo no es thread-safe.
 
 ## D-06 · Edición mediante el sistema de campos del motor
@@ -68,3 +69,21 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - Por defecto escucha solo en `127.0.0.1`. Sin base de datos, sin telemetría, sin llamadas externas.
 - Los nombres de archivo de la API se reducen a su nombre base y se resuelven dentro de `projects/`, para evitar path traversal.
 - Los ejemplos se copian a `projects/` antes de abrirse y nunca se sobrescriben.
+
+## D-13 · Avisos del motor hacia la web (primer cambio en un `.java` del core)
+
+- **Contexto:** en batch mode, `Alert.warn(Object)` y `Alert.error(Object)` no hacen nada y las confirmaciones se responden en silencio. Avisos útiles (dependencia circular entre proyectos, duración fija, inicio antes del proyecto…) se perdían. Capturarlos desde fuera exigía trucos frágiles: leer stdout o sombrear la clase en el classpath.
+- **Decisión:** añadir a `com.projity.util.Alert` un `Observer` opcional (unas 30 líneas). Se llama solo cuando el aviso **no** se muestra como diálogo. En el escritorio nadie lo registra, así que su comportamiento no cambia. No toca ningún algoritmo.
+- **Uso:** `Engine` registra el observador y acumula los mensajes de cada llamada. Viajan en `Snapshot.messages`, o se añaden al texto del error si la operación falla. La web los muestra como aviso. Si fue una confirmación aceptada sola, ofrece Ctrl+Z.
+- Algunos textos de las traducciones originales traen errores de codificación: por ejemplo, `client_es.properties` tiene `ø` en lugar de `¿`. Se muestran tal cual, igual que en el escritorio.
+
+## D-14 · Deshacer/rehacer
+
+- Cada acción web (`Ops.mutate`) agrupa sus ediciones con `beginUpdate`/`endUpdate` de los `UndoController` del proyecto y del pool de recursos, que en el escritorio son dos pilas separadas. `UndoJournal` registra qué pilas tocó cada acción, para que un Ctrl+Z la revierta entera.
+- Las ediciones por texto (`Field.setText`) no generan undo por sí solas. El backend publica el mismo `ModelFieldEdit` que genera `NodeModel.setFieldValue`, con el valor anterior y el nuevo ya parseados por el motor.
+- Abrir o crear un proyecto limpia el historial. Una edición nueva vacía la pila de rehacer. Límite: 100 pasos.
+
+## D-15 · Una instancia por proyecto
+
+- `Project.equals` compara **por nombre** y el portfolio rechaza un segundo proyecto "igual": en el escritorio pregunta "el proyecto ya existe". Sin GUI, la respuesta "No" dejaba una instancia huérfana que no se podía guardar ni cerrar.
+- La web numera los proyectos nuevos ("Nuevo proyecto 2"), rechaza renombrar con un nombre ya abierto, reutiliza el proyecto si se vuelve a abrir el mismo archivo y da un error claro si se abre el mismo proyecto desde otro archivo. Cerrar un proyecto es ahora síncrono, porque el escritorio lo hace con un job asíncrono.

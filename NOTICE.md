@@ -26,7 +26,8 @@ Como exige el anexo B, la interfaz web muestra los dos logos arriba a la izquier
 
 ## Modificaciones del fork
 
-- `openproj_build`, `openproj_contrib`, `openproj_core`, `openproj_exchange`: `build.xml` y `build.properties` ajustados para compilar con JDK modernos. Sin cambios en fuentes Java.
+- `openproj_build`, `openproj_contrib`, `openproj_core`, `openproj_exchange`: `build.xml` y `build.properties` ajustados para compilar con JDK modernos.
+- `openproj_core/src/com/projity/util/Alert.java`: observador opcional de avisos (Cadence Plan, 2026). Sin efecto si no se registra ninguno.
 - Código nuevo: `backend/`, `web/`, `tools/`, `docs/`, `dev.*`, `run.*`.
 
 ## Dependencias añadidas (descargadas, no versionadas)
