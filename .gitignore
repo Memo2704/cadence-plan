@@ -10,3 +10,11 @@ openproj_contrib/openproj-contrib.jar
 openproj_contrib/openproj-reports.jar
 openproj_contrib/openproj-script.jar
 openproj_contrib/tmp/
+
+# Cadence Plan
+.tools/
+projects/
+backend/build/
+backend/lib/
+web/node_modules/
+web/dist/

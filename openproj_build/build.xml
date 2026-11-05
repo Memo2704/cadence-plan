@@ -10,12 +10,16 @@
 			<!--include name="openproj-exchange.jar" /-->
 			<include name="openproj-reports.jar" />
 		</fileset>
+		<!-- Cadence Plan: JAXB was removed from the JDK in 11; fetched by tools/bootstrap -->
+		<fileset dir="${jaxb.lib}" includes="*.jar" erroronmissingdir="false"/>
 	</path>
 	
 	<path id="compile-no_contrib_built.class.path">
 		<fileset dir="../openproj_contrib/lib">
 			<include name="**/*.jar" />
 		</fileset>
+		<!-- Cadence Plan: JAXB was removed from the JDK in 11; fetched by tools/bootstrap -->
+		<fileset dir="${jaxb.lib}" includes="*.jar" erroronmissingdir="false"/>
 	</path>
 	
  	<taskdef resource="net/sf/antcontrib/antcontrib.properties" classpath="../openproj_contrib/ant-lib/ant-contrib-1.jar"/>
@@ -44,8 +48,8 @@
 					classpathref="compile.class.path"
 					debug="off"
 					nowarn="on"
-					source="1.5"
-					target="1.5">
+					source="${javac.source}" encoding="${javac.encoding}"
+					target="${javac.target}">
 						<src path="${src_pl_core}" />
 						<src path="${src_core}" />
 						<src path="${src_ui}" />
@@ -63,8 +67,8 @@
 					classpathref="compile-no_contrib_built.class.path"
 					debug="off"
 					nowarn="on"
-					source="1.5"
-					target="1.5">
+					source="${javac.source}" encoding="${javac.encoding}"
+					target="${javac.target}">
 						<src path="${src_pl_core}" />
 						<src path="${src_core}" />
 						<src path="${src_ui}" />
