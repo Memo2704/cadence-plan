@@ -1,0 +1,200 @@
+import { forwardRef, useMemo, useRef, useState } from 'react';
+import type { Task } from '../api';
+import { ROW_H, type Row, windowOf } from '../rows';
+import type { Scale } from '../scale';
+import { DAY, formatDate } from '../time';
+
+export type DragKind = 'move' | 'resize';
+
+interface Props {
+  rows: Row[];
+  scale: Scale;
+  scrollTop: number;
+  viewportHeight: number;
+  selectedUid: number | null;
+  showBaseline: boolean;
+  onScroll: (top: number, left: number) => void;
+  onSelect: (uid: number) => void;
+  onDrag: (task: Task, kind: DragKind, days: number) => void;
+}
+
+interface Drag {
+  uid: number;
+  kind: DragKind;
+  x0: number;
+  dx: number;
+}
+
+const HEAD = 52;
+const BAR_H = 14;
+
+export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref) {
+  const { rows, scale, scrollTop, viewportHeight, selectedUid } = props;
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const moved = useRef(false);
+  const { first, last } = windowOf(rows.length, scrollTop, viewportHeight);
+  const height = rows.length * ROW_H;
+
+  const rowOf = useMemo(() => {
+    const m = new Map<number, number>();
+    rows.forEach((r, i) => r.kind === 'task' && m.set(r.task.uid, i));
+    return m;
+  }, [rows]);
+
+  const shift = (t: Task) => (drag && drag.uid === t.uid ? Math.round(drag.dx / scale.pxPerDay) * DAY : 0);
+  const barStart = (t: Task) => t.start + (drag?.kind === 'move' ? shift(t) : 0);
+  const barEnd = (t: Task) => t.finish + shift(t);
+
+  const links = [];
+  for (let i = first; i < last; i++) {
+    const r = rows[i];
+    if (r.kind !== 'task') continue;
+    for (const l of r.task.predecessors) {
+      const pi = rowOf.get(l.predecessorUid);
+      if (pi === undefined) continue;
+      const pr = rows[pi];
+      if (pr.kind !== 'task') continue;
+      links.push(<path key={`${l.predecessorUid}-${r.task.uid}`} className="link" d={linkPath(pr.task, pi, r.task, i, l.type)} markerEnd="url(#arrow)" />);
+    }
+  }
+  // links whose successor is below the window but predecessor is inside
+  for (let i = last; i < rows.length && i < last + 200; i++) {
+    const r = rows[i];
+    if (r.kind !== 'task') continue;
+    for (const l of r.task.predecessors) {
+      const pi = rowOf.get(l.predecessorUid);
+      if (pi === undefined || pi < first || pi >= last) continue;
+      const pr = rows[pi];
+      if (pr.kind === 'task')
+        links.push(<path key={`${l.predecessorUid}-${r.task.uid}`} className="link" d={linkPath(pr.task, pi, r.task, i, l.type)} markerEnd="url(#arrow)" />);
+    }
+  }
+
+  function linkPath(p: Task, pi: number, s: Task, si: number, type: string) {
+    const fromEnd = type === 'FS' || type === 'FF';
+    const toEnd = type === 'FF' || type === 'SF';
+    const x1 = scale.x(fromEnd ? barEnd(p) : barStart(p));
+    const x2 = scale.x(toEnd ? barEnd(s) : barStart(s)) + (toEnd ? 4 : -4);
+    const y1 = pi * ROW_H + ROW_H / 2;
+    const y2 = si * ROW_H + ROW_H / 2;
+    const out = fromEnd ? x1 + 8 : x1 - 8;
+    if (!toEnd && x2 >= out + 4 && fromEnd) return `M${x1},${y1} H${out} V${y2} H${x2}`;
+    const mid = y1 + (y2 > y1 ? ROW_H / 2 : -ROW_H / 2);
+    const back = toEnd ? x2 + 8 : x2 - 8;
+    return `M${x1},${y1} H${out} V${mid} H${back} V${y2} H${x2}`;
+  }
+
+  const onPointerDown = (e: React.PointerEvent, t: Task) => {
+    props.onSelect(t.uid);
+    if (t.summary || e.button !== 0) return;
+    const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
+    const kind: DragKind = !t.milestone && e.clientX > rect.right - 8 ? 'resize' : 'move';
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    moved.current = false;
+    setDrag({ uid: t.uid, kind, x0: e.clientX, dx: 0 });
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!drag) return;
+    moved.current = true;
+    setDrag({ ...drag, dx: e.clientX - drag.x0 });
+  };
+  const onPointerUp = (t: Task) => {
+    if (!drag) return;
+    const days = Math.round(drag.dx / scale.pxPerDay);
+    setDrag(null);
+    if (moved.current && days !== 0) props.onDrag(t, drag.kind, days);
+  };
+
+  const today = Date.now();
+  return (
+    <div className="gantt scroll" ref={ref} onScroll={(e) => props.onScroll(e.currentTarget.scrollTop, e.currentTarget.scrollLeft)}>
+      <svg className="gantt-head" width={scale.width} height={HEAD} role="presentation">
+        {scale.top.map((t, i) => (
+          <g key={i}>
+            <rect x={t.x} y={0} width={t.w} height={HEAD / 2} className="tier" />
+            <text x={t.x + 6} y={HEAD / 4 + 4} className="tier-label">{t.w > 40 ? t.label : ''}</text>
+          </g>
+        ))}
+        {scale.bottom.map((t, i) => (
+          <g key={i}>
+            <rect x={t.x} y={HEAD / 2} width={t.w} height={HEAD / 2} className="tier" />
+            <text x={t.x + t.w / 2} y={(HEAD * 3) / 4 + 4} className="tier-label" textAnchor="middle">{t.w >= 16 ? t.label : ''}</text>
+          </g>
+        ))}
+      </svg>
+      <svg width={scale.width} height={height} className="gantt-body" role="img" aria-label="Diagrama de Gantt">
+        <defs>
+          <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L8,4 L0,8 z" className="arrowhead" />
+          </marker>
+        </defs>
+        {scale.weekends.map((w, i) => <rect key={i} x={w.x} y={0} width={w.w} height={height} className="weekend" />)}
+        {rows.slice(first, last).map((r, i) => {
+          const y = (first + i) * ROW_H;
+          return r.kind === 'task' && r.task.uid === selectedUid ? <rect key="sel" x={0} y={y} width={scale.width} height={ROW_H} className="row-selected" /> : null;
+        })}
+        {today > scale.t0 && today < scale.t1 && (
+          <g>
+            <line x1={scale.x(today)} x2={scale.x(today)} y1={0} y2={height} className="today" />
+            <title>Hoy · {formatDate(today)}</title>
+          </g>
+        )}
+        <g>{links}</g>
+        {rows.slice(first, last).map((r, i) => {
+          const idx = first + i;
+          const y = idx * ROW_H;
+          if (r.kind === 'assignment') {
+            const x1 = scale.x(r.task.start);
+            const x2 = scale.x(r.task.finish);
+            return <rect key={r.key} x={x1} y={y + ROW_H / 2 - 3} width={Math.max(2, x2 - x1)} height={6} rx={3} className="bar-assignment" />;
+          }
+          const t = r.task;
+          const x1 = scale.x(barStart(t));
+          const x2 = scale.x(barEnd(t));
+          const w = Math.max(3, x2 - x1);
+          const by = y + (ROW_H - BAR_H) / 2;
+          const label = props.showBaseline ? '' : t.resourceNames ?? '';
+          const tip = `${t.name}\n${formatDate(t.start)} → ${formatDate(t.finish)}${t.durationText ? ` (${t.durationText})` : ''}`;
+          return (
+            <g key={r.key} className={`task${t.critical ? ' critical' : ''}${t.uid === selectedUid ? ' selected' : ''}`}>
+              {props.showBaseline && t.baselineStart && t.baselineFinish && (
+                <rect x={scale.x(t.baselineStart)} y={by + BAR_H + 1} width={Math.max(2, scale.x(t.baselineFinish) - scale.x(t.baselineStart))} height={4} rx={2} className="bar-baseline" />
+              )}
+              {t.milestone ? (
+                <path
+                  d={`M${x1},${by - 1} l8,8 l-8,8 l-8,-8 z`}
+                  className="milestone"
+                  onPointerDown={(e) => onPointerDown(e, t)}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={() => onPointerUp(t)}
+                >
+                  <title>{tip}</title>
+                </path>
+              ) : t.summary ? (
+                <path
+                  d={`M${x1},${by + 2} H${x1 + w} V${by + 12} l-5,-5 H${x1 + 5} l-5,5 z`}
+                  className="summary-bar"
+                  onPointerDown={(e) => onPointerDown(e, t)}
+                >
+                  <title>{tip}</title>
+                </path>
+              ) : (
+                <g onPointerDown={(e) => onPointerDown(e, t)} onPointerMove={onPointerMove} onPointerUp={() => onPointerUp(t)} className="bar-group">
+                  <rect x={x1} y={by} width={w} height={BAR_H} rx={BAR_H / 2} className="bar" />
+                  {t.percentComplete > 0 && (
+                    <rect x={x1} y={by} width={w * Math.min(1, t.percentComplete)} height={BAR_H} rx={BAR_H / 2} className="bar-progress" />
+                  )}
+                  <rect x={x1 + w - 6} y={by} width={8} height={BAR_H} className="bar-handle" />
+                  <title>{tip}</title>
+                </g>
+              )}
+              {label && scale.pxPerDay >= 4 && (
+                <text x={x2 + (t.milestone ? 12 : 6)} y={y + ROW_H / 2 + 4} className="bar-label">{label}</text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+});
