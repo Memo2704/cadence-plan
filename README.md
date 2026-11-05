@@ -1,19 +1,128 @@
-# projectlibre
+# Cadence Plan
 
-The Open Source replacement of Microsoft Project
+Interfaz web para planificar proyectos sobre el motor de **ProjectLibre / OpenProj**. El backend Java se arranca desde la terminal y la aplicación se usa en el navegador. Lee y escribe archivos `.pod` con las mismas clases que la versión de escritorio.
 
-![ProjectLibre_Gantt_Chart_Ribbon_UI](http://a.fsdn.com/con/app/proj/projectlibre/screenshots/ProjectLibre_Gantt.jpeg)
+> **Es un fork.** Cadence Plan deriva de [smartqubit/projectlibre](https://github.com/smartqubit/projectlibre), una copia del código de ProjectLibre 1.6.2, que a su vez actualiza OpenProj de Projity. No está afiliado ni respaldado por ProjectLibre, Inc. ni por Projity, Inc. El código original se distribuye bajo la **CPAL 1.0**. Ver [NOTICE.md](NOTICE.md) y [docs/DECISIONS.md](docs/DECISIONS.md) (D-01).
 
-Features
---------
+## Qué cambió respecto al original
 
-* Microsoft Project replacement
-* Gantt Chart
-* New and updated version of OpenProj with hundreds of updates/bug fixes
-* Earned Value Costing
-* PERT Charts
-* Project Management software
-* RBS Chart
-* New version of OpenProj
+| Área | Cambio |
+|---|---|
+| `openproj_*`, `projectlibre_*` | **Ningún `.java` modificado.** Solo `build.xml` y `build.properties`: `source/target=1.8`, `encoding=ISO-8859-1` y JAXB en el classpath, para compilar con JDK actuales. |
+| `backend/` | Nuevo servidor HTTP (Javalin) que expone el motor por REST. Incluye tests de ida y vuelta de `.pod`. |
+| `web/` | Nueva SPA con React, TypeScript y Vite: cartera, tabla WBS, Gantt, recursos e histograma. Tema claro y oscuro. |
+| `tools/` | Wrapper mínimo de Ant y dependencias fijadas con SHA-1 (`tools/deps.txt`). |
+| `dev.*`, `run.*` | Scripts para el modo desarrollo y el modo ejecución. |
+| `docs/` | [AUDIT.md](docs/AUDIT.md) (auditoría del repo original) y [DECISIONS.md](docs/DECISIONS.md). |
+| `README.md` | Sustituido. El original era texto promocional del producto comercial. |
 
-Follow @projectlibre
+## Requisitos
+
+- **Java JDK 17 o superior.** Probado con Temurin 21. `java` debe estar en el `PATH`, o definido `JAVA_HOME`.
+- **Node.js 18 o superior** con npm. Probado con Node 24.
+- Conexión a internet la primera vez, para descargar desde Maven Central y npm: Ant, JAXB, Javalin y los paquetes de npm. Se guardan en `.tools/` y `web/node_modules/`.
+- **No** hace falta instalar Ant ni Maven.
+
+## Uso rápido
+
+### Modo ejecución (para usar la app sin tocar código)
+
+Compila el frontend, lo sirve desde el backend y abre http://localhost:8080.
+
+```bash
+./run.sh
+```
+
+```bat
+run.bat
+```
+
+### Modo desarrollo
+
+Backend en http://localhost:8080 y Vite con recarga en caliente en http://localhost:3000 (redirige `/api` al backend). Abre el navegador.
+
+```bash
+./dev.sh
+```
+
+```bat
+dev.bat
+```
+
+`Ctrl+C` detiene ambos procesos.
+
+### Comandos sueltos
+
+```bash
+tools/ant.sh -f backend/build.xml dist    # motor original + backend → backend/build/dist/
+tools/ant.sh -f backend/build.xml test    # tests originales + ida y vuelta .pod
+tools/ant.sh -f backend/build.xml run     # solo la API en :8080
+cd web && npm ci && npm run build         # frontend → web/dist/
+```
+
+En Windows, usa `tools\ant.cmd` en lugar de `tools/ant.sh`.
+
+Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por defecto `127.0.0.1`), `--port`/`CADENCE_PORT` (`8080`), `--projects`/`CADENCE_PROJECTS` (`./projects`), `--static`/`CADENCE_STATIC` (carpeta del frontend compilado) y `--samples`/`CADENCE_SAMPLES`.
+
+## Dónde se guardan los archivos
+
+- **Guardar** escribe el `.pod` en `./projects/` (configurable). **Guardar como…** pide un nombre dentro de esa carpeta.
+- **Descargar .pod** lo baja desde el navegador. **Exportar MS Project XML** genera un MSPDI.
+- **Abrir** acepta archivos de `./projects/`, subidas `.pod` o `.xml` (MSPDI) y copias de los ejemplos de `openproj_build/resources/samples/`. Los originales nunca se modifican.
+
+## Compatibilidad de .pod
+
+El backend no tiene formato propio. Para abrir y guardar llama a `ProjectFactory.openProject` y `saveProject` con `LocalFileImporter`, igual que el menú Archivo del escritorio. Para verificarlo:
+
+1. **Tests automáticos:**
+
+   ```bash
+   tools/ant.sh -f backend/build.xml test
+   ```
+
+   - `PodRoundTripTest.samplesSurviveRoundTrip`: abre cada ejemplo, lo guarda, lo vuelve a abrir y compara tareas (jerarquía, fechas, duraciones, % completado, hitos, ruta crítica, dependencias con tipo y lag, asignaciones con unidades y trabajo, costo, línea base, notas) y recursos. También comprueba la estructura del archivo (serialización Java + sección XML de recuperación) y que lo lea `LocalFileImporter`, la clase que usa el escritorio.
+   - `PodRoundTripTest.projectBuiltFromApiSurvivesRoundTrip`: crea un proyecto por la API con resumen, subtareas, dos recursos, asignaciones y una dependencia, y repite la misma comprobación.
+   - `LegacySuiteTest`: ejecuta sin cambios el test original `MicrosoftImporterTest`.
+
+2. **Manual, con la app de escritorio:** guarda un proyecto desde la web y ábrelo en ProjectLibre 1.6.x:
+
+   ```bash
+   java -cp "openproj_build/dist/projectlibre.jar:openproj_build/dist/lib/*:.tools/jaxb/*" com.projity.main.Main "projects/Mi proyecto.pod"
+   ```
+
+   En Windows, separa el classpath con `;`. También puedes abrirlo con un ProjectLibre instalado.
+
+La comparación es semántica, no byte a byte: el motor reserializa sus objetos y renumera identificadores al cargar, así que dos guardados del mismo proyecto nunca son idénticos a nivel de bytes.
+
+## Funciones de la interfaz
+
+- **Proyecto:** tabla WBS con indentación, expandir y contraer, virtualización y edición en línea (doble clic o F2; Enter confirma; Esc cancela). Teclado: ↑/↓ seleccionar, Insert nueva tarea, Supr borrar, Tab/Mayús+Tab indentar, ←/→ contraer/expandir. Chips de vista: **Entrada**, **Seguimiento**, **Línea base** (barra gris de línea base), **Costo** y **Uso** (filas de asignación).
+- **Gantt:** barras redondeadas, resúmenes, hitos, ruta crítica en rojo, % completado, flechas FS/SS/FF/SF, marcador de hoy, 6 niveles de zoom. Arrastrar una barra mueve la tarea (el motor crea la restricción "Iniciar no antes del"). Arrastrar el borde derecho cambia el fin.
+- **Recursos:** tabla editable (nombre, iniciales, grupo, capacidad, tasas) e histograma de carga frente a capacidad del calendario, calculado por el motor. En la vista Proyecto hay un panel inferior con el histograma alineado al Gantt.
+- **Cartera:** proyectos abiertos, carpeta de proyectos, ejemplos y subida de archivos.
+- Tema claro y oscuro (se recuerda en el navegador). Diseño probado con zoom del navegador al 100, 150 y 200 %.
+
+## Limitaciones conocidas
+
+- **Riesgo, Mi trabajo y Mi equipo** son marcadores: el motor no modela riesgos y no hay usuarios ni servidor de recursos (D-11).
+- **Sin deshacer/rehacer** en la web todavía. El motor tiene un `UndoController`, pero la API no lo expone.
+- Los **avisos y confirmaciones** del motor no llegan a la UI: van al log del backend y las confirmaciones se aceptan (D-05).
+- No hay web para: calendarios (edición), nivelación manual, vistas PERT/RBS, informes, subproyectos, importación MPP desde la UI (la API acepta `.xml`), campos personalizados, filtros y agrupaciones. Siguen disponibles en el motor y en el escritorio.
+- Los textos de duración y tasas salen con los formatos del motor según el locale de la JVM (por ejemplo, "5 days" en inglés con locale `es`, igual que en el escritorio).
+- El **escritorio original** compila con JDK 21, pero para ejecutarlo en Java 11+ hay que añadir `.tools/jaxb/*` al classpath (ver el comando de arriba). Su empaquetado nativo (`rpm`, `deb`, `wix`, `mac`) no se ha probado.
+- Edición concurrente: un único usuario local. No hay bloqueo de archivos entre varias pestañas.
+
+## Estructura
+
+```
+backend/            servidor Javalin (org.cadenceplan.engine / .server) y tests
+web/                SPA React + Vite
+tools/              wrapper de Ant, bootstrap de dependencias, helpers de scripts
+docs/               AUDIT.md, DECISIONS.md
+openproj_*/ projectlibre_*/   código original (CPAL), sin cambios en .java
+projects/           carpeta de trabajo por defecto (ignorada por git)
+```
+
+## Licencia
+
+El código original y sus modificaciones están bajo la CPAL 1.0. Ver `openproj_build/license/`. El código nuevo de `backend/`, `web/` y `tools/` se distribuye en este fork bajo los mismos términos, con las obligaciones de atribución de [NOTICE.md](NOTICE.md).
