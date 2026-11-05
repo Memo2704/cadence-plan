@@ -1,11 +1,13 @@
-# Windows implementation of dev.bat / run.bat. Stops the backend when the script ends.
+﻿# Windows implementation of dev.bat / run.bat. Stops the backend when the script ends.
 param([ValidateSet('dev', 'run')][string]$Mode = 'run')
-$ErrorActionPreference = 'Stop'
+# 'Continue': native tools (java -version, npm) write to stderr; failures are checked via exit codes
+$ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 $java = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\java.exe' } else { 'java' }
-try { $ver = & $java -version 2>&1 | Select-Object -First 1 } catch { throw 'Falta Java 17 o superior (JDK). Instálalo o define JAVA_HOME.' }
+$ver = try { (& $java -version 2>&1 | Select-Object -First 1) | Out-String } catch { '' }
+if (-not $ver -or $LASTEXITCODE -ne 0) { throw 'Falta Java 17 o superior (JDK). Instálalo o define JAVA_HOME.' }
 if ("$ver" -match 'version "(\d+)' -and [int]$Matches[1] -lt 17) { throw "Se necesita Java 17+, encontrado: $ver" }
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'Falta Node.js 18 o superior.' }
 
@@ -39,10 +41,10 @@ try {
 
   if ($Mode -eq 'dev') {
     Push-Location web
-    npx vite --open
+    if ($env:CADENCE_NO_BROWSER) { npx vite } else { npx vite --open }
     Pop-Location
   } else {
-    Start-Process 'http://localhost:8080'
+    if (-not $env:CADENCE_NO_BROWSER) { Start-Process 'http://localhost:8080' }
     Write-Host 'Cadence Plan en http://localhost:8080 - Ctrl+C para salir'
     $backend.WaitForExit()
   }

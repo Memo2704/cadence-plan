@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Development mode: backend on http://localhost:8080, Vite on http://localhost:3000 (proxies /api).
-# Opens the browser. Ctrl+C stops both.
+# Opens the browser (set CADENCE_NO_BROWSER=1 to skip). Ctrl+C stops both.
 set -eu
 cd "$(dirname "$0")"
 . ./tools/common.sh
@@ -15,4 +15,4 @@ trap 'kill $BACKEND 2>/dev/null || true' EXIT INT TERM
 wait_for_backend 8080
 
 cd web
-npx vite --open
+if [ -n "${CADENCE_NO_BROWSER:-}" ]; then npx vite; else npx vite --open; fi

@@ -21,6 +21,7 @@ wait_for_backend() {
 }
 
 open_browser() {
+  [ -n "${CADENCE_NO_BROWSER:-}" ] && return 0
   if command -v xdg-open >/dev/null 2>&1; then xdg-open "$1" >/dev/null 2>&1 || true
   elif command -v open >/dev/null 2>&1; then open "$1"
   elif command -v cmd.exe >/dev/null 2>&1; then cmd.exe /c start "" "$1"
