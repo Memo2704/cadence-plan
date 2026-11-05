@@ -12,6 +12,7 @@ import com.projity.grouping.core.model.NodeModel;
 import com.projity.pm.resource.ResourceImpl;
 import com.projity.pm.task.NormalTask;
 import com.projity.pm.task.Project;
+import com.projity.undo.ModelFieldEdit;
 
 /**
  * Edits go through the same NodeModel / Field calls the desktop spreadsheet uses
@@ -49,10 +50,45 @@ public final class Ops {
 		return engine.call(() -> Mapper.snapshot(engine.find(id)));
 	}
 
+	/** Runs an edit as one undoable step and answers with the recalculated project. */
+	private Dto.Snapshot mutate(String id, String label, Edit edit) {
+		return engine.call(() -> {
+			OpenProject p = engine.find(id);
+			p.journal().record(label, () -> {
+				edit.apply(p);
+				return null;
+			});
+			return Mapper.snapshot(p);
+		});
+	}
+
+	@FunctionalInterface
+	private interface Edit {
+		void apply(OpenProject p) throws Exception;
+	}
+
+	public Dto.Snapshot undo(String id) {
+		return engine.call(() -> {
+			OpenProject p = engine.find(id);
+			if (!p.journal().undo()) throw new EngineException("No hay nada que deshacer");
+			return Mapper.snapshot(p);
+		});
+	}
+
+	public Dto.Snapshot redo(String id) {
+		return engine.call(() -> {
+			OpenProject p = engine.find(id);
+			if (!p.journal().redo()) throw new EngineException("No hay nada que rehacer");
+			return Mapper.snapshot(p);
+		});
+	}
+
 	public Dto.Snapshot renameProject(String id, String name) {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
-			p.project().setName(name);
+			if (name == null || name.isBlank()) throw new EngineException("El nombre no puede estar vacío");
+			if (engine.nameTaken(name.trim(), p)) throw new EngineException("Ya hay otro proyecto abierto llamado «" + name.trim() + "»");
+			p.project().setName(name.trim());
 			p.project().setGroupDirty(true);
 			return Mapper.snapshot(p);
 		});
@@ -60,8 +96,7 @@ public final class Ops {
 
 	/** Inserts a task after {@code afterUid} (or at the end of {@code parentUid}'s children). */
 	public Dto.Snapshot addTask(String id, String name, Long parentUid, Long afterUid) {
-		return engine.call(() -> {
-			OpenProject p = engine.find(id);
+		return mutate(id, "Insertar tarea", p -> {
 			NodeModel model = p.project().getTaskOutline();
 			Node parent = parentUid == null ? (Node) model.getRoot() : taskNode(p.project(), parentUid);
 			int position = -1;
@@ -75,13 +110,11 @@ public final class Ops {
 			Field nameField = Configuration.getFieldFromId("Field.name");
 			model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
 					name == null || name.isBlank() ? "Nueva tarea" : name, null, NodeModel.NORMAL);
-			return Mapper.snapshot(p);
 		});
 	}
 
 	public Dto.Snapshot updateTask(String id, long uid, Map<String, Object> changes) {
-		return engine.call(() -> {
-			OpenProject p = engine.find(id);
+		return mutate(id, "Editar tarea", p -> {
 			Node node = taskNode(p.project(), uid);
 			NodeModel model = p.project().getTaskOutline();
 			for (Map.Entry<String, Object> c : changes.entrySet()) {
@@ -89,34 +122,28 @@ public final class Ops {
 				if (fieldId == null) throw new EngineException("Campo de tarea no editable: " + c.getKey());
 				setField(model, node, fieldId, c.getValue());
 			}
-			return Mapper.snapshot(p);
 		});
 	}
 
 	public Dto.Snapshot deleteTasks(String id, List<Long> uids) {
-		return engine.call(() -> {
-			OpenProject p = engine.find(id);
+		return mutate(id, "Eliminar tarea", p -> {
 			List<Node> nodes = new ArrayList<>();
 			for (Long uid : uids) nodes.add(taskNode(p.project(), uid));
 			p.project().getTaskOutline().remove(nodes, NodeModel.NORMAL);
-			return Mapper.snapshot(p);
 		});
 	}
 
 	public Dto.Snapshot indentTasks(String id, List<Long> uids, int delta) {
-		return engine.call(() -> {
-			OpenProject p = engine.find(id);
+		return mutate(id, "Cambiar sangría", p -> {
 			NodeModel model = p.project().getTaskOutline();
 			List<Node> nodes = new ArrayList<>();
 			for (Long uid : uids) nodes.add(taskNode(p.project(), uid));
 			model.getHierarchy().indent(nodes, delta < 0 ? -1 : 1, model, NodeModel.NORMAL);
-			return Mapper.snapshot(p);
 		});
 	}
 
 	public Dto.Snapshot addResource(String id, String name) {
-		return engine.call(() -> {
-			OpenProject p = engine.find(id);
+		return mutate(id, "Añadir recurso", p -> {
 			NodeModel model = p.project().getResourcePool().getResourceOutline();
 			Node root = (Node) model.getRoot();
 			Node voidNode = model.newNode(root, root.getChildCount(), NodeModel.NORMAL);
@@ -124,13 +151,11 @@ public final class Ops {
 			model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
 					name == null || name.isBlank() ? "Nuevo recurso" : name, null, NodeModel.NORMAL);
 			p.project().setGroupDirty(true);
-			return Mapper.snapshot(p);
 		});
 	}
 
 	public Dto.Snapshot updateResource(String id, long uid, Map<String, Object> changes) {
-		return engine.call(() -> {
-			OpenProject p = engine.find(id);
+		return mutate(id, "Editar recurso", p -> {
 			NodeModel model = p.project().getResourcePool().getResourceOutline();
 			Node node = resourceNode(p.project(), uid);
 			for (Map.Entry<String, Object> c : changes.entrySet()) {
@@ -139,17 +164,14 @@ public final class Ops {
 				setField(model, node, fieldId, c.getValue());
 			}
 			p.project().setGroupDirty(true);
-			return Mapper.snapshot(p);
 		});
 	}
 
 	public Dto.Snapshot deleteResource(String id, long uid) {
-		return engine.call(() -> {
-			OpenProject p = engine.find(id);
+		return mutate(id, "Eliminar recurso", p -> {
 			NodeModel model = p.project().getResourcePool().getResourceOutline();
 			model.remove(resourceNode(p.project(), uid), NodeModel.NORMAL);
 			p.project().setGroupDirty(true);
-			return Mapper.snapshot(p);
 		});
 	}
 
@@ -184,10 +206,16 @@ public final class Ops {
 			} else if ("Field.percentComplete".equals(fieldId) && value instanceof Number n) {
 				model.setFieldValue(field, node, this, n.doubleValue(), null, NodeModel.NORMAL);
 			} else {
+				// parse with the engine's formats, then post the same undo edit setFieldValue would
+				Object old = field.getValue(node, model, null);
 				field.setText(node, model, value == null ? "" : value.toString(), null);
+				if (model.getUndoableEditSupport() != null)
+					model.getUndoableEditSupport().postEdit(
+							new ModelFieldEdit(model, field, node, this, field.getValue(node, model, null), old, null));
 			}
 		} catch (FieldParseException e) {
-			throw new EngineException("Valor no válido para " + fieldId + ": " + value, e);
+			String why = e.getMessage() == null || e.getMessage().isBlank() ? "" : " (" + e.getMessage() + ")";
+			throw new EngineException("Valor no válido para " + field.getName() + ": " + value + why, e);
 		}
 	}
 

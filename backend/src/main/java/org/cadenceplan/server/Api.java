@@ -84,6 +84,8 @@ final class Api {
 			download(ctx, ".xml", "application/xml");
 		});
 		app.post("/api/projects/{id}/recalculate", ctx -> ctx.json(ops.recalculate(id(ctx))));
+		app.post("/api/projects/{id}/undo", ctx -> ctx.json(ops.undo(id(ctx))));
+		app.post("/api/projects/{id}/redo", ctx -> ctx.json(ops.redo(id(ctx))));
 
 		// tasks
 		app.get("/api/projects/{id}/tasks", ctx -> ctx.json(ops.snapshot(id(ctx)).tasks()));
@@ -130,8 +132,12 @@ final class Api {
 		if (f == null) throw new EngineException("Falta el archivo 'file'");
 		String name = Path.of(f.filename()).getFileName().toString();
 		String lower = name.toLowerCase();
-		if (!lower.endsWith(".pod") && !lower.endsWith(".xml")) throw new EngineException("Solo se aceptan .pod o .xml (MSPDI)");
+		if (!lower.endsWith(".pod") && !lower.endsWith(".xml") && !lower.endsWith(".mpp"))
+			throw new EngineException("Solo se aceptan .pod, .mpp o .xml (MS Project)");
 		Path target = Engine.resolveInside(projects, name);
+		for (OpenProject o : engine.list())
+			if (target.equals(o.file()))
+				throw new EngineException("«" + name + "» está abierto; ciérralo antes de reemplazarlo con una subida.");
 		try (InputStream in = f.content()) {
 			Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
 		}
@@ -150,7 +156,9 @@ final class Api {
 	private static List<Dto.FileEntry> files(Path dir) throws IOException {
 		List<Dto.FileEntry> out = new ArrayList<>();
 		if (!Files.isDirectory(dir)) return out;
-		try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir, "*.{pod,POD,xml}")) {
+		// filter in code: on case-insensitive file systems "*.{pod,POD}" would list each file twice
+		try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir,
+				f -> f.getFileName().toString().toLowerCase().matches(".*\\.(pod|xml|mpp)"))) {
 			for (Path f : ds)
 				out.add(new Dto.FileEntry(f.getFileName().toString(), Files.size(f), Files.getLastModifiedTime(f).toMillis()));
 		}

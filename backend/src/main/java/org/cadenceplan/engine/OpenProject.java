@@ -8,12 +8,18 @@ import com.projity.pm.task.Project;
 public final class OpenProject {
 	private final String id;
 	private final Project project;
+	private final UndoJournal journal;
 	private Path file;
 
 	OpenProject(String id, Project project, Path file) {
 		this.id = id;
 		this.project = project;
 		this.file = file;
+		this.journal = new UndoJournal(project.getUndoController(), project.getResourcePool().getUndoController());
+	}
+
+	UndoJournal journal() {
+		return journal;
 	}
 
 	public String id() {

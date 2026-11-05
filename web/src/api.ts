@@ -10,6 +10,9 @@ export interface ProjectInfo {
   hoursPerDay: number;
   manager: string | null;
   notes: string | null;
+  /** label of the action Ctrl+Z would revert (null when there is none) */
+  undoLabel: string | null;
+  redoLabel: string | null;
 }
 
 export interface Link {
@@ -69,11 +72,18 @@ export interface Assignment {
   cost: number;
 }
 
+/** A dialog the desktop app would have shown; answered-* are confirmations the engine accepted/declined on its own. */
+export interface EngineMessage {
+  level: 'warning' | 'error' | 'answered-ok' | 'answered-no';
+  text: string;
+}
+
 export interface Snapshot {
   project: ProjectInfo;
   tasks: Task[];
   resources: Resource[];
   assignments: Assignment[];
+  messages: EngineMessage[];
 }
 
 export interface Bucket {
@@ -157,6 +167,8 @@ export const api = {
   close: (id: string) => request<void>('DELETE', p(id)),
   save: (id: string, file?: string) => request<Snapshot>('POST', `${p(id)}/save`, file ? { file } : undefined),
   recalculate: (id: string) => request<Snapshot>('POST', `${p(id)}/recalculate`),
+  undo: (id: string) => request<Snapshot>('POST', `${p(id)}/undo`),
+  redo: (id: string) => request<Snapshot>('POST', `${p(id)}/redo`),
   downloadUrl: (id: string) => `/api${p(id)}/download`,
   exportUrl: (id: string) => `/api${p(id)}/export?format=xml`,
 

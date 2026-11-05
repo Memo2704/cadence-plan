@@ -10,12 +10,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicLong;
 
+import com.projity.job.Job;
 import com.projity.job.JobQueue;
 import com.projity.pm.task.Project;
 import com.projity.pm.task.ProjectFactory;
@@ -24,6 +28,7 @@ import com.projity.session.LoadOptions;
 import com.projity.session.LocalSession;
 import com.projity.session.SaveOptions;
 import com.projity.session.SessionFactory;
+import com.projity.util.Alert;
 import com.projity.util.Environment;
 
 /**
@@ -36,6 +41,8 @@ public final class Engine {
 	private final Object lock = new Object();
 	private final Map<String, OpenProject> open = new LinkedHashMap<>();
 	private final AtomicLong ids = new AtomicLong();
+	/** engine dialogs raised during the current call (see Alert.Observer); at most one call runs at a time */
+	private final Set<Dto.Message> messages = Collections.synchronizedSet(new LinkedHashSet<>());
 
 	public static synchronized Engine get() {
 		if (instance == null) instance = new Engine();
@@ -49,6 +56,9 @@ public final class Engine {
 		Environment.setVisible(false); // no Swing frames: progress monitors stay off
 		// Alert.* only checks batch mode: warnings go to the log, confirmations answer "OK"
 		Environment.setBatchMode(true);
+		Alert.setObserver((level, message) -> {
+			if (message != null && messages.size() < 20) messages.add(new Dto.Message(level, String.valueOf(message)));
+		});
 		com.projity.init.Init.initialize();
 		SessionFactory.getInstance().setJobQueue(new JobQueue("cadence-plan", false));
 	}
@@ -56,20 +66,40 @@ public final class Engine {
 	/** Runs an action against the engine while holding the global engine lock. */
 	public <T> T call(Callable<T> action) {
 		synchronized (lock) {
+			messages.clear();
 			try {
 				return action.call();
 			} catch (EngineException e) {
-				throw e;
+				throw withMessages(e);
 			} catch (Exception e) {
-				throw new EngineException(e.getMessage() == null ? e.toString() : e.getMessage(), e);
+				throw withMessages(new EngineException(e.getMessage() == null ? e.toString() : e.getMessage(), e));
 			}
 		}
+	}
+
+	/** Messages the engine raised so far in the current call; cleared when read. */
+	List<Dto.Message> drainMessages() {
+		synchronized (messages) {
+			List<Dto.Message> out = new ArrayList<>(messages);
+			messages.clear();
+			return out;
+		}
+	}
+
+	private EngineException withMessages(EngineException e) {
+		List<Dto.Message> m = drainMessages();
+		if (m.isEmpty()) return e;
+		StringBuilder text = new StringBuilder(e.getMessage() == null ? "" : e.getMessage());
+		for (Dto.Message x : m) text.append(text.length() > 0 ? " · " : "").append(x.text());
+		EngineException out = e instanceof EngineException.NotFound ? new EngineException.NotFound(text.toString())
+				: new EngineException(text.toString(), e.getCause());
+		return out;
 	}
 
 	public OpenProject create(String name) {
 		return call(() -> {
 			CreateOptions opt = new CreateOptions();
-			opt.setName(name == null || name.isBlank() ? "Nuevo proyecto" : name);
+			opt.setName(uniqueName(name == null || name.isBlank() ? "Nuevo proyecto" : name.trim()));
 			opt.setLocal(true);
 			opt.setSync(true);
 			opt.setAddResources(false);
@@ -84,6 +114,8 @@ public final class Engine {
 	public OpenProject open(Path file) {
 		return call(() -> {
 			if (!Files.isRegularFile(file)) throw new EngineException("No existe el archivo: " + file);
+			for (OpenProject o : open.values()) // same file already open: reuse it, keep unsaved edits
+				if (file.toAbsolutePath().equals(o.file())) return o;
 			LoadOptions opt = new LoadOptions();
 			opt.setFileName(file.toAbsolutePath().toString());
 			opt.setLocal(true);
@@ -91,6 +123,14 @@ public final class Engine {
 			opt.setImporter(isPod(file) ? LocalSession.LOCAL_PROJECT_IMPORTER : LocalSession.MICROSOFT_PROJECT_IMPORTER);
 			Project project = ProjectFactory.getInstance().openProject(opt);
 			if (project == null) throw new EngineException("El motor no pudo leer " + file.getFileName());
+			// The portfolio refuses a second copy of the same project (desktop: "project already exists"),
+			// leaving the new instance orphaned (it could not be saved or closed), so refuse it here.
+			for (OpenProject o : open.values())
+				if (o.project() != project && o.project().equals(project)) { // Project.equals compares names
+					drainMessages();
+					throw new EngineException("Ya está abierto el mismo proyecto desde otro archivo («" + o.project().getName()
+							+ "»). Ciérralo antes de abrir " + file.getFileName() + ".");
+				}
 			return register(project, isPod(file) ? file.toAbsolutePath() : null);
 		});
 	}
@@ -126,12 +166,32 @@ public final class Engine {
 		}
 	}
 
+	/** Closes synchronously (the desktop schedules this as a background job) without saving. */
 	public void close(OpenProject p) {
 		call(() -> {
-			ProjectFactory.getInstance().doRemoveProject(p.project(), false);
+			Job job = ProjectFactory.getInstance().getPortfolio().getRemoveProjectJob(p.project(), false);
+			if (job != null) {
+				job.addSync();
+				SessionFactory.getInstance().getSession(true).schedule(job);
+				job.waitResult();
+			}
 			open.remove(p.id());
+			drainMessages(); // "save changes?" is answered by the caller, not the engine
 			return null;
 		});
+	}
+
+	/** The engine identifies open projects by name (Project.equals), so names must be unique. */
+	String uniqueName(String base) {
+		String name = base;
+		for (int i = 2; nameTaken(name, null); i++) name = base + " " + i;
+		return name;
+	}
+
+	boolean nameTaken(String name, OpenProject except) {
+		for (OpenProject o : open.values())
+			if (o != except && name.equals(o.project().getName())) return true;
+		return false;
 	}
 
 	public OpenProject find(String id) {

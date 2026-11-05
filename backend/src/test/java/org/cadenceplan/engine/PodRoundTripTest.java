@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.BeforeClass;
+import org.junit.After;
 import org.junit.Test;
 
 import com.projity.exchange.LocalFileImporter;
@@ -28,6 +29,11 @@ import com.projity.pm.task.Project;
  * possible because the engine re-serialises its objects and renumbers ids on load.
  */
 public class PodRoundTripTest {
+	@After
+	public void closeAll() {
+		for (OpenProject p : Engine.get().list()) Engine.get().close(p);
+	}
+
 	private static final Path ROOT = Paths.get(System.getProperty("cadence.root", "..")).toAbsolutePath().normalize();
 	private static final Path SAMPLES = ROOT.resolve("openproj_build/resources/samples");
 	private static Engine engine;
@@ -42,7 +48,9 @@ public class PodRoundTripTest {
 	@Test
 	public void samplesOpenWithTasksAndResources() throws IOException {
 		for (Path pod : samples()) {
-			Dto.Snapshot s = ops.snapshot(engine.open(pod).id());
+			OpenProject p = engine.open(pod);
+			Dto.Snapshot s = ops.snapshot(p.id());
+			engine.close(p);
 			assertFalse(pod + " has no tasks", s.tasks().isEmpty());
 			assertTrue(pod + " has no finish", s.project().finish() > s.project().start());
 		}
@@ -57,6 +65,7 @@ public class PodRoundTripTest {
 			try {
 				engine.save(original, copy);
 				assertPodLayout(copy);
+				engine.close(original); // the engine keeps one instance per project
 				Dto.Snapshot after = ops.snapshot(engine.open(copy).id());
 				assertEquals(pod.getFileName() + " tasks", normalize(before), normalize(after));
 				assertEquals(pod.getFileName() + " resources", resources(before), resources(after));
@@ -97,6 +106,7 @@ public class PodRoundTripTest {
 		try {
 			engine.save(p, file);
 			assertPodLayout(file);
+			engine.close(p);
 			Dto.Snapshot reopened = ops.snapshot(engine.open(file).id());
 			assertEquals(normalize(s), normalize(reopened));
 			assertEquals(resources(s), resources(reopened));

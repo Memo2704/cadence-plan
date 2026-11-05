@@ -67,12 +67,32 @@ import com.projity.strings.Messages;
  *
  */
 public class Alert {
+	/**
+	 * Cadence Plan: optional observer for hosts that run the engine without a GUI (batch mode),
+	 * so messages that would have been dialogs can be shown elsewhere. Unset in the desktop app,
+	 * where behaviour is unchanged.
+	 */
+	public interface Observer {
+		void message(String level, Object message);
+	}
+	private static volatile Observer observer;
+	public static void setObserver(Observer o) {
+		observer = o;
+	}
+	private static void notifyObserver(String level, Object message) {
+		Observer o = observer;
+		if (o != null) o.message(level, message);
+	}
+
 	public static void warn(Object errorObject) {
 		if (allowPopups())
 			warn(errorObject,getFrame());
+		else
+			notifyObserver("warning", errorObject);
 	}
 	public static void warn(Object errorObject, Component parent) {
 		System.out.println("warning message " + errorObject);
+		if (!allowPopups()) notifyObserver("warning", errorObject);
 
 		if (allowPopups())
 			JOptionPane.showMessageDialog(parent,errorObject, Messages.getContextString("Title.ProjityWarning"),JOptionPane.WARNING_MESSAGE);
@@ -81,24 +101,31 @@ public class Alert {
 	public static void error(Object errorObject) {
 		if (allowPopups())
 			error(errorObject,getFrame());
+		else
+			notifyObserver("error", errorObject);
 	}
 	public static void error(Object errorObject, Component parent) {
 		System.out.println("error message " + errorObject);
+		if (!allowPopups()) notifyObserver("error", errorObject);
 
 		if (allowPopups())
 			JOptionPane.showMessageDialog(parent,errorObject, Messages.getContextString("Title.ProjityError"),JOptionPane.ERROR_MESSAGE);
 	}
 	public static int confirmYesNo(Object messageObject) {
-		if (!allowPopups())
+		if (!allowPopups()) {
+			notifyObserver("answered-no", messageObject);
 			return JOptionPane.NO_OPTION;
+		}
 		return JOptionPane.showConfirmDialog(getFrame(),
 		        messageObject,
 		        Messages.getContextString("Text.ApplicationTitle"),
 	            JOptionPane.YES_NO_OPTION);
 	}
 	public static int confirm(Object messageObject) {
-		if (!allowPopups())
+		if (!allowPopups()) {
+			notifyObserver("answered-no", messageObject);
 			return JOptionPane.NO_OPTION;
+		}
 		int result = JOptionPane.showConfirmDialog(getFrame(),
 		        messageObject,
 		        Messages.getContextString("Text.ApplicationTitle"),
@@ -108,8 +135,10 @@ public class Alert {
 		return result;
 	}
 	public static boolean okCancel(Object messageObject) {
-		if (!allowPopups())
+		if (!allowPopups()) {
+			notifyObserver("answered-ok", messageObject);
 			return true;
+		}
 
 		return JOptionPane.OK_OPTION == JOptionPane.showConfirmDialog(getFrame(),
 		        messageObject,

@@ -243,6 +243,8 @@ h2 { font-size: 1rem; margin: 0; font-weight: 600; }
 }
 .toast.error { background: #c8333b; }
 .toast.ok { background: #1f8f74; }
+.toast.warn { background: #9a5b00; white-space: pre-line; }
+.toast.error { white-space: pre-line; }
 .spinner { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }

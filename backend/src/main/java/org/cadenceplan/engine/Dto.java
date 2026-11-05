@@ -13,11 +13,18 @@ public final class Dto {
 	}
 
 	public record Snapshot(ProjectInfo project, List<Task> tasks, List<Resource> resources,
-			List<Assignment> assignments) {
+			List<Assignment> assignments, List<Message> messages) {
+	}
+
+	/**
+	 * A dialog the desktop app would have shown. level: warning | error | answered-ok |
+	 * answered-no (a confirmation the engine answered with its headless default).
+	 */
+	public record Message(String level, String text) {
 	}
 
 	public record ProjectInfo(String id, String name, String file, long start, long finish,
-			boolean dirty, double hoursPerDay, String manager, String notes) {
+			boolean dirty, double hoursPerDay, String manager, String notes, String undoLabel, String redoLabel) {
 	}
 
 	public record Task(long uid, long id, Long parentUid, int level, String wbs, String name,

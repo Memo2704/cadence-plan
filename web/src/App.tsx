@@ -24,7 +24,7 @@ export function App() {
   const [open, setOpen] = useState<ProjectInfo[]>([]);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(0);
-  const [toast, setToast] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
+  const [toast, setToast] = useState<{ kind: 'error' | 'ok' | 'warn'; text: string } | null>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [saveAs, setSaveAs] = useState(false);
 
@@ -39,7 +39,7 @@ export function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const id = setTimeout(() => setToast(null), toast.kind === 'error' ? 7000 : 3000);
+    const id = setTimeout(() => setToast(null), toast.kind === 'ok' ? 3000 : 9000);
     return () => clearTimeout(id);
   }, [toast]);
 
@@ -64,6 +64,7 @@ export function App() {
   /** Applies a snapshot returned by the engine (every mutation returns the recalculated project). */
   const apply = useCallback((s: Snapshot) => {
     setSnapshot(s);
+    if (s.messages?.length) setToast(engineToast(s));
     setVersion((v) => v + 1);
     setOpen((list) => {
       const i = list.findIndex((p) => p.id === s.project.id);
@@ -82,6 +83,27 @@ export function App() {
 
   const id = snapshot?.project.id ?? '';
   const mutate = (job: () => Promise<Snapshot>) => run(async () => apply(await job()));
+
+  const undo = () => snapshot?.project.undoLabel && mutate(() => api.undo(id));
+  const redo = () => snapshot?.project.redoLabel && mutate(() => api.redo(id));
+
+  // Ctrl+Z / Ctrl+Y (and Ctrl+Shift+Z) outside text fields, like the desktop app
+  const undoRef = useRef({ undo, redo });
+  undoRef.current = { undo, redo };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const el = e.target as HTMLElement;
+      if (el.closest('input, textarea, [contenteditable="true"]')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) undoRef.current.undo();
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) undoRef.current.redo();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const editTask = (uid: number, changes: TaskChanges) => mutate(() => api.updateTask(id, uid, changes));
   const editResource = (uid: number, changes: ResourceChanges) => mutate(() => api.updateResource(id, uid, changes));
@@ -120,6 +142,10 @@ export function App() {
             onSaveAs={() => setSaveAs(true)}
             onDownload={() => download(api.downloadUrl(id))}
             onExport={() => download(api.exportUrl(id))}
+            onUndo={undo}
+            onRedo={redo}
+            undoLabel={snapshot?.project.undoLabel ?? null}
+            redoLabel={snapshot?.project.redoLabel ?? null}
             onRecalculate={() => mutate(() => api.recalculate(id))}
             onClose={closeProject}
           />
@@ -137,6 +163,28 @@ export function App() {
           )}
           <div className="topbar-right">
             {busy > 0 && <span className="spinner" role="status" aria-label="Trabajando" />}
+            {snapshot && (
+              <div className="toolbar-group" role="group" aria-label="Historial">
+                <button
+                  className="btn icon"
+                  onClick={undo}
+                  disabled={!snapshot.project.undoLabel}
+                  title={snapshot.project.undoLabel ? `Deshacer: ${snapshot.project.undoLabel} (Ctrl+Z)` : 'Nada que deshacer'}
+                  aria-label="Deshacer"
+                >
+                  ↶
+                </button>
+                <button
+                  className="btn icon"
+                  onClick={redo}
+                  disabled={!snapshot.project.redoLabel}
+                  title={snapshot.project.redoLabel ? `Rehacer: ${snapshot.project.redoLabel} (Ctrl+Y)` : 'Nada que rehacer'}
+                  aria-label="Rehacer"
+                >
+                  ↷
+                </button>
+              </div>
+            )}
             {snapshot && <button className="btn primary" onClick={() => save()}>Guardar</button>}
             <button
               className="btn icon"
@@ -206,6 +254,17 @@ export function App() {
   );
 }
 
+/** Engine dialogs arrive with the snapshot; confirmations were auto-answered, so say so and point to undo. */
+function engineToast(s: Snapshot): { kind: 'error' | 'warn'; text: string } {
+  const lines = s.messages.map((m) => {
+    if (m.level === 'answered-ok') return `El motor aceptó automáticamente: «${m.text}»`;
+    if (m.level === 'answered-no') return `El motor respondió «No» a: «${m.text}»`;
+    return m.text;
+  });
+  const undoHint = s.project.undoLabel && s.messages.some((m) => m.level === 'answered-ok') ? ' Puedes deshacerlo con Ctrl+Z.' : '';
+  return { kind: s.messages.some((m) => m.level === 'error') ? 'error' : 'warn', text: lines.join('\n') + undoHint };
+}
+
 function FileMenu(props: {
   hasProject: boolean;
   onNew: () => void;
@@ -214,6 +273,10 @@ function FileMenu(props: {
   onSaveAs: () => void;
   onDownload: () => void;
   onExport: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  undoLabel: string | null;
+  redoLabel: string | null;
   onRecalculate: () => void;
   onClose: () => void;
 }) {
@@ -225,11 +288,11 @@ function FileMenu(props: {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
-  const item = (label: string, action: () => void, needsProject = true, hint?: string) => (
+  const item = (label: string, action: () => void, needsProject = true, hint?: string, enabled = true) => (
     <button
       role="menuitem"
       className="menu-item"
-      disabled={needsProject && !props.hasProject}
+      disabled={(needsProject && !props.hasProject) || !enabled}
       onClick={() => {
         setOpen(false);
         action();
@@ -251,6 +314,9 @@ function FileMenu(props: {
           {item('Guardar como…', props.onSaveAs)}
           {item('Descargar .pod', props.onDownload)}
           {item('Exportar MS Project XML', props.onExport)}
+          <hr />
+          {item(props.undoLabel ? `Deshacer: ${props.undoLabel}` : 'Deshacer', props.onUndo, true, 'Ctrl+Z', !!props.undoLabel)}
+          {item(props.redoLabel ? `Rehacer: ${props.redoLabel}` : 'Rehacer', props.onRedo, true, 'Ctrl+Y', !!props.redoLabel)}
           <hr />
           {item('Recalcular', props.onRecalculate)}
           {item('Cerrar proyecto', props.onClose)}

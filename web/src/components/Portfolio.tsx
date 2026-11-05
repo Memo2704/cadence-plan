@@ -31,11 +31,11 @@ export function Portfolio(props: Props) {
     <div className="portfolio scroll">
       <div className="toolbar">
         <button className="btn primary" onClick={props.onCreate}>Nuevo proyecto</button>
-        <button className="btn" onClick={() => upload.current?.click()}>Subir .pod o .xml…</button>
+        <button className="btn" onClick={() => upload.current?.click()}>Subir .pod, .mpp o .xml…</button>
         <input
           ref={upload}
           type="file"
-          accept=".pod,.xml"
+          accept=".pod,.mpp,.xml"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];

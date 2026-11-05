@@ -34,14 +34,14 @@ final class Mapper {
 		walk(model, (Node) model.getRoot(), null, 0, tasks, assignments);
 		List<Dto.Resource> resources = new ArrayList<>();
 		for (ResourceImpl r : resources(p)) resources.add(resource(r));
-		return new Dto.Snapshot(info(op), tasks, resources, assignments);
+		return new Dto.Snapshot(info(op), tasks, resources, assignments, Engine.get().drainMessages());
 	}
 
 	static Dto.ProjectInfo info(OpenProject op) {
 		Project p = op.project();
 		return new Dto.ProjectInfo(op.id(), p.getName(), op.file() == null ? null : op.file().getFileName().toString(),
 				p.getStart(), p.getEnd(), p.needsSaving(), CalendarOption.getInstance().getHoursPerDay(),
-				p.getManager(), p.getNotes());
+				p.getManager(), p.getNotes(), op.journal().undoLabel(), op.journal().redoLabel());
 	}
 
 	private static void walk(NodeModel model, Node parent, Long parentUid, int level, List<Dto.Task> out,
