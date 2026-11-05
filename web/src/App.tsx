@@ -1,0 +1,340 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type ProjectInfo, type ResourceChanges, type Snapshot, type TaskChanges } from './api';
+import { Portfolio } from './components/Portfolio';
+import { ProjectView } from './components/ProjectView';
+import { ResourcesView } from './components/ResourcesView';
+import { type Section, Sidebar } from './components/Sidebar';
+import { formatDate } from './time';
+
+type Theme = 'light' | 'dark';
+
+function initialTheme(): Theme {
+  try {
+    const t = localStorage.getItem('cadence.theme');
+    if (t === 'light' || t === 'dark') return t;
+  } catch {
+    /* storage unavailable */
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+export function App() {
+  const [section, setSection] = useState<Section>('portfolio');
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [open, setOpen] = useState<ProjectInfo[]>([]);
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(0);
+  const [toast, setToast] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [saveAs, setSaveAs] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('cadence.theme', theme);
+    } catch {
+      /* ignore */
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), toast.kind === 'error' ? 7000 : 3000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  const run = useCallback(async (job: () => Promise<unknown>) => {
+    setBusy((b) => b + 1);
+    try {
+      await job();
+      return true;
+    } catch (e) {
+      setToast({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
+      return false;
+    } finally {
+      setBusy((b) => b - 1);
+    }
+  }, []);
+
+  const refreshOpen = useCallback(() => api.openProjects().then(setOpen), []);
+  useEffect(() => {
+    run(refreshOpen);
+  }, [run, refreshOpen]);
+
+  /** Applies a snapshot returned by the engine (every mutation returns the recalculated project). */
+  const apply = useCallback((s: Snapshot) => {
+    setSnapshot(s);
+    setVersion((v) => v + 1);
+    setOpen((list) => {
+      const i = list.findIndex((p) => p.id === s.project.id);
+      if (i < 0) return [...list, s.project];
+      const copy = list.slice();
+      copy[i] = s.project;
+      return copy;
+    });
+  }, []);
+
+  const load = (job: () => Promise<Snapshot>) =>
+    run(async () => {
+      apply(await job());
+      setSection('project');
+    });
+
+  const id = snapshot?.project.id ?? '';
+  const mutate = (job: () => Promise<Snapshot>) => run(async () => apply(await job()));
+
+  const editTask = (uid: number, changes: TaskChanges) => mutate(() => api.updateTask(id, uid, changes));
+  const editResource = (uid: number, changes: ResourceChanges) => mutate(() => api.updateResource(id, uid, changes));
+
+  const save = (file?: string) =>
+    run(async () => {
+      const s = await api.save(id, file);
+      apply(s);
+      setToast({ kind: 'ok', text: `Guardado en projects/${s.project.file}` });
+    });
+
+  const download = (url: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.click();
+  };
+
+  const closeProject = () =>
+    run(async () => {
+      await api.close(id);
+      setSnapshot(null);
+      await refreshOpen();
+      setSection('portfolio');
+    });
+
+  return (
+    <div className="app">
+      <Sidebar section={section} hasProject={!!snapshot} onSelect={setSection} />
+      <div className="main">
+        <header className="topbar">
+          <FileMenu
+            hasProject={!!snapshot}
+            onNew={() => load(() => api.create('Nuevo proyecto'))}
+            onOpen={() => setSection('portfolio')}
+            onSave={() => save()}
+            onSaveAs={() => setSaveAs(true)}
+            onDownload={() => download(api.downloadUrl(id))}
+            onExport={() => download(api.exportUrl(id))}
+            onRecalculate={() => mutate(() => api.recalculate(id))}
+            onClose={closeProject}
+          />
+          {snapshot ? (
+            <div className="title">
+              <ProjectName value={snapshot.project.name} onChange={(name) => mutate(() => api.rename(id, name))} />
+              <span className="muted meta">
+                {formatDate(snapshot.project.start)} → {formatDate(snapshot.project.finish)} · {snapshot.tasks.length} tareas ·{' '}
+                {snapshot.project.file ?? 'sin guardar'}
+                {snapshot.project.dirty && <span className="dot" title="Cambios sin guardar" aria-label="Cambios sin guardar" />}
+              </span>
+            </div>
+          ) : (
+            <div className="title"><span className="muted">Abre o crea un proyecto para empezar</span></div>
+          )}
+          <div className="topbar-right">
+            {busy > 0 && <span className="spinner" role="status" aria-label="Trabajando" />}
+            {snapshot && <button className="btn primary" onClick={() => save()}>Guardar</button>}
+            <button
+              className="btn icon"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              aria-label={theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}
+              title={theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}
+            >
+              {theme === 'dark' ? '☀' : '☾'}
+            </button>
+          </div>
+        </header>
+
+        <main className="content">
+          {section === 'portfolio' && (
+            <Portfolio
+              open={open}
+              activeId={snapshot?.project.id ?? null}
+              run={run}
+              onActivate={(pid) => load(() => api.snapshot(pid))}
+              onCreate={() => load(() => api.create('Nuevo proyecto'))}
+              onOpenFile={(f) => load(() => api.open(f))}
+              onOpenSample={(f) => load(() => api.openSample(f))}
+              onUpload={(f) => load(() => api.upload(f))}
+            />
+          )}
+          {section === 'project' && snapshot && (
+            <ProjectView
+              key={snapshot.project.id}
+              snapshot={snapshot}
+              version={version}
+              onEdit={editTask}
+              onAdd={(after) => mutate(() => api.addTask(id, after != null ? { afterUid: after } : {}))}
+              onDelete={(uid) => mutate(() => api.deleteTask(id, uid))}
+              onIndent={(uid, delta) => mutate(() => api.indent(id, uid, delta))}
+            />
+          )}
+          {section === 'resources' && snapshot && (
+            <ResourcesView
+              key={snapshot.project.id}
+              snapshot={snapshot}
+              version={version}
+              onAdd={() => mutate(() => api.addResource(id))}
+              onDelete={(uid) => mutate(() => api.deleteResource(id, uid))}
+              onEdit={editResource}
+            />
+          )}
+          {(section === 'risk' || section === 'mywork' || section === 'team') && <NotAvailable section={section} />}
+        </main>
+      </div>
+
+      {saveAs && snapshot && (
+        <SaveAsDialog
+          initial={snapshot.project.file ?? `${snapshot.project.name}.pod`}
+          onCancel={() => setSaveAs(false)}
+          onSave={(name) => {
+            setSaveAs(false);
+            save(name);
+          }}
+        />
+      )}
+      {toast && (
+        <div className={`toast ${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'} onClick={() => setToast(null)}>
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FileMenu(props: {
+  hasProject: boolean;
+  onNew: () => void;
+  onOpen: () => void;
+  onSave: () => void;
+  onSaveAs: () => void;
+  onDownload: () => void;
+  onExport: () => void;
+  onRecalculate: () => void;
+  onClose: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  const item = (label: string, action: () => void, needsProject = true, hint?: string) => (
+    <button
+      role="menuitem"
+      className="menu-item"
+      disabled={needsProject && !props.hasProject}
+      onClick={() => {
+        setOpen(false);
+        action();
+      }}
+    >
+      <span>{label}</span>
+      {hint && <span className="muted">{hint}</span>}
+    </button>
+  );
+  return (
+    <div className="file-menu" ref={ref}>
+      <button className="btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>Archivo ▾</button>
+      {open && (
+        <div className="menu" role="menu">
+          {item('Nuevo proyecto', props.onNew, false)}
+          {item('Abrir…', props.onOpen, false)}
+          <hr />
+          {item('Guardar', props.onSave, true, '.pod')}
+          {item('Guardar como…', props.onSaveAs)}
+          {item('Descargar .pod', props.onDownload)}
+          {item('Exportar MS Project XML', props.onExport)}
+          <hr />
+          {item('Recalcular', props.onRecalculate)}
+          {item('Cerrar proyecto', props.onClose)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProjectName({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  if (draft == null)
+    return (
+      <button className="project-name" title="Renombrar proyecto" onClick={() => setDraft(value)}>
+        {value}
+      </button>
+    );
+  const done = (commit: boolean) => {
+    if (commit && draft.trim() && draft !== value) onChange(draft.trim());
+    setDraft(null);
+  };
+  return (
+    <input
+      autoFocus
+      className="project-name-input"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') done(true);
+        if (e.key === 'Escape') done(false);
+      }}
+      onBlur={() => done(true)}
+      aria-label="Nombre del proyecto"
+    />
+  );
+}
+
+function SaveAsDialog(props: { initial: string; onSave: (name: string) => void; onCancel: () => void }) {
+  const [name, setName] = useState(props.initial);
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="saveas-title" onMouseDown={props.onCancel}>
+      <form
+        className="dialog"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) props.onSave(name.trim());
+        }}
+      >
+        <h2 id="saveas-title">Guardar como</h2>
+        <label>
+          Nombre del archivo en la carpeta de proyectos
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <div className="dialog-actions">
+          <button type="button" className="btn" onClick={props.onCancel}>Cancelar</button>
+          <button type="submit" className="btn primary">Guardar</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+const NOT_AVAILABLE: Record<'risk' | 'mywork' | 'team', { title: string; text: string }> = {
+  risk: {
+    title: 'Riesgo',
+    text: 'El motor de ProjectLibre no modela riesgos, así que esta sección queda reservada. Ver «Limitaciones conocidas» en el README.',
+  },
+  mywork: {
+    title: 'Mi trabajo',
+    text: 'Requiere identificar al usuario, y la aplicación es local y sin cuentas. Por ahora, la carga de cada persona se consulta en la sección Recursos.',
+  },
+  team: {
+    title: 'Mi equipo',
+    text: 'Requiere un repositorio compartido de recursos (servidor de ProjectLibre). Los recursos del proyecto están en la sección Recursos.',
+  },
+};
+
+function NotAvailable({ section }: { section: 'risk' | 'mywork' | 'team' }) {
+  const { title, text } = NOT_AVAILABLE[section];
+  return (
+    <div className="not-available">
+      <h2>{title}</h2>
+      <p className="muted">{text}</p>
+    </div>
+  );
+}

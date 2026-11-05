@@ -1,0 +1,177 @@
+// Typed client for the Cadence Plan backend (/api). Shapes mirror backend Dto.java.
+
+export interface ProjectInfo {
+  id: string;
+  name: string;
+  file: string | null;
+  start: number;
+  finish: number;
+  dirty: boolean;
+  hoursPerDay: number;
+  manager: string | null;
+  notes: string | null;
+}
+
+export interface Link {
+  predecessorUid: number;
+  type: 'FS' | 'SS' | 'FF' | 'SF';
+  lag: number;
+}
+
+export interface Task {
+  uid: number;
+  id: number;
+  parentUid: number | null;
+  level: number;
+  wbs: string;
+  name: string;
+  start: number;
+  finish: number;
+  duration: number;
+  durationText: string | null;
+  percentComplete: number;
+  milestone: boolean;
+  summary: boolean;
+  critical: boolean;
+  predecessorsText: string | null;
+  predecessors: Link[];
+  resourceNames: string | null;
+  cost: number;
+  workHours: number;
+  baselineStart: number | null;
+  baselineFinish: number | null;
+  actualStart: number | null;
+  actualFinish: number | null;
+  constraintText: string | null;
+  notes: string | null;
+}
+
+export interface Resource {
+  uid: number;
+  id: number;
+  name: string;
+  initials: string | null;
+  type: 'work' | 'material';
+  group: string | null;
+  email: string | null;
+  maxUnits: number;
+  standardRateText: string | null;
+  costPerUseText: string | null;
+  workHours: number;
+  cost: number;
+}
+
+export interface Assignment {
+  taskUid: number;
+  resourceUid: number;
+  units: number;
+  workHours: number;
+  cost: number;
+}
+
+export interface Snapshot {
+  project: ProjectInfo;
+  tasks: Task[];
+  resources: Resource[];
+  assignments: Assignment[];
+}
+
+export interface Bucket {
+  start: number;
+  end: number;
+  workHours: number;
+  capacityHours: number;
+}
+
+export interface Histogram {
+  resourceUid: number;
+  name: string;
+  buckets: Bucket[];
+}
+
+export interface FileEntry {
+  name: string;
+  size: number;
+  modified: number;
+}
+
+export type TaskChanges = Partial<{
+  name: string;
+  duration: string;
+  start: number;
+  finish: number;
+  percentComplete: number;
+  predecessors: string;
+  resourceNames: string;
+  notes: string;
+}>;
+
+export type ResourceChanges = Partial<{
+  name: string;
+  initials: string;
+  group: string;
+  email: string;
+  maxUnits: string;
+  standardRate: string;
+  costPerUse: string;
+}>;
+
+export class ApiError extends Error {}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: {} };
+  if (body instanceof FormData) init.body = body;
+  else if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    (init.headers as Record<string, string>)['Content-Type'] = 'application/json';
+  }
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, init);
+  } catch {
+    throw new ApiError('No se pudo conectar con el motor. ¿Está el backend en marcha?');
+  }
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : undefined;
+  if (!res.ok) throw new ApiError(data?.error ?? `Error ${res.status}`);
+  return data as T;
+}
+
+const p = (id: string) => `/projects/${encodeURIComponent(id)}`;
+
+export const api = {
+  files: () => request<FileEntry[]>('GET', '/files'),
+  samples: () => request<FileEntry[]>('GET', '/samples'),
+  openProjects: () => request<ProjectInfo[]>('GET', '/projects'),
+  create: (name: string) => request<Snapshot>('POST', '/projects', { name }),
+  open: (file: string) => request<Snapshot>('POST', '/projects/open', { file }),
+  openSample: (file: string) => request<Snapshot>('POST', '/samples/open', { file }),
+  upload: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<Snapshot>('POST', '/projects/upload', form);
+  },
+  snapshot: (id: string) => request<Snapshot>('GET', p(id)),
+  rename: (id: string, name: string) => request<Snapshot>('PATCH', p(id), { name }),
+  close: (id: string) => request<void>('DELETE', p(id)),
+  save: (id: string, file?: string) => request<Snapshot>('POST', `${p(id)}/save`, file ? { file } : undefined),
+  recalculate: (id: string) => request<Snapshot>('POST', `${p(id)}/recalculate`),
+  downloadUrl: (id: string) => `/api${p(id)}/download`,
+  exportUrl: (id: string) => `/api${p(id)}/export?format=xml`,
+
+  addTask: (id: string, body: { name?: string; parentUid?: number; afterUid?: number }) =>
+    request<Snapshot>('POST', `${p(id)}/tasks`, body),
+  updateTask: (id: string, uid: number, changes: TaskChanges) =>
+    request<Snapshot>('PATCH', `${p(id)}/tasks/${uid}`, changes),
+  deleteTask: (id: string, uid: number) => request<Snapshot>('DELETE', `${p(id)}/tasks/${uid}`),
+  indent: (id: string, uid: number, delta: 1 | -1) =>
+    request<Snapshot>('POST', `${p(id)}/tasks/${uid}/indent`, { delta }),
+
+  addResource: (id: string, name?: string) => request<Snapshot>('POST', `${p(id)}/resources`, { name }),
+  updateResource: (id: string, uid: number, changes: ResourceChanges) =>
+    request<Snapshot>('PATCH', `${p(id)}/resources/${uid}`, changes),
+  deleteResource: (id: string, uid: number) => request<Snapshot>('DELETE', `${p(id)}/resources/${uid}`),
+  histogram: (id: string, uid: number, start: number, end: number, step: number) =>
+    request<Histogram>('GET', `${p(id)}/resources/${uid}/histogram?start=${start}&end=${end}&step=${step}`),
+};
