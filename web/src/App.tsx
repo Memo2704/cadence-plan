@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ProjectInfo, type ResourceChanges, type Snapshot, type TaskChanges } from './api';
+import { CalendarsView } from './components/CalendarsView';
 import { Portfolio } from './components/Portfolio';
 import { ProjectView } from './components/ProjectView';
 import { ResourcesView } from './components/ResourcesView';
@@ -230,6 +231,9 @@ export function App() {
               onDelete={(uid) => mutate(() => api.deleteResource(id, uid))}
               onEdit={editResource}
             />
+          )}
+          {section === 'calendars' && snapshot && (
+            <CalendarsView key={snapshot.project.id} snapshot={snapshot} version={version} run={run} mutate={mutate} />
           )}
           {(section === 'risk' || section === 'mywork' || section === 'team') && <NotAvailable section={section} />}
         </main>

@@ -186,4 +186,71 @@ export const api = {
   deleteResource: (id: string, uid: number) => request<Snapshot>('DELETE', `${p(id)}/resources/${uid}`),
   histogram: (id: string, uid: number, start: number, end: number, step: number) =>
     request<Histogram>('GET', `${p(id)}/resources/${uid}/histogram?start=${start}&end=${end}&step=${step}`),
+
+  calendars: (id: string) => request<CalendarList>('GET', `${p(id)}/calendars`),
+  calendarDays: (id: string, key: string, start: number, end: number) =>
+    request<CalendarDay[]>('GET', `${p(id)}/calendars/${encodeURIComponent(key)}/days?start=${start}&end=${end}`),
+  setWeekDays: (id: string, key: string, days: number[], mode: DayMode, hours?: TimeRange[]) =>
+    request<Snapshot>('PUT', `${p(id)}/calendars/${encodeURIComponent(key)}/week`, { days, mode, hours }),
+  setDays: (id: string, key: string, start: number, end: number, mode: DayMode, hours?: TimeRange[]) =>
+    request<Snapshot>('PUT', `${p(id)}/calendars/${encodeURIComponent(key)}/days`, { start, end, mode, hours }),
+  createCalendar: (id: string, name: string, copyFrom?: string) =>
+    request<Snapshot>('POST', `${p(id)}/calendars`, { name, copyFrom }),
+  renameCalendar: (id: string, key: string, name: string) =>
+    request<Snapshot>('PATCH', `${p(id)}/calendars/${encodeURIComponent(key)}`, { name }),
+  setProjectCalendar: (id: string, key: string) => request<Snapshot>('PUT', `${p(id)}/calendar`, { key }),
+  setResourceBaseCalendar: (id: string, uid: number, base: string) =>
+    request<Snapshot>('PUT', `${p(id)}/resources/${uid}/calendar`, { base }),
 };
+
+/** "default" = inherit from the base calendar / standard week; "nonworking"; "hours" = custom ranges. */
+export type DayMode = 'default' | 'nonworking' | 'hours';
+
+/** "HH:mm"; an end of "00:00" means midnight of the next day. */
+export interface TimeRange {
+  start: string;
+  end: string;
+}
+
+export interface WeekDay {
+  /** 1 = Sunday … 7 = Saturday */
+  dayNum: number;
+  name: string;
+  working: boolean;
+  inherited: boolean;
+  hours: TimeRange[];
+}
+
+export interface CalendarException {
+  start: number;
+  end: number;
+  working: boolean;
+  hours: TimeRange[];
+}
+
+export interface Calendar {
+  /** "c<n>" base calendar, "r<resourceUid>" resource calendar */
+  key: string;
+  name: string;
+  kind: 'base' | 'resource';
+  resourceUid: number | null;
+  resourceName: string | null;
+  baseName: string | null;
+  projectCalendar: boolean;
+  usedBy: number;
+  week: WeekDay[];
+  exceptions: CalendarException[];
+}
+
+export interface CalendarList {
+  projectCalendarKey: string | null;
+  calendars: Calendar[];
+}
+
+export interface CalendarDay {
+  date: number;
+  working: boolean;
+  exception: boolean;
+  workMs: number;
+  hours: TimeRange[];
+}
