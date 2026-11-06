@@ -187,6 +187,10 @@ export const api = {
   histogram: (id: string, uid: number, start: number, end: number, step: number) =>
     request<Histogram>('GET', `${p(id)}/resources/${uid}/histogram?start=${start}&end=${end}&step=${step}`),
 
+  viewOptions: () => request<ViewOptions>('GET', '/views'),
+  view: (id: string, filter: string, group: string) =>
+    request<ViewResult>('GET', `${p(id)}/view?filter=${encodeURIComponent(filter)}&group=${encodeURIComponent(group)}`),
+
   calendars: (id: string) => request<CalendarList>('GET', `${p(id)}/calendars`),
   calendarDays: (id: string, key: string, start: number, end: number) =>
     request<CalendarDay[]>('GET', `${p(id)}/calendars/${encodeURIComponent(key)}/days?start=${start}&end=${end}`),
@@ -202,6 +206,28 @@ export const api = {
   setResourceBaseCalendar: (id: string, uid: number, base: string) =>
     request<Snapshot>('PUT', `${p(id)}/resources/${uid}/calendar`, { base }),
 };
+
+/** A filter or grouping defined by the engine (view.xml); name is its localized label. */
+export interface ViewOption {
+  id: string;
+  name: string;
+}
+
+export interface ViewOptions {
+  filters: ViewOption[];
+  groupers: ViewOption[];
+}
+
+export interface Group {
+  /** group names, one per grouping level */
+  path: string[];
+  taskUids: number[];
+}
+
+export interface ViewResult {
+  filter: { id: string; matches: number[]; showEmptySummaries: boolean } | null;
+  groups: Group[] | null;
+}
 
 /** "default" = inherit from the base calendar / standard week; "nonworking"; "hours" = custom ranges. */
 export type DayMode = 'default' | 'nonworking' | 'hours';

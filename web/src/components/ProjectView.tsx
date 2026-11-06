@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Snapshot, Task, TaskChanges } from '../api';
+import { api, type Snapshot, type Task, type TaskChanges, type ViewOptions, type ViewResult } from '../api';
 import { CHIPS, COLUMNS, type ViewChip } from '../columns';
-import { visibleRows } from '../rows';
+import { fold, visibleRows } from '../rows';
 import { makeScale, ZOOMS } from '../scale';
 import { DAY } from '../time';
 import { Gantt, type DragKind } from './Gantt';
@@ -31,7 +31,62 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
   const histRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  const rows = useMemo(() => visibleRows(snapshot, collapsed, chip === 'usage'), [snapshot, collapsed, chip]);
+  // filters and groupings: the engine's own (view.xml), plus text search and resource, which are view-only
+  const [options, setOptions] = useState<ViewOptions | null>(null);
+  const [filterId, setFilterId] = useState('');
+  const [grouperId, setGrouperId] = useState('');
+  const [search, setSearch] = useState('');
+  const [resourceUid, setResourceUid] = useState<number | null>(null);
+  const [viewResult, setViewResult] = useState<ViewResult | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    api.viewOptions().then(setOptions).catch(() => setOptions({ filters: [], groupers: [] }));
+  }, []);
+  useEffect(() => {
+    if (!filterId && !grouperId) return setViewResult(null);
+    let live = true;
+    api.view(snapshot.project.id, filterId, grouperId).then((r) => live && setViewResult(r)).catch(() => live && setViewResult(null));
+    return () => {
+      live = false;
+    };
+  }, [snapshot.project.id, filterId, grouperId, version]);
+
+  const rowView = useMemo(() => {
+    const engine = filterId && viewResult?.filter?.id === filterId ? new Set(viewResult.filter.matches) : null;
+    const needle = fold(search.trim());
+    const withResource = resourceUid == null ? null : new Set(snapshot.assignments.filter((a) => a.resourceUid === resourceUid).map((a) => a.taskUid));
+    const active = engine || needle || withResource;
+    return {
+      match: active
+        ? (t: Task) =>
+            (!engine || engine.has(t.uid)) &&
+            (!withResource || withResource.has(t.uid)) &&
+            (!needle || fold(t.name).includes(needle) || String(t.id) === needle)
+        : undefined,
+      showEmptySummaries: engine ? viewResult!.filter!.showEmptySummaries : !(needle || withResource),
+      groups: grouperId && viewResult?.groups ? viewResult.groups : undefined,
+      collapsedGroups,
+    };
+  }, [filterId, grouperId, viewResult, search, resourceUid, snapshot.assignments, collapsedGroups]);
+  const grouped = !!rowView.groups;
+  const filtering = !!(filterId || grouperId || search.trim() || resourceUid != null);
+
+  const rows = useMemo(() => visibleRows(snapshot, collapsed, chip === 'usage', rowView), [snapshot, collapsed, chip, rowView]);
+  const shownTasks = useMemo(() => rows.filter((r) => r.kind === 'task' && !r.context).length, [rows]);
+  const clearView = () => {
+    setFilterId('');
+    setGrouperId('');
+    setSearch('');
+    setResourceUid(null);
+  };
+  const toggleGroup = (key: string) =>
+    setCollapsedGroups((c) => {
+      const n = new Set(c);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
   const scale = useMemo(
     () => makeScale(snapshot.project.start, snapshot.project.finish, ZOOMS[zoom]),
     [snapshot.project.start, snapshot.project.finish, zoom],
@@ -94,7 +149,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
     else if (e.key === 'ArrowUp') move(-1);
     else if (e.key === 'Insert') onAdd(selected);
     else if (e.key === 'Delete' && selected != null) onDelete(selected);
-    else if (e.key === 'Tab' && selected != null) onIndent(selected, e.shiftKey ? -1 : 1);
+    else if (e.key === 'Tab' && selected != null && !grouped) onIndent(selected, e.shiftKey ? -1 : 1);
     else if (e.key === 'ArrowLeft' && selectedTask && !collapsed.has(selectedTask.uid)) toggle(selectedTask.uid);
     else if (e.key === 'ArrowRight' && selectedTask && collapsed.has(selectedTask.uid)) toggle(selectedTask.uid);
     else return;
@@ -118,8 +173,8 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
         </div>
         <div className="toolbar-group">
           <button className="btn" onClick={() => onAdd(selected)} title="Insertar tarea (Insert)">+ Tarea</button>
-          <button className="btn icon" disabled={!selectedTask} onClick={() => selected != null && onIndent(selected, -1)} title="Reducir sangría (Mayús+Tab)" aria-label="Reducir sangría">⇤</button>
-          <button className="btn icon" disabled={!selectedTask} onClick={() => selected != null && onIndent(selected, 1)} title="Aumentar sangría (Tab)" aria-label="Aumentar sangría">⇥</button>
+          <button className="btn icon" disabled={!selectedTask || grouped} onClick={() => selected != null && onIndent(selected, -1)} title={grouped ? 'No disponible con agrupación' : 'Reducir sangría (Mayús+Tab)'} aria-label="Reducir sangría">⇤</button>
+          <button className="btn icon" disabled={!selectedTask || grouped} onClick={() => selected != null && onIndent(selected, 1)} title={grouped ? 'No disponible con agrupación' : 'Aumentar sangría (Tab)'} aria-label="Aumentar sangría">⇥</button>
           <button className="btn" disabled={!selectedTask} onClick={() => selected != null && onDelete(selected)} title="Eliminar (Supr)">Eliminar</button>
         </div>
         <div className="toolbar-group">
@@ -135,6 +190,52 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
         </div>
       </div>
 
+      <div className="toolbar filter-bar" role="search" aria-label="Filtrar y agrupar tareas">
+        <label className="inline-field">
+          <span>Filtro</span>
+          <select value={filterId} onChange={(e) => setFilterId(e.target.value)}>
+            <option value="">Todas las tareas</option>
+            {options?.filters.map((f) => (
+              <option key={f.id} value={f.id}>{f.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="inline-field">
+          <span>Agrupar</span>
+          <select value={grouperId} onChange={(e) => (setGrouperId(e.target.value), setCollapsedGroups(new Set()))}>
+            <option value="">Sin agrupar (EDT)</option>
+            {options?.groupers.map((g) => (
+              <option key={g.id} value={g.id}>{g.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="inline-field">
+          <span>Recurso</span>
+          <select value={resourceUid ?? ''} onChange={(e) => setResourceUid(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Todos</option>
+            {snapshot.resources.map((r) => (
+              <option key={r.uid} value={r.uid}>{r.name}</option>
+            ))}
+          </select>
+        </label>
+        <input
+          type="search"
+          className="search"
+          placeholder="Buscar tarea o nº…"
+          aria-label="Buscar tarea"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        {filtering && (
+          <span className="toolbar-group">
+            <span className="muted" role="status">
+              {shownTasks} de {snapshot.tasks.length} tareas
+            </span>
+            <button className="btn" onClick={clearView}>Quitar filtros</button>
+          </span>
+        )}
+      </div>
+
       <div className="split" ref={bodyRef}>
         <WbsTable
           ref={tableRef}
@@ -147,6 +248,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
           onScroll={(top) => syncTop(top, 'table')}
           onSelect={setSelected}
           onToggle={toggle}
+          onToggleGroup={toggleGroup}
           onEdit={onEdit}
           onKey={onKey}
         />

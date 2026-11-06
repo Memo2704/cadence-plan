@@ -14,6 +14,7 @@ interface Props {
   onScroll: (top: number) => void;
   onSelect: (uid: number) => void;
   onToggle: (uid: number) => void;
+  onToggleGroup: (key: string) => void;
   onEdit: (uid: number, changes: TaskChanges) => Promise<boolean>;
   onKey: (e: React.KeyboardEvent) => void;
 }
@@ -74,6 +75,21 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
       <div style={{ height: rows.length * ROW_H, width: totalWidth, position: 'relative' }}>
         {rows.slice(first, last).map((r, i) => {
           const top = (first + i) * ROW_H;
+          if (r.kind === 'group')
+            return (
+              <div key={r.key} className="wbs-row group-row" style={{ top, height: ROW_H }} role="row" aria-level={r.depth + 1} aria-expanded={!r.collapsed}>
+                <div className="cell num" />
+                <div className="cell group-cell" style={{ width: `calc(${totalWidth} - 3.2rem)` }}>
+                  <span className="name" style={{ paddingLeft: `${r.depth * 1.1}rem` }}>
+                    <button className="twisty" aria-label={r.collapsed ? 'Expandir grupo' : 'Contraer grupo'} onClick={() => props.onToggleGroup(r.key)}>
+                      {r.collapsed ? '▸' : '▾'}
+                    </button>
+                    <span className="ellipsis" title={r.label}>{r.label}</span>
+                    <span className="badge muted-badge">{r.count}</span>
+                  </span>
+                </div>
+              </div>
+            );
           if (r.kind === 'assignment')
             return (
               <div key={r.key} className="wbs-row assignment" style={{ top, height: ROW_H }} role="row">
@@ -93,10 +109,11 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
             );
           const t = r.task;
           const selected = t.uid === selectedUid;
+          const depth = r.indent ?? t.level;
           return (
             <div
               key={r.key}
-              className={`wbs-row${selected ? ' selected' : ''}${t.summary ? ' summary' : ''}${t.critical ? ' critical' : ''}`}
+              className={`wbs-row${selected ? ' selected' : ''}${t.summary ? ' summary' : ''}${t.critical ? ' critical' : ''}${r.context ? ' context' : ''}`}
               style={{ top, height: ROW_H }}
               role="row"
               aria-selected={selected}
@@ -124,7 +141,7 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
                         onCancel={() => setEditing(null)}
                       />
                     ) : ci === 0 ? (
-                      <span className="name" style={{ paddingLeft: `${t.level * 1.1}rem` }}>
+                      <span className="name" style={{ paddingLeft: `${depth * 1.1}rem` }}>
                         {r.hasChildren ? (
                           <button
                             className="twisty"

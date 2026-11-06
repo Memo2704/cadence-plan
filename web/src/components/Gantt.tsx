@@ -143,6 +143,16 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
         {rows.slice(first, last).map((r, i) => {
           const idx = first + i;
           const y = idx * ROW_H;
+          if (r.kind === 'group') {
+            const x1 = scale.x(r.start);
+            const w = Math.max(3, scale.x(r.finish) - x1);
+            return (
+              <g key={r.key}>
+                <rect x={0} y={y} width={scale.width} height={ROW_H} className="group-band" />
+                <rect x={x1} y={y + ROW_H / 2 - 2} width={w} height={4} rx={2} className="group-span" />
+              </g>
+            );
+          }
           if (r.kind === 'assignment') {
             const x1 = scale.x(r.task.start);
             const x2 = scale.x(r.task.finish);
@@ -156,7 +166,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
           const label = props.showBaseline ? '' : t.resourceNames ?? '';
           const tip = `${t.name}\n${formatDate(t.start)} → ${formatDate(t.finish)}${t.durationText ? ` (${t.durationText})` : ''}`;
           return (
-            <g key={r.key} className={`task${t.critical ? ' critical' : ''}${t.uid === selectedUid ? ' selected' : ''}`}>
+            <g key={r.key} className={`task${t.critical ? ' critical' : ''}${t.uid === selectedUid ? ' selected' : ''}${r.context ? ' context' : ''}`}>
               {props.showBaseline && t.baselineStart && t.baselineFinish && (
                 <rect x={scale.x(t.baselineStart)} y={by + BAR_H + 1} width={Math.max(2, scale.x(t.baselineFinish) - scale.x(t.baselineStart))} height={4} rx={2} className="bar-baseline" />
               )}
