@@ -15,6 +15,8 @@ interface Props {
   onSelect: (uid: number) => void;
   onToggle: (uid: number) => void;
   onToggleGroup: (key: string) => void;
+  /** tasks with an overallocated resource */
+  flagged?: Set<number>;
   onEdit: (uid: number, changes: TaskChanges) => Promise<boolean>;
   onKey: (e: React.KeyboardEvent) => void;
 }
@@ -155,6 +157,9 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
                           <span className="twisty-spacer" />
                         )}
                         {t.milestone && <span className="diamond" aria-label="Hito">◆</span>}
+                        {props.flagged?.has(t.uid) && (
+                          <span className="overload-flag" title="Algún recurso de esta tarea está sobreasignado" aria-label="Recurso sobreasignado">⚠</span>
+                        )}
                         <span className="ellipsis" title={t.name}>{t.name}</span>
                       </span>
                     ) : (

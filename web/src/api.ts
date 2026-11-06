@@ -47,6 +47,10 @@ export interface Task {
   actualFinish: number | null;
   constraintText: string | null;
   notes: string | null;
+  calendarName: string | null;
+  /** working-time millis the engine adds before the task starts (manual leveling) */
+  levelingDelay: number;
+  levelingDelayText: string | null;
 }
 
 export interface Resource {
@@ -114,6 +118,8 @@ export type TaskChanges = Partial<{
   predecessors: string;
   resourceNames: string;
   notes: string;
+  calendar: string;
+  levelingDelay: string;
 }>;
 
 export type ResourceChanges = Partial<{
@@ -187,6 +193,9 @@ export const api = {
   histogram: (id: string, uid: number, start: number, end: number, step: number) =>
     request<Histogram>('GET', `${p(id)}/resources/${uid}/histogram?start=${start}&end=${end}&step=${step}`),
 
+  overallocations: (id: string) => request<Overallocation>('GET', `${p(id)}/overallocations`),
+  clearLeveling: (id: string) => request<Snapshot>('POST', `${p(id)}/leveling/clear`),
+
   viewOptions: () => request<ViewOptions>('GET', '/views'),
   view: (id: string, filter: string, group: string) =>
     request<ViewResult>('GET', `${p(id)}/view?filter=${encodeURIComponent(filter)}&group=${encodeURIComponent(group)}`),
@@ -206,6 +215,12 @@ export const api = {
   setResourceBaseCalendar: (id: string, uid: number, base: string) =>
     request<Snapshot>('PUT', `${p(id)}/resources/${uid}/calendar`, { base }),
 };
+
+/** Days where a resource's scheduled work exceeds its calendar capacity. */
+export interface Overallocation {
+  resources: { resourceUid: number; name: string; periods: { start: number; end: number; peakHours: number; capacityHours: number }[]; taskUids: number[] }[];
+  taskUids: number[];
+}
 
 /** A filter or grouping defined by the engine (view.xml); name is its localized label. */
 export interface ViewOption {

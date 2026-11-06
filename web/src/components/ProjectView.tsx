@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, type Snapshot, type Task, type TaskChanges, type ViewOptions, type ViewResult } from '../api';
+import { api, type Overallocation, type Snapshot, type Task, type TaskChanges, type ViewOptions, type ViewResult } from '../api';
 import { CHIPS, COLUMNS, type ViewChip } from '../columns';
 import { fold, visibleRows } from '../rows';
 import { makeScale, ZOOMS } from '../scale';
@@ -15,9 +15,13 @@ interface Props {
   onAdd: (afterUid: number | null) => void;
   onDelete: (uid: number) => void;
   onIndent: (uid: number, delta: 1 | -1) => void;
+  onClearLeveling: () => void;
 }
 
-export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onIndent }: Props) {
+/** view-only filter: tasks with an overallocated resource (from the overallocation report) */
+const OVERALLOCATED = '@overallocated';
+
+export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onIndent, onClearLeveling }: Props) {
   const [chip, setChip] = useState<ViewChip>('entry');
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState<number | null>(null);
@@ -43,17 +47,30 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
   useEffect(() => {
     api.viewOptions().then(setOptions).catch(() => setOptions({ filters: [], groupers: [] }));
   }, []);
+  const [overalloc, setOveralloc] = useState<Overallocation | null>(null);
   useEffect(() => {
-    if (!filterId && !grouperId) return setViewResult(null);
     let live = true;
-    api.view(snapshot.project.id, filterId, grouperId).then((r) => live && setViewResult(r)).catch(() => live && setViewResult(null));
+    api.overallocations(snapshot.project.id).then((o) => live && setOveralloc(o)).catch(() => live && setOveralloc(null));
     return () => {
       live = false;
     };
-  }, [snapshot.project.id, filterId, grouperId, version]);
+  }, [snapshot.project.id, version]);
+  const flagged = useMemo(() => new Set(overalloc?.taskUids ?? []), [overalloc]);
+  const overloadedResources = useMemo(() => new Set(overalloc?.resources.map((r) => r.resourceUid) ?? []), [overalloc]);
+
+  const engineFilter = filterId.startsWith('@') ? '' : filterId;
+  useEffect(() => {
+    if (!engineFilter && !grouperId) return setViewResult(null);
+    let live = true;
+    api.view(snapshot.project.id, engineFilter, grouperId).then((r) => live && setViewResult(r)).catch(() => live && setViewResult(null));
+    return () => {
+      live = false;
+    };
+  }, [snapshot.project.id, engineFilter, grouperId, version]);
 
   const rowView = useMemo(() => {
-    const engine = filterId && viewResult?.filter?.id === filterId ? new Set(viewResult.filter.matches) : null;
+    const engine =
+      filterId === OVERALLOCATED ? flagged : filterId && viewResult?.filter?.id === filterId ? new Set(viewResult.filter.matches) : null;
     const needle = fold(search.trim());
     const withResource = resourceUid == null ? null : new Set(snapshot.assignments.filter((a) => a.resourceUid === resourceUid).map((a) => a.taskUid));
     const active = engine || needle || withResource;
@@ -64,11 +81,11 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
             (!withResource || withResource.has(t.uid)) &&
             (!needle || fold(t.name).includes(needle) || String(t.id) === needle)
         : undefined,
-      showEmptySummaries: engine ? viewResult!.filter!.showEmptySummaries : !(needle || withResource),
+      showEmptySummaries: engine && filterId !== OVERALLOCATED ? viewResult!.filter!.showEmptySummaries : !(engine || needle || withResource),
       groups: grouperId && viewResult?.groups ? viewResult.groups : undefined,
       collapsedGroups,
     };
-  }, [filterId, grouperId, viewResult, search, resourceUid, snapshot.assignments, collapsedGroups]);
+  }, [filterId, grouperId, viewResult, search, resourceUid, snapshot.assignments, collapsedGroups, flagged]);
   const grouped = !!rowView.groups;
   const filtering = !!(filterId || grouperId || search.trim() || resourceUid != null);
 
@@ -190,11 +207,29 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
         </div>
       </div>
 
+      {chip === 'leveling' && (
+        <div className="toolbar leveling-bar" role="region" aria-label="Redistribución">
+          <span className={overalloc?.resources.length ? 'overload-note' : 'muted'}>
+            {overalloc == null
+              ? 'Revisando sobreasignaciones…'
+              : overalloc.resources.length === 0
+                ? 'Ningún recurso sobreasignado.'
+                : `⚠ ${overalloc.resources.length} recurso${overalloc.resources.length > 1 ? 's' : ''} sobreasignado${overalloc.resources.length > 1 ? 's' : ''} en ${overalloc.taskUids.length} tarea${overalloc.taskUids.length > 1 ? 's' : ''}: ${overalloc.resources.map((r) => r.name).join(', ')}.`}
+          </span>
+          <button className="btn" onClick={() => setFilterId(OVERALLOCATED)} disabled={!overalloc?.taskUids.length}>Ver tareas afectadas</button>
+          <button className="btn" onClick={onClearLeveling} disabled={!snapshot.tasks.some((t) => t.levelingDelay)}>Quitar redistribución</button>
+          <span className="muted hint">
+            Redistribución manual: escribe un retraso (p. ej. «3ed» = 3 días transcurridos) y el motor reprograma la tarea. El original no trae redistribución automática.
+          </span>
+        </div>
+      )}
+
       <div className="toolbar filter-bar" role="search" aria-label="Filtrar y agrupar tareas">
         <label className="inline-field">
           <span>Filtro</span>
           <select value={filterId} onChange={(e) => setFilterId(e.target.value)}>
             <option value="">Todas las tareas</option>
+            <option value={OVERALLOCATED}>Con recursos sobreasignados</option>
             {options?.filters.map((f) => (
               <option key={f.id} value={f.id}>{f.name}</option>
             ))}
@@ -249,6 +284,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
           onSelect={setSelected}
           onToggle={toggle}
           onToggleGroup={toggleGroup}
+          flagged={flagged}
           onEdit={onEdit}
           onKey={onKey}
         />
@@ -288,6 +324,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
                   <button className={`res-item${r.uid === panelResource ? ' active' : ''}`} onClick={() => setPanelResource(r.uid)}>
                     <span className="avatar" aria-hidden>{(r.initials || r.name).slice(0, 2).toUpperCase()}</span>
                     <span className="ellipsis" title={r.name}>{r.name}</span>
+                    {overloadedResources.has(r.uid) && <span className="overload-dot" title="Sobreasignado" aria-label="Sobreasignado" />}
                   </button>
                 </li>
               ))}

@@ -220,6 +220,7 @@ export function App() {
               onAdd={(after) => mutate(() => api.addTask(id, after != null ? { afterUid: after } : {}))}
               onDelete={(uid) => mutate(() => api.deleteTask(id, uid))}
               onIndent={(uid, delta) => mutate(() => api.indent(id, uid, delta))}
+              onClearLeveling={() => mutate(() => api.clearLeveling(id))}
             />
           )}
           {section === 'resources' && snapshot && (
