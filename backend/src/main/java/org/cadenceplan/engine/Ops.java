@@ -29,7 +29,8 @@ public final class Ops {
 			Map.entry("percentComplete", "Field.percentComplete"),
 			Map.entry("predecessors", "Field.predecessors"),
 			Map.entry("resourceNames", "Field.resourceNames"),
-			Map.entry("notes", "Field.notes"));
+			Map.entry("notes", "Field.notes"),
+			Map.entry("calendar", "Field.taskCalendar"));
 
 	public static final Map<String, String> RESOURCE_FIELDS = Map.ofEntries(
 			Map.entry("name", "Field.name"),
@@ -51,7 +52,7 @@ public final class Ops {
 	}
 
 	/** Runs an edit as one undoable step and answers with the recalculated project. */
-	private Dto.Snapshot mutate(String id, String label, Edit edit) {
+	Dto.Snapshot mutate(String id, String label, Edit edit) {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			p.journal().record(label, () -> {
@@ -63,7 +64,7 @@ public final class Ops {
 	}
 
 	@FunctionalInterface
-	private interface Edit {
+	interface Edit {
 		void apply(OpenProject p) throws Exception;
 	}
 
@@ -71,6 +72,7 @@ public final class Ops {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			if (!p.journal().undo()) throw new EngineException("No hay nada que deshacer");
+			Calendars.refresh(p); // CalendarEdit.undo only reschedules registered calendar users
 			return Mapper.snapshot(p);
 		});
 	}
@@ -79,6 +81,7 @@ public final class Ops {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			if (!p.journal().redo()) throw new EngineException("No hay nada que rehacer");
+			Calendars.refresh(p);
 			return Mapper.snapshot(p);
 		});
 	}

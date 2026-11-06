@@ -15,6 +15,7 @@ import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.UploadedFile;
 
+import org.cadenceplan.engine.Calendars;
 import org.cadenceplan.engine.Dto;
 import org.cadenceplan.engine.Engine;
 import org.cadenceplan.engine.EngineException;
@@ -25,12 +26,14 @@ import org.cadenceplan.engine.Ops;
 final class Api {
 	private final Engine engine;
 	private final Ops ops;
+	private final Calendars calendars;
 	private final Path projects;
 	private final Path samples;
 
 	Api(Engine engine, Path projects, Path samples) {
 		this.engine = engine;
 		this.ops = new Ops(engine);
+		this.calendars = new Calendars(engine, ops);
 		this.projects = projects;
 		this.samples = samples;
 	}
@@ -108,7 +111,34 @@ final class Api {
 		app.get("/api/projects/{id}/resources/{uid}/histogram", ctx -> ctx.json(ops.histogram(id(ctx), uid(ctx),
 				Long.parseLong(ctx.queryParam("start")), Long.parseLong(ctx.queryParam("end")),
 				Long.parseLong(ctx.queryParamAsClass("step", String.class).getOrDefault("86400000")))));
+		// calendars (keys: c<n> base, r<resourceUid> resource)
+		app.get("/api/projects/{id}/calendars", ctx -> ctx.json(calendars.list(id(ctx))));
+		app.post("/api/projects/{id}/calendars", ctx -> {
+			Map<?, ?> b = body(ctx);
+			ctx.status(201).json(calendars.create(id(ctx), str(b, "name"), str(b, "copyFrom")));
+		});
+		app.put("/api/projects/{id}/calendar", ctx -> ctx.json(calendars.setProjectCalendar(id(ctx), str(body(ctx), "key"))));
+		app.patch("/api/projects/{id}/calendars/{key}", ctx -> ctx.json(calendars.rename(id(ctx), ctx.pathParam("key"), str(body(ctx), "name"))));
+		app.get("/api/projects/{id}/calendars/{key}/days", ctx -> ctx.json(calendars.days(id(ctx), ctx.pathParam("key"),
+				Long.parseLong(ctx.queryParam("start")), Long.parseLong(ctx.queryParam("end")))));
+		app.put("/api/projects/{id}/calendars/{key}/week", ctx -> {
+			WeekBody b = ctx.bodyAsClass(WeekBody.class);
+			ctx.json(calendars.setWeekDays(id(ctx), ctx.pathParam("key"), b.days(), b.mode(), b.hours()));
+		});
+		app.put("/api/projects/{id}/calendars/{key}/days", ctx -> {
+			DaysBody b = ctx.bodyAsClass(DaysBody.class);
+			ctx.json(calendars.setDays(id(ctx), ctx.pathParam("key"), b.start(), b.end(), b.mode(), b.hours()));
+		});
+		app.put("/api/projects/{id}/resources/{uid}/calendar", ctx ->
+				ctx.json(calendars.setResourceBase(id(ctx), uid(ctx), str(body(ctx), "base"))));
+
 		app.get("/api/projects/{id}/assignments", ctx -> ctx.json(ops.snapshot(id(ctx)).assignments()));
+	}
+
+	record WeekBody(List<Integer> days, String mode, List<Dto.TimeRange> hours) {
+	}
+
+	record DaysBody(long start, long end, String mode, List<Dto.TimeRange> hours) {
 	}
 
 	private void save(Context ctx) {

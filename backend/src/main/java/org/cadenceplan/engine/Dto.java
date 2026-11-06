@@ -32,7 +32,7 @@ public final class Dto {
 			boolean milestone, boolean summary, boolean critical, String predecessorsText,
 			List<Link> predecessors, String resourceNames, double cost, double workHours,
 			Long baselineStart, Long baselineFinish, Long actualStart, Long actualFinish,
-			String constraintText, String notes) {
+			String constraintText, String notes, String calendarName) {
 	}
 
 	public record Link(long predecessorUid, String type, long lag) {
@@ -51,6 +51,29 @@ public final class Dto {
 	}
 
 	public record Histogram(long resourceUid, String name, List<Bucket> buckets) {
+	}
+
+	/** key: "c<n>" base calendar (shared by all open projects) or "r<resourceUid>" resource calendar. */
+	public record Calendar(String key, String name, String kind, Long resourceUid, String resourceName, String baseName,
+			boolean projectCalendar, int usedBy, List<WeekDay> week, List<CalendarException> exceptions) {
+	}
+
+	/** dayNum: 1 = Sunday … 7 = Saturday (java.util.Calendar); inherited: taken from the base calendar. */
+	public record WeekDay(int dayNum, String name, boolean working, boolean inherited, List<TimeRange> hours) {
+	}
+
+	/** Inclusive day range (UTC midnights). */
+	public record CalendarException(long start, long end, boolean working, List<TimeRange> hours) {
+	}
+
+	/** "HH:mm" clock times; an end of "00:00" is midnight of the next day. */
+	public record TimeRange(String start, String end) {
+	}
+
+	public record CalendarList(String projectCalendarKey, List<Calendar> calendars) {
+	}
+
+	public record CalendarDay(long date, boolean working, boolean exception, long workMs, List<TimeRange> hours) {
 	}
 
 	public record FileEntry(String name, long size, long modified) {

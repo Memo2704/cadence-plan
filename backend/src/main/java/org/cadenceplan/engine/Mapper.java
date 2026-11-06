@@ -77,7 +77,7 @@ final class Mapper {
 				t.isMilestone(), t.isWbsParent(), t.isCritical(), text("Field.predecessors", t), preds,
 				t.getResourceNames(), t.getCost(), t.getWork() / HOUR, date(t.getBaselineStart()),
 				date(t.getBaselineFinish()), date(t.getActualStart()), date(t.getActualFinish()),
-				text("Field.constraintType", t), t.getNotes());
+				text("Field.constraintType", t), t.getNotes(), taskCalendar(t));
 	}
 
 	private static Dto.Task withRollup(Dto.Task t, Double cost, Double work) {
@@ -85,7 +85,7 @@ final class Mapper {
 				t.duration(), t.durationText(), t.percentComplete(), t.milestone(), t.summary(), t.critical(),
 				t.predecessorsText(), t.predecessors(), t.resourceNames(), cost == null ? t.cost() : cost,
 				work == null ? t.workHours() : work, t.baselineStart(), t.baselineFinish(), t.actualStart(),
-				t.actualFinish(), t.constraintText(), t.notes());
+				t.actualFinish(), t.constraintText(), t.notes(), t.calendarName());
 	}
 
 	private static Double number(String fieldId, Node n, NodeModel model) {
@@ -96,6 +96,12 @@ final class Mapper {
 	private static Double hours(String fieldId, Node n, NodeModel model) {
 		Object v = Configuration.getFieldFromId(fieldId).getValue(n, model, null);
 		return v instanceof Duration d ? Duration.millis(d.getEncodedMillis()) / HOUR : null;
+	}
+
+	/** The task's own calendar, or null when it follows the project/resources (Field.taskCalendar). */
+	private static String taskCalendar(NormalTask t) {
+		String s = text("Field.taskCalendar", t);
+		return s == null || s.isBlank() ? null : s;
 	}
 
 	static Dto.Resource resource(ResourceImpl r) {
