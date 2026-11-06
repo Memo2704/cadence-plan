@@ -30,7 +30,8 @@ public final class Ops {
 			Map.entry("predecessors", "Field.predecessors"),
 			Map.entry("resourceNames", "Field.resourceNames"),
 			Map.entry("notes", "Field.notes"),
-			Map.entry("calendar", "Field.taskCalendar"));
+			Map.entry("calendar", "Field.taskCalendar"),
+			Map.entry("levelingDelay", "Field.levelingDelay"));
 
 	public static final Map<String, String> RESOURCE_FIELDS = Map.ofEntries(
 			Map.entry("name", "Field.name"),

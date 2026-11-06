@@ -77,7 +77,8 @@ final class Mapper {
 				t.isMilestone(), t.isWbsParent(), t.isCritical(), text("Field.predecessors", t), preds,
 				t.getResourceNames(), t.getCost(), t.getWork() / HOUR, date(t.getBaselineStart()),
 				date(t.getBaselineFinish()), date(t.getActualStart()), date(t.getActualFinish()),
-				text("Field.constraintType", t), t.getNotes(), taskCalendar(t));
+				text("Field.constraintType", t), t.getNotes(), taskCalendar(t), Duration.millis(t.getLevelingDelay()),
+				text("Field.levelingDelay", t));
 	}
 
 	private static Dto.Task withRollup(Dto.Task t, Double cost, Double work) {
@@ -85,7 +86,7 @@ final class Mapper {
 				t.duration(), t.durationText(), t.percentComplete(), t.milestone(), t.summary(), t.critical(),
 				t.predecessorsText(), t.predecessors(), t.resourceNames(), cost == null ? t.cost() : cost,
 				work == null ? t.workHours() : work, t.baselineStart(), t.baselineFinish(), t.actualStart(),
-				t.actualFinish(), t.constraintText(), t.notes(), t.calendarName());
+				t.actualFinish(), t.constraintText(), t.notes(), t.calendarName(), t.levelingDelay(), t.levelingDelayText());
 	}
 
 	private static Double number(String fieldId, Node n, NodeModel model) {

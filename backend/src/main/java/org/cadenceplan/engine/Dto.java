@@ -32,7 +32,7 @@ public final class Dto {
 			boolean milestone, boolean summary, boolean critical, String predecessorsText,
 			List<Link> predecessors, String resourceNames, double cost, double workHours,
 			Long baselineStart, Long baselineFinish, Long actualStart, Long actualFinish,
-			String constraintText, String notes, String calendarName) {
+			String constraintText, String notes, String calendarName, long levelingDelay, String levelingDelayText) {
 	}
 
 	public record Link(long predecessorUid, String type, long lag) {
@@ -92,6 +92,16 @@ public final class Dto {
 	}
 
 	public record ViewResult(FilterResult filter, List<Group> groups) {
+	}
+
+	/** Inclusive days (UTC midnights) where scheduled work exceeds capacity. */
+	public record OverloadPeriod(long start, long end, double peakHours, double capacityHours) {
+	}
+
+	public record ResourceOverload(long resourceUid, String name, List<OverloadPeriod> periods, List<Long> taskUids) {
+	}
+
+	public record Overallocation(List<ResourceOverload> resources, List<Long> taskUids) {
 	}
 
 	public record FileEntry(String name, long size, long modified) {

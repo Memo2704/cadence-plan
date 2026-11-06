@@ -20,6 +20,7 @@ import org.cadenceplan.engine.Dto;
 import org.cadenceplan.engine.Engine;
 import org.cadenceplan.engine.EngineException;
 import org.cadenceplan.engine.OpenProject;
+import org.cadenceplan.engine.Leveling;
 import org.cadenceplan.engine.Ops;
 import org.cadenceplan.engine.Views;
 
@@ -29,6 +30,7 @@ final class Api {
 	private final Ops ops;
 	private final Calendars calendars;
 	private final Views views;
+	private final Leveling leveling;
 	private final Path projects;
 	private final Path samples;
 
@@ -37,6 +39,7 @@ final class Api {
 		this.ops = new Ops(engine);
 		this.calendars = new Calendars(engine, ops);
 		this.views = new Views(engine);
+		this.leveling = new Leveling(engine, ops);
 		this.projects = projects;
 		this.samples = samples;
 	}
@@ -114,6 +117,10 @@ final class Api {
 		app.get("/api/projects/{id}/resources/{uid}/histogram", ctx -> ctx.json(ops.histogram(id(ctx), uid(ctx),
 				Long.parseLong(ctx.queryParam("start")), Long.parseLong(ctx.queryParam("end")),
 				Long.parseLong(ctx.queryParamAsClass("step", String.class).getOrDefault("86400000")))));
+		// manual leveling: overallocation report and clearing leveling delays
+		app.get("/api/projects/{id}/overallocations", ctx -> ctx.json(leveling.overallocations(id(ctx))));
+		app.post("/api/projects/{id}/leveling/clear", ctx -> ctx.json(leveling.clear(id(ctx))));
+
 		// filters and groupings defined by the engine (view.xml), evaluated on demand
 		app.get("/api/views", ctx -> ctx.json(views.options()));
 		app.get("/api/projects/{id}/view", ctx -> ctx.json(views.evaluate(id(ctx), ctx.queryParam("filter"), ctx.queryParam("group"))));
