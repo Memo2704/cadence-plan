@@ -120,13 +120,25 @@ public final class Calendars {
 		}
 		List<Dto.CalendarException> exceptions = new ArrayList<>();
 		WorkDay[] days = cal.getExceptionDays();
-		if (days != null)
-			for (WorkDay d : days) {
-				if (d == null || d.getStart() <= 0 || d.getStart() >= Long.MAX_VALUE / 2) continue; // sentinels
-				long last = Math.max(d.getStart(), d.getEnd() - 1);
-				exceptions.add(new Dto.CalendarException(Math.floorDiv(d.getStart(), DAY) * DAY, Math.floorDiv(last, DAY) * DAY,
-						d.isWorking(), ranges(d.getWorkingHours())));
+		if (days != null) {
+			// getExceptionDays() is a cache refreshed only when exceptions are added, so check each day
+			// against the live calendar; the engine stores one entry per day, so group consecutive days
+			List<WorkDay> live = new ArrayList<>();
+			for (WorkDay d : days)
+				if (d != null && d.getStart() > 0 && d.getStart() < Long.MAX_VALUE / 2 && service.getDay(cal, d.getStart()).isModified())
+					live.add(d);
+			live.sort((a, b) -> Long.compare(a.getStart(), b.getStart()));
+			for (WorkDay d : live) {
+				long first = Math.floorDiv(d.getStart(), DAY) * DAY;
+				long last = Math.floorDiv(Math.max(d.getStart(), d.getEnd() - 1), DAY) * DAY;
+				List<Dto.TimeRange> h = ranges(d.getWorkingHours());
+				Dto.CalendarException prev = exceptions.isEmpty() ? null : exceptions.get(exceptions.size() - 1);
+				if (prev != null && prev.end() + DAY == first && prev.working() == d.isWorking() && prev.hours().equals(h))
+					exceptions.set(exceptions.size() - 1, new Dto.CalendarException(prev.start(), last, prev.working(), h));
+				else
+					exceptions.add(new Dto.CalendarException(first, last, d.isWorking(), h));
 			}
+		}
 		String baseName = owner == null ? null : Mapper.text("Field.baseCalendar", owner);
 		return new Dto.Calendar(key, cal.getName() == null ? "(sin nombre)" : cal.getName(),
 				owner == null ? "base" : "resource", owner == null ? null : owner.getUniqueId(),

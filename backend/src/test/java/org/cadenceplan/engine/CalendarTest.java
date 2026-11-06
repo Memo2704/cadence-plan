@@ -79,12 +79,18 @@ public class CalendarTest {
 		assertTrue("task finishes later", moved.finish() > task.finish());
 
 		Dto.Calendar cal = byKey(calendars.list(id), "r" + a.resourceUid());
-		assertFalse("exception listed", cal.exceptions().isEmpty());
+		assertEquals("consecutive days grouped", 1, cal.exceptions().stream().filter(x -> x.start() == day0).count());
+		Dto.CalendarException ex = cal.exceptions().stream().filter(x -> x.start() == day0).findFirst().orElseThrow();
+		assertEquals(day0 + 13 * DAY, ex.end());
 		List<Dto.CalendarDay> days = calendars.days(id, "r" + a.resourceUid(), day0, day0 + 2 * DAY);
 		assertTrue(days.get(0).exception());
 		assertFalse(days.get(0).working());
 
+		calendars.setDays(id, "r" + a.resourceUid(), day0, day0, "default", null); // remove the first day only
+		Dto.Calendar partly = byKey(calendars.list(id), "r" + a.resourceUid());
+		assertTrue("removed day no longer listed", partly.exceptions().stream().noneMatch(x -> x.start() <= day0 && x.end() >= day0));
 		calendars.setDays(id, "r" + a.resourceUid(), day0, day0 + 13 * DAY, "default", null);
+		assertTrue(byKey(calendars.list(id), "r" + a.resourceUid()).exceptions().stream().noneMatch(x -> x.start() >= day0 && x.start() <= day0 + 13 * DAY));
 		assertEquals(task.finish(), ops.snapshot(id).tasks().stream().filter(t -> t.uid() == task.uid()).findFirst().orElseThrow().finish());
 	}
 
@@ -119,6 +125,7 @@ public class CalendarTest {
 		Dto.Assignment a = s.assignments().get(0);
 		long day0 = Math.floorDiv(s.project().start(), DAY) * DAY + 7 * DAY;
 		calendars.setDays(id, "r" + a.resourceUid(), day0, day0 + 2 * DAY, "nonworking", null);
+		calendars.setDays(id, "r" + a.resourceUid(), day0 + 2 * DAY, day0 + 2 * DAY, "default", null); // removal must persist too
 		Dto.Snapshot expected = ops.snapshot(id);
 		String expectedResourceCal = keyOf(calendars.list(id), "r" + a.resourceUid());
 
