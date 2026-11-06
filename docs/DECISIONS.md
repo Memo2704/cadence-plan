@@ -87,3 +87,14 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 
 - `Project.equals` compara **por nombre** y el portfolio rechaza un segundo proyecto "igual": en el escritorio pregunta "el proyecto ya existe". Sin GUI, la respuesta "No" dejaba una instancia huérfana que no se podía guardar ni cerrar.
 - La web numera los proyectos nuevos ("Nuevo proyecto 2"), rechaza renombrar con un nombre ya abierto, reutiliza el proyecto si se vuelve a abrir el mismo archivo y da un error claro si se abre el mismo proyecto desde otro archivo. Cerrar un proyecto es ahora síncrono, porque el escritorio lo hace con un job asíncrono.
+
+## D-16 · Calendarios
+
+- **Dónde:** se añadió una sección **Calendarios** al sidebar. No estaba en la captura de referencia, pero no encajaba en Proyecto ni en Recursos sin recargarlas. Es la opción más sobria: una vista propia con la lista a la izquierda y el editor a la derecha.
+- **Cómo:** se sigue el diálogo "Cambiar calendario laboral" del escritorio. Se edita una copia (`makeScratchCopy`), se publica un `CalendarEdit` para deshacer y se aplica con `assignCalendar` + `saveAndUpdate`. El calendario del proyecto y la base de un recurso se cambian con `Field.baseCalendar`, como en los formularios de información.
+- **Hallazgos del motor** (se resolvieron desde el backend, sin tocar el core):
+  - Muchos calendarios comparten `uniqueId = -1`, así que la web usa claves por identidad del objeto (`c1`, `c2`…) para los calendarios base y `r<uid>` para los de recurso.
+  - Al cargar un `.pod`, los calendarios de recurso quedan registrados como "base" (derivan de un "default base" oculto), y el calendario del proyecto puede tener un gemelo con el mismo nombre en la lista base. La web lista los de recurso aparte y oculta el gemelo. El diálogo de escritorio tiene la misma rareza.
+  - `saveAndUpdate` solo reprograma a los usuarios registrados en el calendario, y ese registro está vacío para calendarios cargados de un `.pod`. Tras cada cambio de calendario (y tras deshacer o rehacer), el backend invalida el proyecto y los recursos con `invalidateCalendar()` y lanza `fireUpdateEvent`, que son los mismos métodos que usa `saveAndUpdate`.
+  - `getExceptionDays()` devuelve una caché que no se refresca al quitar excepciones. Cada día se contrasta con `CalendarService.getDay(...).isModified()`. El motor guarda una excepción por día y la web agrupa los días consecutivos con el mismo horario.
+- **Alcance:** los calendarios base son globales al proceso (`CalendarService`), así que editar uno afecta a todos los proyectos abiertos que lo usan, como en el escritorio.
