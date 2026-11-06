@@ -21,12 +21,14 @@ import org.cadenceplan.engine.Engine;
 import org.cadenceplan.engine.EngineException;
 import org.cadenceplan.engine.OpenProject;
 import org.cadenceplan.engine.Ops;
+import org.cadenceplan.engine.Views;
 
 /** REST API under /api. Every mutation answers with the recalculated project snapshot. */
 final class Api {
 	private final Engine engine;
 	private final Ops ops;
 	private final Calendars calendars;
+	private final Views views;
 	private final Path projects;
 	private final Path samples;
 
@@ -34,6 +36,7 @@ final class Api {
 		this.engine = engine;
 		this.ops = new Ops(engine);
 		this.calendars = new Calendars(engine, ops);
+		this.views = new Views(engine);
 		this.projects = projects;
 		this.samples = samples;
 	}
@@ -111,6 +114,10 @@ final class Api {
 		app.get("/api/projects/{id}/resources/{uid}/histogram", ctx -> ctx.json(ops.histogram(id(ctx), uid(ctx),
 				Long.parseLong(ctx.queryParam("start")), Long.parseLong(ctx.queryParam("end")),
 				Long.parseLong(ctx.queryParamAsClass("step", String.class).getOrDefault("86400000")))));
+		// filters and groupings defined by the engine (view.xml), evaluated on demand
+		app.get("/api/views", ctx -> ctx.json(views.options()));
+		app.get("/api/projects/{id}/view", ctx -> ctx.json(views.evaluate(id(ctx), ctx.queryParam("filter"), ctx.queryParam("group"))));
+
 		// calendars (keys: c<n> base, r<resourceUid> resource)
 		app.get("/api/projects/{id}/calendars", ctx -> ctx.json(calendars.list(id(ctx))));
 		app.post("/api/projects/{id}/calendars", ctx -> {

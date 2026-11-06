@@ -76,6 +76,24 @@ public final class Dto {
 	public record CalendarDay(long date, boolean working, boolean exception, long workMs, List<TimeRange> hours) {
 	}
 
+	/** id is the engine's own transform id (view.xml), name its localized label */
+	public record Option(String id, String name) {
+	}
+
+	public record ViewOptions(List<Option> filters, List<Option> groupers) {
+	}
+
+	/** showEmptySummaries: whether summaries without matching tasks stay visible (engine filter setting) */
+	public record FilterResult(String id, List<Long> matches, boolean showEmptySummaries) {
+	}
+
+	/** path: group names, one per grouping level, in the engine's sort order */
+	public record Group(List<String> path, List<Long> taskUids) {
+	}
+
+	public record ViewResult(FilterResult filter, List<Group> groups) {
+	}
+
 	public record FileEntry(String name, long size, long modified) {
 	}
 }
