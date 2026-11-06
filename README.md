@@ -85,6 +85,7 @@ El backend no tiene formato propio. Para abrir y guardar llama a `ProjectFactory
    - `PodRoundTripTest.projectBuiltFromApiSurvivesRoundTrip`: crea un proyecto por la API con resumen, subtareas, dos recursos, asignaciones y una dependencia, y repite la misma comprobación.
    - `LegacySuiteTest`: ejecuta sin cambios el test original `MicrosoftImporterTest`.
    - `UndoTest`, `EngineMessagesTest`, `ImportTest`: deshacer y rehacer, avisos del motor, nombres únicos e importación de `.mpp` y `.xml`.
+   - `ViewsTest`: los filtros coinciden con los indicadores calculados por el motor (crítica, hito, resumen…) y cada agrupación reparte todas las tareas de trabajo sin repetir ninguna.
    - `CalendarTest`: semana laboral, vacaciones de un recurso, validaciones, deshacer y persistencia. La ida y vuelta de calendarios se comprueba releyendo el `.pod` en **otro proceso Java**, porque los calendarios base viven en memoria compartida.
 
 2. **Manual, con la app de escritorio:** guarda un proyecto desde la web y ábrelo en ProjectLibre 1.6.x:
@@ -100,6 +101,7 @@ La comparación es semántica, no byte a byte: el motor reserializa sus objetos 
 ## Funciones de la interfaz
 
 - **Proyecto:** tabla WBS con indentación, expandir y contraer, virtualización y edición en línea (doble clic o F2; Enter confirma; Esc cancela). Teclado: ↑/↓ seleccionar, Insert nueva tarea, Supr borrar, Tab/Mayús+Tab indentar, ←/→ contraer/expandir. Chips de vista: **Entrada**, **Seguimiento**, **Línea base** (barra gris de línea base), **Costo** y **Uso** (filas de asignación).
+- **Filtros y agrupación:** los mismos filtros (tareas críticas, hitos, en curso, desplazadas, con sobrecosto, que empiezan esta semana…) y agrupaciones (crítica/no crítica, duración, recursos, completas/incompletas) que define el motor para el Gantt de escritorio, con sus nombres. Además: búsqueda por nombre o número (sin tildes ni mayúsculas) y filtro por recurso. Al filtrar se mantiene la jerarquía: los resúmenes que contienen tareas coincidentes aparecen atenuados como contexto. Los grupos se contraen y se ven también como franja en el Gantt.
 - **Gantt:** barras redondeadas, resúmenes, hitos, ruta crítica en rojo, % completado, flechas FS/SS/FF/SF, marcador de hoy, 6 niveles de zoom. Arrastrar una barra mueve la tarea (el motor crea la restricción "Iniciar no antes del"). Arrastrar el borde derecho cambia el fin.
 - **Recursos:** tabla editable (nombre, iniciales, grupo, capacidad, tasas) e histograma de carga frente a capacidad del calendario, calculado por el motor. En la vista Proyecto hay un panel inferior con el histograma alineado al Gantt.
 - **Calendarios:** calendario del proyecto, calendarios base (crear como copia, renombrar) y el calendario de cada recurso (basado en un calendario base). Se edita la semana laboral (laborable, no laborable o hasta 5 tramos horarios por día) y las excepciones por rango de fechas desde una vista de mes (vacaciones, festivos, jornadas especiales). Cada cambio reprograma el proyecto al momento y se puede deshacer.
@@ -114,7 +116,8 @@ La comparación es semántica, no byte a byte: el motor reserializa sus objetos 
 - Las **confirmaciones** del motor no se preguntan antes: se aplican con la respuesta por defecto del modo sin GUI (Aceptar / No), y la web lo avisa después para poder deshacer (D-05, D-13).
 - Los **calendarios base se comparten** entre todos los proyectos abiertos en el backend, igual que en el escritorio: editar "Estándar" afecta a cada proyecto abierto que lo use.
 - La API acepta un calendario propio por tarea (`calendar` en `PATCH /tasks/{uid}`), pero la tabla WBS todavía no tiene columna para él.
-- No hay web para: nivelación manual, vistas PERT/RBS, informes, subproyectos, campos personalizados, filtros y agrupaciones. Siguen disponibles en el motor y en el escritorio.
+- Con una agrupación activa no se puede cambiar la sangría (la estructura EDT no se ve). Los filtros "Mis tareas" (requiere servidor) y "Rango de fechas" (requiere parámetros) no están en la web.
+- No hay web para: nivelación manual, vistas PERT/RBS, informes, subproyectos, campos personalizados. Siguen disponibles en el motor y en el escritorio.
 - El historial de deshacer vive en memoria: se pierde al cerrar el proyecto o reiniciar el backend, igual que en el escritorio.
 - Los textos de duración y tasas salen con los formatos del motor según el locale de la JVM (por ejemplo, "5 days" en inglés con locale `es`, igual que en el escritorio).
 - El **escritorio original** compila con JDK 21, pero para ejecutarlo en Java 11+ hay que añadir `.tools/jaxb/*` al classpath (ver el comando de arriba). Su empaquetado nativo (`rpm`, `deb`, `wix`, `mac`) no se ha probado.

@@ -65,6 +65,8 @@ El `.pod` tiene dos partes:
 
 ## 6. Otros hallazgos
 
+- Los filtros, ordenaciones y agrupaciones de `view.xml` son fórmulas Groovy que el motor compila en tiempo de ejecución con Groovy 1.0 y ASM 2.2 (`openproj_contrib/lib/groovy`). Esa versión no funciona en Java 8+ (ver DECISIONS D-17).
+
 - Ejemplos `.pod` en `openproj_build/resources/samples/` (3 archivos). Se usan como datos de test.
 - Los textos de la interfaz salen de `com/projity/strings/*.properties`, con varios idiomas. Algunos formatos, como las duraciones, siguen en inglés aunque el locale sea `es`. Es comportamiento del motor original.
 - Las fechas se guardan como "hora de pared en GMT" (por ejemplo, 08:00 GMT es el inicio de jornada). Por eso la web las muestra en UTC.
