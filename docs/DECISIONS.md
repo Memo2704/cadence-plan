@@ -111,3 +111,31 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **Hallazgo:** ProjectLibre 1.6.2 **no trae redistribución automática**. `GraphicManager.LevelResourcesAction` llama a `DocumentFrame.doLevelResourcesDialog()`, cuyo cuerpo está comentado. El motor sí programa un **retraso de redistribución** por tarea (`Task.levelingDelay`, que `TaskSchedule` suma al inicio temprano) y por asignación, y lo guarda en el `.pod` y en MSPDI.
 - **Decisión:** se expone lo que el motor ya hace. El retraso por tarea se edita con `Field.levelingDelay` (con deshacer), "Quitar redistribución" lo pone a cero en todas las tareas, y hay un informe de sobreasignación. El informe compara, día a día, el trabajo programado (`ResourceImpl.work`) con la capacidad (calendario × unidades máximas), igual que el histograma y que la vista de uso del escritorio. Es una comparación, no un cálculo de planificación.
 - **Pendiente de decisión:** una redistribución automática (calcular los retrasos para eliminar sobreasignaciones) sería un **algoritmo de planificación nuevo**, que no existe en el original. Las reglas del proyecto piden detenerse y consultar antes de añadirlo.
+- **Estado:** se aprobó añadirla y se empezó una heurística en `Leveling.java`. El trabajo quedó interrumpido y está aparcado en la rama `wip/auto-leveling`, sin fusionar: no está expuesto en la interfaz ni verificado.
+
+## D-19 · Verificación en la ventana real del escritorio
+
+- **Cómo:** el objetivo Ant `desktop-check` arranca `com.projity.main.Main` con el archivo, por la misma ruta que Archivo > Abrir (`StartupFactory` → `GraphicManager.loadLocalDocument`). Después lee el proyecto de la ventana abierta y lo compara con el snapshot del backend web. Las imágenes se generan pintando solo el panel de la aplicación (`printAll`), sin capturar la pantalla del usuario. El harness usa solo el classpath del escritorio, sin clases web.
+- **Hallazgos corregidos en el backend** (sin tocar el core):
+  - Tras cambiar un calendario, las tareas con demora quedaban con fechas viejas en la web hasta reabrir el archivo. Ahora cada cambio de calendario invalida proyecto, recursos y tareas y lanza un recálculo completo.
+  - Una tasa escrita como número sin unidad ("30") se guardaba sin unidad de tiempo y el costo salía disparatado. Ahora se le añade la unidad de la preferencia del motor "tasa introducida en" (`ScheduleOption.getRateEnteredIn`).
+- **Diferencia explicada:** el % completado de algunos resúmenes difiere porque la GUI del escritorio inserta nodos de asignación en el esquema de tareas y el resumen los cuenta. Es una diferencia de presentación del escritorio, no del archivo, y el informe la marca como INFO.
+
+## D-20 · Información del proyecto y mover tareas
+
+- **Inicio, responsable, notas, fecha de estado:** se editan con los mismos `Field` que el diálogo "Información del proyecto" del escritorio (`Field.startDate`, `manager`, `notes`, `statusDate`). Cada cambio publica un `FieldEdit` en el undo del proyecto. El nombre sigue siendo único (D-15).
+- **Mover:** `NodeModel.move` pierde las dependencias de las tareas movidas. Cortar y pegar del motor (`cut` + `paste`, Edición > Cortar/Pegar en el escritorio) sí las conserva, así que el backend mueve así. Consecuencia: las tareas movidas reciben un `uid` nuevo. Para que la selección no se pierda, el snapshot devuelve `focus` con las tareas que hay que seleccionar.
+- Se respeta el orden del esquema y se descartan las descendientes de tareas ya seleccionadas. No se puede mover una tarea dentro de su propia rama. Las flechas mueven entre hermanas, y arrastrar permite antes, después o "dentro" (como última hija de un resumen). Con agrupación no se mueve, porque la estructura EDT no se ve.
+
+## D-21 · Recursos y vínculos sin sintaxis escrita
+
+- El selector de recursos y el diálogo de vínculo **no tienen lógica propia de asignación ni de dependencias**. Componen el mismo texto que el usuario escribiría en las columnas "Nombres de recursos" (`Ana[50%];Luis`) y "Predecesoras" (`7;8SS+2 days`) y lo envían por `Field.setText`, así que el motor lo interpreta igual que en el escritorio (unidades, esfuerzo fijo, validación de ciclos).
+- Arrastrar para vincular crea Fin → Comienzo sin demora, el tipo por defecto del motor. Es la opción más sobria: el tipo y la demora se editan después.
+
+## D-22 · Protección del trabajo
+
+- **Indicador de cambios:** la marca de modificado del motor quedaba activa al abrir. El backend lleva un contador de cambios por proyecto: lo suben las acciones, deshacer y rehacer, y lo pone a cero "Guardar" en `.pod`. Descargar o exportar no cuenta como guardar.
+- **Autoguardado:** la opción más sobria es **no tocar nunca el archivo del usuario**. Las copias se escriben aparte (`projects/.recuperacion/`) con la misma ruta de guardado del motor, a un temporal y con movimiento atómico, y solo si hubo cambios desde la última copia. Guardar o cerrar borra la copia, y al detener el backend se escribe una última.
+- **Recuperar** abre la copia como un archivo nuevo, `Nombre (recuperado).pod`, sin sobrescribir el original. La Cartera no ofrece copias de proyectos que siguen abiertos.
+- Cerrar un proyecto con cambios pregunta (guardar y cerrar / cerrar sin guardar / cancelar), y el navegador avisa al cerrar la pestaña.
+- Una acción que falla a medias se revierte entera con el propio undo (`UndoJournal`), para no dejar el proyecto en un estado intermedio.

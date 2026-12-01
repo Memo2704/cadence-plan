@@ -62,13 +62,14 @@ cd web && npm ci && npm run build         # frontend → web/dist/
 
 En Windows, usa `tools\ant.cmd` en lugar de `tools/ant.sh`.
 
-Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por defecto `127.0.0.1`), `--port`/`CADENCE_PORT` (`8080`), `--projects`/`CADENCE_PROJECTS` (`./projects`), `--static`/`CADENCE_STATIC` (carpeta del frontend compilado) y `--samples`/`CADENCE_SAMPLES`.
+Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por defecto `127.0.0.1`), `--port`/`CADENCE_PORT` (`8080`), `--projects`/`CADENCE_PROJECTS` (`./projects`), `--static`/`CADENCE_STATIC` (carpeta del frontend compilado), `--samples`/`CADENCE_SAMPLES` y `--autosave`/`CADENCE_AUTOSAVE` (segundos entre copias de recuperación, `60`; `0` las desactiva).
 
 ## Dónde se guardan los archivos
 
 - **Guardar** escribe el `.pod` en `./projects/` (configurable). **Guardar como…** pide un nombre dentro de esa carpeta.
 - **Descargar .pod** lo baja desde el navegador. **Exportar MS Project XML** genera un MSPDI.
 - **Abrir** acepta archivos de `./projects/`, subidas `.pod`, `.mpp` o `.xml` (MS Project, leídos con el `MicrosoftImporter` del motor) y copias de los ejemplos de `openproj_build/resources/samples/`. Los originales nunca se modifican. Un `.mpp` o `.xml` importado se guarda como `.pod`.
+- **Copias de recuperación:** cada 60 s, los proyectos con cambios nuevos sin guardar se copian en `./projects/.recuperacion/` y nunca sobre tu archivo. Al cerrar el backend con Ctrl+C se hace una última copia. Guardar o cerrar el proyecto borra su copia. Si el backend se cae, la Cartera muestra "Trabajo sin guardar recuperable": **Recuperar** abre la copia como `Nombre (recuperado).pod` y **Descartar** la borra.
 - El motor no admite dos proyectos abiertos con el mismo nombre. Los proyectos nuevos se numeran ("Nuevo proyecto 2"), y abrir el mismo proyecto desde otro archivo da un aviso.
 
 ## Compatibilidad de .pod
@@ -87,27 +88,39 @@ El backend no tiene formato propio. Para abrir y guardar llama a `ProjectFactory
    - `UndoTest`, `EngineMessagesTest`, `ImportTest`: deshacer y rehacer, avisos del motor, nombres únicos e importación de `.mpp` y `.xml`.
    - `LevelingTest`: el informe de sobreasignación solo señala tareas del recurso afectado, el retraso mueve la tarea, se guarda en el `.pod`, "Quitar redistribución" restaura y se puede deshacer.
    - `ViewsTest`: los filtros coinciden con los indicadores calculados por el motor (crítica, hito, resumen…) y cada agrupación reparte todas las tareas de trabajo sin repetir ninguna.
+   - `ProjectEditingTest`: cambiar el inicio del proyecto reprograma y se guarda; mover tareas (antes, después, dentro de un resumen) conserva vínculos y asignaciones y se puede deshacer; no se puede mover un resumen dentro de sí mismo; borrar y sangrar varias tareas a la vez.
+   - `DataSafetyTest`: el indicador de cambios sin guardar sigue los cambios reales (descargar no cuenta como guardar). Las copias de recuperación solo se escriben si hay cambios nuevos, contienen la edición y desaparecen al guardar o cerrar.
+   - `WebMatchesReloadTest`: lo que muestra la web tras editar coincide con lo que calcula el motor al reabrir el `.pod` en otro proceso Java.
    - `CalendarTest`: semana laboral, vacaciones de un recurso, validaciones, deshacer y persistencia. La ida y vuelta de calendarios se comprueba releyendo el `.pod` en **otro proceso Java**, porque los calendarios base viven en memoria compartida.
 
-2. **Manual, con la app de escritorio:** guarda un proyecto desde la web y ábrelo en ProjectLibre 1.6.x:
+2. **Con la ventana real del escritorio:**
+
+   ```bash
+   tools/ant.sh -f backend/build.xml desktop-check                          # proyecto de ejemplo construido por la API web
+   tools/ant.sh -f backend/build.xml desktop-check -Dpod="projects/Mi proyecto.pod"
+   ```
+
+   Arranca el ProjectLibre de escritorio (`com.projity.main.Main`, con su GUI Swing) con el archivo, por la misma ruta que Archivo > Abrir. Lee lo que muestra la ventana, lo compara campo a campo con lo que da el backend web y guarda una imagen de las vistas Gantt y Recursos. El resultado de la última ejecución, con las diferencias encontradas y cómo se corrigieron, está en [docs/VERIFICACION-ESCRITORIO.md](docs/VERIFICACION-ESCRITORIO.md).
+
+   También puedes abrirlo a mano (en Windows, separa el classpath con `;`) o con un ProjectLibre instalado:
 
    ```bash
    java -cp "openproj_build/dist/projectlibre.jar:openproj_build/dist/lib/*:.tools/jaxb/*" com.projity.main.Main "projects/Mi proyecto.pod"
    ```
 
-   En Windows, separa el classpath con `;`. También puedes abrirlo con un ProjectLibre instalado.
-
 La comparación es semántica, no byte a byte: el motor reserializa sus objetos y renumera identificadores al cargar, así que dos guardados del mismo proyecto nunca son idénticos a nivel de bytes.
 
 ## Funciones de la interfaz
 
-- **Proyecto:** tabla WBS con indentación, expandir y contraer, virtualización y edición en línea (doble clic o F2; Enter confirma; Esc cancela). Teclado: ↑/↓ seleccionar, Insert nueva tarea, Supr borrar, Tab/Mayús+Tab indentar, ←/→ contraer/expandir. Chips de vista: **Entrada**, **Seguimiento**, **Línea base** (barra gris de línea base), **Costo** y **Uso** (filas de asignación).
+- **Proyecto:** tabla WBS con indentación, expandir y contraer, virtualización y edición en línea (doble clic o F2; Enter confirma; Esc cancela). Teclado: ↑/↓ seleccionar, Insert nueva tarea, Supr borrar, Tab/Mayús+Tab indentar, ←/→ contraer/expandir. **Selección múltiple** con Ctrl+clic y Mayús+clic: borrar, sangrar y mover actúan sobre todas. **Mover tareas** con los botones ↑ ↓, Alt+Mayús+↑/↓, o arrastrando el número de fila (antes, después o dentro de un resumen). Los vínculos y las asignaciones se conservan. **Recursos…** abre un selector con casillas y % de unidades, y permite crear un recurso sin salir del diálogo. Chips de vista: **Entrada**, **Seguimiento**, **Línea base** (barra gris de línea base), **Costo** y **Uso** (filas de asignación).
 - **Filtros y agrupación:** los mismos filtros (tareas críticas, hitos, en curso, desplazadas, con sobrecosto, que empiezan esta semana…) y agrupaciones (crítica/no crítica, duración, recursos, completas/incompletas) que define el motor para el Gantt de escritorio, con sus nombres. Además: búsqueda por nombre o número (sin tildes ni mayúsculas) y filtro por recurso. Al filtrar se mantiene la jerarquía: los resúmenes que contienen tareas coincidentes aparecen atenuados como contexto. Los grupos se contraen y se ven también como franja en el Gantt.
 - **Redistribución (manual):** chip "Redistribución" con la columna "Retraso de redistribución" editable (por ejemplo "3ed" = 3 días transcurridos). El motor reprograma la tarea con ese retraso. Un aviso indica qué recursos están sobreasignados y en cuántas tareas, las tareas afectadas llevan ⚠, los recursos un punto rojo, y hay un filtro "Con recursos sobreasignados". "Quitar redistribución" pone todos los retrasos a cero en un solo paso que se puede deshacer.
-- **Gantt:** barras redondeadas, resúmenes, hitos, ruta crítica en rojo, % completado, flechas FS/SS/FF/SF, marcador de hoy, 6 niveles de zoom. Arrastrar una barra mueve la tarea (el motor crea la restricción "Iniciar no antes del"). Arrastrar el borde derecho cambia el fin.
+- **Información del proyecto** (clic en las fechas de la cabecera o Archivo > Información del proyecto): nombre, fecha de inicio, fecha de estado, responsable y notas. Cambiar el inicio reprograma el proyecto.
+- **Gantt:** barras redondeadas, resúmenes, hitos, ruta crítica en rojo, % completado, flechas FS/SS/FF/SF, marcador de hoy, 6 niveles de zoom. Arrastrar una barra mueve la tarea (el motor crea la restricción "Iniciar no antes del"). Arrastrar el borde derecho cambia el fin. **Vincular arrastrando** desde el círculo que aparece a la derecha de una barra hasta otra tarea crea un vínculo Fin → Comienzo. Clic en una flecha abre el vínculo para cambiar el tipo o la demora, o para borrarlo.
 - **Recursos:** tabla editable (nombre, iniciales, grupo, capacidad, tasas) e histograma de carga frente a capacidad del calendario, calculado por el motor. En la vista Proyecto hay un panel inferior con el histograma alineado al Gantt.
 - **Calendarios:** calendario del proyecto, calendarios base (crear como copia, renombrar) y el calendario de cada recurso (basado en un calendario base). Se edita la semana laboral (laborable, no laborable o hasta 5 tramos horarios por día) y las excepciones por rango de fechas desde una vista de mes (vacaciones, festivos, jornadas especiales). Cada cambio reprograma el proyecto al momento y se puede deshacer.
 - **Cartera:** proyectos abiertos, carpeta de proyectos, ejemplos y subida de archivos.
+- **Protección del trabajo:** el punto junto al nombre del archivo indica cambios sin guardar (descargar no cuenta como guardar). Cerrar un proyecto con cambios pregunta antes, y cerrar la pestaña del navegador también. Además hay copias de recuperación automáticas (ver arriba).
 - **Deshacer/rehacer** (↶ ↷, Ctrl+Z, Ctrl+Y o Ctrl+Mayús+Z, y el menú Archivo con el nombre de la acción). Cada acción web es un paso, aunque toque tareas y recursos a la vez. Usa los `UndoController` del motor y guarda hasta 100 pasos por proyecto.
 - **Avisos del motor:** lo que en el escritorio sería un diálogo aparece como aviso. Las confirmaciones (por ejemplo, "¿esta tarea puede comenzar antes del inicio del proyecto?") el motor las acepta solo, la web lo dice y se pueden deshacer.
 - Tema claro y oscuro (se recuerda en el navegador). Diseño probado con zoom del navegador al 100, 150 y 200 %.
@@ -121,6 +134,10 @@ La comparación es semántica, no byte a byte: el motor reserializa sus objetos 
 - Con una agrupación activa no se puede cambiar la sangría (la estructura EDT no se ve). Los filtros "Mis tareas" (requiere servidor) y "Rango de fechas" (requiere parámetros) no están en la web.
 - **No hay redistribución automática:** el original tampoco la tiene. Su diálogo está comentado en el código y la acción del menú no hace nada. Ver DECISIONS D-18.
 - No hay web para: vistas PERT/RBS, informes, subproyectos, campos personalizados. Siguen disponibles en el motor y en el escritorio.
+- **Mover tareas** usa cortar y pegar del motor, como el escritorio, porque `NodeModel.move` pierde las dependencias. Las tareas movidas reciben un identificador interno nuevo y la selección las sigue (D-20). Con una agrupación activa no se puede mover ni sangrar.
+- Los vínculos creados arrastrando son Fin → Comienzo sin demora: el tipo se cambia después, con clic en la flecha.
+- El selector de recursos compone el mismo texto que la columna "Nombres de recursos" del escritorio (`Ana[50%];Luis`). Un recurso con `;` o corchetes en el nombre puede confundir al motor; el diálogo lo avisa.
+- Las copias de recuperación se escriben cada 60 s. Si el proceso muere de golpe (corte de luz, `kill -9`) se pueden perder los cambios del último minuto.
 - El historial de deshacer vive en memoria: se pierde al cerrar el proyecto o reiniciar el backend, igual que en el escritorio.
 - Los textos de duración y tasas salen con los formatos del motor según el locale de la JVM (por ejemplo, "5 days" en inglés con locale `es`, igual que en el escritorio).
 - El **escritorio original** compila con JDK 21, pero para ejecutarlo en Java 11+ hay que añadir `.tools/jaxb/*` al classpath (ver el comando de arriba). Su empaquetado nativo (`rpm`, `deb`, `wix`, `mac`) no se ha probado.
