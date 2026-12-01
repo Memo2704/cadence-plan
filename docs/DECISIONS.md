@@ -139,3 +139,11 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **Recuperar** abre la copia como un archivo nuevo, `Nombre (recuperado).pod`, sin sobrescribir el original. La Cartera no ofrece copias de proyectos que siguen abiertos.
 - Cerrar un proyecto con cambios pregunta (guardar y cerrar / cerrar sin guardar / cancelar), y el navegador avisa al cerrar la pestaña.
 - Una acción que falla a medias se revierte entera con el propio undo (`UndoJournal`), para no dejar el proyecto en un estado intermedio.
+
+## D-23 · Rediseño visual
+
+- **Por qué:** la primera interfaz (barra lateral azul marino, azul saturado, iconos hechos con caracteres ↶ ⇤ ▾ ⚠) se veía genérica. El rediseño cambia solo estilos e iconos: ninguna función, atajo ni texto de ayuda se quitó.
+- **Sistema:** superficies neutras cálidas y un único acento verde azulado (teal). Las vistas usan un control segmentado, las tablas tienen líneas de rejilla suaves y los diálogos y menús, sombras discretas. Los temas claro y oscuro usan los mismos tokens CSS. Se respetan `prefers-reduced-motion` y los contrastes de texto AA.
+- **Tipografía:** las fuentes del sistema (Segoe UI Variable en Windows, SF Pro en macOS). No se cargan fuentes web, porque la app no hace peticiones externas (D-12).
+- **Iconos:** SVG en línea dibujados para el proyecto (`web/src/icons.tsx`), sin paquete ni CDN. Son decorativos: el nombre accesible lo lleva el botón.
+- Los logos de ProjectLibre y OpenProj conservan su tarjeta blanca en ambos temas (CPAL, D-01).
