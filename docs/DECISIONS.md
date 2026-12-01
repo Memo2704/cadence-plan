@@ -111,7 +111,7 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **Hallazgo:** ProjectLibre 1.6.2 **no trae redistribución automática**. `GraphicManager.LevelResourcesAction` llama a `DocumentFrame.doLevelResourcesDialog()`, cuyo cuerpo está comentado. El motor sí programa un **retraso de redistribución** por tarea (`Task.levelingDelay`, que `TaskSchedule` suma al inicio temprano) y por asignación, y lo guarda en el `.pod` y en MSPDI.
 - **Decisión:** se expone lo que el motor ya hace. El retraso por tarea se edita con `Field.levelingDelay` (con deshacer), "Quitar redistribución" lo pone a cero en todas las tareas, y hay un informe de sobreasignación. El informe compara, día a día, el trabajo programado (`ResourceImpl.work`) con la capacidad (calendario × unidades máximas), igual que el histograma y que la vista de uso del escritorio. Es una comparación, no un cálculo de planificación.
 - **Pendiente de decisión:** una redistribución automática (calcular los retrasos para eliminar sobreasignaciones) sería un **algoritmo de planificación nuevo**, que no existe en el original. Las reglas del proyecto piden detenerse y consultar antes de añadirlo.
-- **Estado:** se aprobó añadirla y se empezó una heurística en `Leveling.java`. El trabajo quedó interrumpido y está aparcado en la rama `wip/auto-leveling`, sin fusionar: no está expuesto en la interfaz ni verificado.
+- **Estado:** se aprobó añadirla y está implementada (D-24).
 
 ## D-19 · Verificación en la ventana real del escritorio
 
@@ -147,3 +147,11 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **Tipografía:** las fuentes del sistema (Segoe UI Variable en Windows, SF Pro en macOS). No se cargan fuentes web, porque la app no hace peticiones externas (D-12).
 - **Iconos:** SVG en línea dibujados para el proyecto (`web/src/icons.tsx`), sin paquete ni CDN. Son decorativos: el nombre accesible lo lleva el botón.
 - Los logos de ProjectLibre y OpenProj conservan su tarjeta blanca en ambos temas (CPAL, D-01).
+
+## D-24 · Redistribución automática
+
+- **Qué hace** (`Leveling.level`, `POST /api/projects/{id}/leveling`): es el orden habitual del "Redistribuir ahora" de MS Project, aplicado día a día. Borra los retrasos de redistribución anteriores y busca el primer día en que un recurso de trabajo supera su capacidad (la misma comparación que el informe de D-18). Entre las tareas con trabajo de ese recurso ese día, conserva la de mayor precedencia: empezada, más prioridad, inicio más temprano, menos holgura, menor número. Retrasa la última que se pueda mover y repite desde ese día.
+- **Solo escribe retrasos de redistribución** (`Field.levelingDelay`, en días transcurridos). Las fechas las sigue calculando el motor, así que el resultado se guarda en el `.pod`, lo entiende el escritorio y se borra con "Quitar redistribución".
+- **No mueve:** tareas empezadas, tareas que adelantarían a otras implicadas a través de sus vínculos (incluidos los de sus resúmenes) ni tareas sujetas por una restricción. Un día que retrasar no resuelve (una sola tarea supera la capacidad) se informa y no se fuerza. Hay límites de seguridad: 5000 pasos, 60 s y nunca más de un año más allá del plan.
+- **Resultado visible:** un aviso con cuántas tareas se retrasaron y el fin anterior y el nuevo. Todo es un único paso de deshacer.
+- **Alcance:** es una heurística voraz, no un optimizador. No divide tareas ni cambia unidades ni asignaciones.
