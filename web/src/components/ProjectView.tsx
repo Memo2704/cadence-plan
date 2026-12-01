@@ -20,6 +20,7 @@ interface Props {
   onMove: (uids: number[], targetUid: number, where: MoveWhere) => void;
   onAddResource: (name: string) => Promise<unknown>;
   onClearLeveling: () => void;
+  onLevel: (resourceUid: number | null) => void;
 }
 
 /** A task's predecessors in the engine's own syntax ("3;5SS+2 days"), rebuilt from the link list. */
@@ -39,7 +40,7 @@ function predecessorsText(links: Pick<Link, 'predecessorUid' | 'type' | 'lagText
 /** view-only filter: tasks with an overallocated resource (from the overallocation report) */
 const OVERALLOCATED = '@overallocated';
 
-export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onIndent, onMove, onAddResource, onClearLeveling }: Props) {
+export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onIndent, onMove, onAddResource, onClearLeveling, onLevel }: Props) {
   const [chip, setChip] = useState<ViewChip>('entry');
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [selection, setSelection] = useState<Set<number>>(new Set());
@@ -69,6 +70,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
     api.viewOptions().then(setOptions).catch(() => setOptions({ filters: [], groupers: [] }));
   }, []);
   const [overalloc, setOveralloc] = useState<Overallocation | null>(null);
+  const [levelRes, setLevelRes] = useState('');
   useEffect(() => {
     let live = true;
     api.overallocations(snapshot.project.id).then((o) => live && setOveralloc(o)).catch(() => live && setOveralloc(null));
@@ -319,9 +321,28 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
                 : `${overalloc.resources.length} recurso${overalloc.resources.length > 1 ? 's' : ''} sobreasignado${overalloc.resources.length > 1 ? 's' : ''} en ${overalloc.taskUids.length} tarea${overalloc.taskUids.length > 1 ? 's' : ''}: ${overalloc.resources.map((r) => r.name).join(', ')}.`}
           </span>
           <button className="btn" onClick={() => setFilterId(OVERALLOCATED)} disabled={!overalloc?.taskUids.length}>Ver tareas afectadas</button>
+          <span className="toolbar-group">
+            <select value={levelRes} onChange={(e) => setLevelRes(e.target.value)} aria-label="Recursos a redistribuir">
+              <option value="">Todos los recursos</option>
+              {overalloc?.resources.map((r) => (
+                <option key={r.resourceUid} value={r.resourceUid}>{r.name}</option>
+              ))}
+            </select>
+            <button
+              className="btn primary"
+              disabled={!overalloc?.resources.length}
+              onClick={() => {
+                onLevel(levelRes ? Number(levelRes) : null);
+                setLevelRes(''); // the chosen resource may no longer be overallocated
+              }}
+              title="Retrasa las tareas de menor prioridad hasta que ningún recurso esté sobreasignado. Se deshace con Ctrl+Z."
+            >
+              Redistribuir ahora
+            </button>
+          </span>
           <button className="btn" onClick={onClearLeveling} disabled={!snapshot.tasks.some((t) => t.levelingDelay)}>Quitar redistribución</button>
           <span className="muted hint">
-            Redistribución manual: escribe un retraso (p. ej. «3ed» = 3 días transcurridos) y el motor reprograma la tarea. El original no trae redistribución automática.
+            Recalcula todos los retrasos: las tareas empezadas y las de mayor prioridad conservan su sitio. También puedes escribir un retraso a mano («3ed» = 3 días transcurridos).
           </span>
         </div>
       )}

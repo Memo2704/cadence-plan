@@ -243,6 +243,7 @@ export function App() {
               onMove={(uids, target, where) => mutate(() => api.moveTasks(id, uids, target, where))}
               onAddResource={(name) => mutate(() => api.addResource(id, name))}
               onClearLeveling={() => mutate(() => api.clearLeveling(id))}
+              onLevel={(resourceUid) => mutate(() => api.level(id, resourceUid))}
             />
           )}
           {section === 'resources' && snapshot && (
@@ -306,14 +307,15 @@ export function App() {
 }
 
 /** Engine dialogs arrive with the snapshot; confirmations were auto-answered, so say so and point to undo. */
-function engineToast(s: Snapshot): { kind: 'error' | 'warn'; text: string } {
+function engineToast(s: Snapshot): { kind: 'error' | 'warn' | 'ok'; text: string } {
   const lines = s.messages.map((m) => {
     if (m.level === 'answered-ok') return `El motor aceptó automáticamente: «${m.text}»`;
     if (m.level === 'answered-no') return `El motor respondió «No» a: «${m.text}»`;
     return m.text;
   });
   const undoHint = s.project.undoLabel && s.messages.some((m) => m.level === 'answered-ok') ? ' Puedes deshacerlo con Ctrl+Z.' : '';
-  return { kind: s.messages.some((m) => m.level === 'error') ? 'error' : 'warn', text: lines.join('\n') + undoHint };
+  const kind = s.messages.some((m) => m.level === 'error') ? 'error' : s.messages.every((m) => m.level === 'info') ? 'ok' : 'warn';
+  return { kind, text: lines.join('\n') + undoHint };
 }
 
 function FileMenu(props: {

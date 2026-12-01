@@ -81,7 +81,8 @@ export interface Assignment {
 
 /** A dialog the desktop app would have shown; answered-* are confirmations the engine accepted/declined on its own. */
 export interface EngineMessage {
-  level: 'warning' | 'error' | 'answered-ok' | 'answered-no';
+  /** info: a Cadence Plan summary (e.g. what automatic leveling did), not an engine dialog */
+  level: 'warning' | 'error' | 'answered-ok' | 'answered-no' | 'info';
   text: string;
 }
 
@@ -220,6 +221,9 @@ export const api = {
 
   overallocations: (id: string) => request<Overallocation>('GET', `${p(id)}/overallocations`),
   clearLeveling: (id: string) => request<Snapshot>('POST', `${p(id)}/leveling/clear`),
+  /** automatic leveling: delays tasks until no labor resource (or only resourceUid) is overallocated */
+  level: (id: string, resourceUid: number | null) =>
+    request<Snapshot>('POST', `${p(id)}/leveling`, resourceUid == null ? {} : { resourceUid }),
 
   viewOptions: () => request<ViewOptions>('GET', '/views'),
   view: (id: string, filter: string, group: string) =>
