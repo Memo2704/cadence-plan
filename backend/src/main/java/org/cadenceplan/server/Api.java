@@ -120,6 +120,7 @@ final class Api {
 		// manual leveling: overallocation report and clearing leveling delays
 		app.get("/api/projects/{id}/overallocations", ctx -> ctx.json(leveling.overallocations(id(ctx))));
 		app.post("/api/projects/{id}/leveling/clear", ctx -> ctx.json(leveling.clear(id(ctx))));
+		app.post("/api/projects/{id}/leveling", ctx -> ctx.json(leveling.level(id(ctx), num(body(ctx), "resourceUid"))));
 
 		// filters and groupings defined by the engine (view.xml), evaluated on demand
 		app.get("/api/views", ctx -> ctx.json(views.options()));

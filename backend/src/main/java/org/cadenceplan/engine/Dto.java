@@ -18,7 +18,8 @@ public final class Dto {
 
 	/**
 	 * A dialog the desktop app would have shown. level: warning | error | answered-ok |
-	 * answered-no (a confirmation the engine answered with its headless default).
+	 * answered-no (a confirmation the engine answered with its headless default), or info
+	 * (a Cadence Plan summary, e.g. after leveling).
 	 */
 	public record Message(String level, String text) {
 	}
