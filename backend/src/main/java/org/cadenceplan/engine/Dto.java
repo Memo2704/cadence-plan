@@ -24,7 +24,8 @@ public final class Dto {
 	}
 
 	public record ProjectInfo(String id, String name, String file, long start, long finish,
-			boolean dirty, double hoursPerDay, String manager, String notes, String undoLabel, String redoLabel) {
+			boolean dirty, double hoursPerDay, String manager, String notes, String undoLabel, String redoLabel,
+			Long statusDate) {
 	}
 
 	public record Task(long uid, long id, Long parentUid, int level, String wbs, String name,

@@ -80,7 +80,7 @@ final class Api {
 		});
 		app.post("/api/projects/upload", this::upload);
 		app.get("/api/projects/{id}", ctx -> ctx.json(ops.snapshot(id(ctx))));
-		app.patch("/api/projects/{id}", ctx -> ctx.json(ops.renameProject(id(ctx), str(body(ctx), "name"))));
+		app.patch("/api/projects/{id}", ctx -> ctx.json(ops.updateProject(id(ctx), changes(ctx))));
 		app.delete("/api/projects/{id}", ctx -> {
 			engine.close(engine.find(id(ctx)));
 			ctx.status(204);
@@ -104,6 +104,18 @@ final class Api {
 		});
 		app.patch("/api/projects/{id}/tasks/{uid}", ctx -> ctx.json(ops.updateTask(id(ctx), uid(ctx), changes(ctx))));
 		app.delete("/api/projects/{id}/tasks/{uid}", ctx -> ctx.json(ops.deleteTasks(id(ctx), List.of(uid(ctx)))));
+		// bulk operations on a selection: {uids:[...]} (+ delta | targetUid, where)
+		app.post("/api/projects/{id}/tasks/delete", ctx -> ctx.json(ops.deleteTasks(id(ctx), uids(ctx))));
+		app.post("/api/projects/{id}/tasks/indent", ctx -> {
+			Long delta = num(body(ctx), "delta");
+			ctx.json(ops.indentTasks(id(ctx), uids(ctx), delta == null ? 1 : delta.intValue()));
+		});
+		app.post("/api/projects/{id}/tasks/move", ctx -> {
+			Map<?, ?> b = body(ctx);
+			Long target = num(b, "targetUid");
+			if (target == null) throw new EngineException("Falta 'targetUid'");
+			ctx.json(ops.moveTasks(id(ctx), uids(ctx), target, str(b, "where")));
+		});
 		app.post("/api/projects/{id}/tasks/{uid}/indent", ctx -> {
 			Long delta = num(body(ctx), "delta");
 			ctx.json(ops.indentTasks(id(ctx), List.of(uid(ctx)), delta == null ? 1 : delta.intValue()));
@@ -236,6 +248,14 @@ final class Api {
 	private static String str(Map<?, ?> m, String k) {
 		Object v = m.get(k);
 		return v == null ? null : v.toString();
+	}
+
+	private static List<Long> uids(Context ctx) {
+		Object v = body(ctx).get("uids");
+		if (!(v instanceof List<?> l) || l.isEmpty()) throw new EngineException("Falta 'uids'");
+		List<Long> out = new ArrayList<>();
+		for (Object o : l) out.add(o instanceof Number n ? n.longValue() : Long.valueOf(o.toString()));
+		return out;
 	}
 
 	private static Long num(Map<?, ?> m, String k) {

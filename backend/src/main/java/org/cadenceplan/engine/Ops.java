@@ -88,13 +88,49 @@ public final class Ops {
 	}
 
 	public Dto.Snapshot renameProject(String id, String name) {
-		return engine.call(() -> {
-			OpenProject p = engine.find(id);
-			if (name == null || name.isBlank()) throw new EngineException("El nombre no puede estar vacío");
-			if (engine.nameTaken(name.trim(), p)) throw new EngineException("Ya hay otro proyecto abierto llamado «" + name.trim() + "»");
-			p.project().setName(name.trim());
-			p.project().setGroupDirty(true);
-			return Mapper.snapshot(p);
+		return updateProject(id, Map.of("name", name == null ? "" : name));
+	}
+
+	/** Project information, as in the desktop "Project Information" dialog: JSON key -> engine field. */
+	public static final Map<String, String> PROJECT_FIELDS = Map.ofEntries(
+			Map.entry("name", "Field.name"),
+			Map.entry("manager", "Field.manager"),
+			Map.entry("notes", "Field.notes"),
+			Map.entry("start", "Field.startDate"),
+			Map.entry("statusDate", "Field.statusDate"));
+
+	/**
+	 * Edits project fields through the engine's Field API, like ProjectInformationDialog does
+	 * (Project.setStartDate moves the start constraint and the schedule follows). One undo step.
+	 */
+	public Dto.Snapshot updateProject(String id, Map<String, Object> changes) {
+		return mutate(id, "Editar proyecto", p -> {
+			Project project = p.project();
+			for (Map.Entry<String, Object> c : changes.entrySet()) {
+				String fieldId = PROJECT_FIELDS.get(c.getKey());
+				if (fieldId == null) throw new EngineException("Campo de proyecto no editable: " + c.getKey());
+				Object value = c.getValue();
+				if ("name".equals(c.getKey())) {
+					String name = value == null ? "" : value.toString().trim();
+					if (name.isEmpty()) throw new EngineException("El nombre no puede estar vacío");
+					if (engine.nameTaken(name, p)) throw new EngineException("Ya hay otro proyecto abierto llamado «" + name + "»");
+					value = name;
+				}
+				Field field = Configuration.getFieldFromId(fieldId);
+				if (field.isReadOnly(project, null)) throw new EngineException("Campo de solo lectura: " + field.getName());
+				Object old = field.getValue(project, null);
+				try {
+					if (field.isDate() && value instanceof Number n) field.setValue(project, this, Long.valueOf(n.longValue()), null);
+					else field.setText(project, value == null ? "" : value.toString(), null);
+				} catch (FieldParseException e) {
+					throw new EngineException("Valor no válido para " + field.getName() + ": " + value, e);
+				}
+				Object now = field.getValue(project, null);
+				com.projity.undo.UndoController undo = project.getUndoController();
+				if (undo != null && undo.getEditSupport() != null)
+					undo.getEditSupport().postEdit(new com.projity.undo.FieldEdit(field, project, now, old, this, null));
+			}
+			project.setGroupDirty(true);
 		});
 	}
 
@@ -144,6 +180,52 @@ public final class Ops {
 			for (Long uid : uids) nodes.add(taskNode(p.project(), uid));
 			model.getHierarchy().indent(nodes, delta < 0 ? -1 : 1, model, NodeModel.NORMAL);
 		});
+	}
+
+	/**
+	 * Moves tasks (with their subtasks) next to {@code targetUid}: where = "before" | "after" as
+	 * siblings, or "into" as its last children. Uses the desktop spreadsheet's cut and paste
+	 * (NodeModel.cut clones the branch and re-links its dependencies; NodeModel.move would drop
+	 * them). Moved tasks get new unique ids, like a cut and paste on the desktop.
+	 */
+	public Dto.Snapshot moveTasks(String id, List<Long> uids, long targetUid, String where) {
+		return mutate(id, "Mover tareas", p -> {
+			NodeModel model = p.project().getTaskOutline();
+			Node target = taskNode(p.project(), targetUid);
+			List<Node> nodes = new ArrayList<>();
+			for (Long uid : uids) {
+				Node n = taskNode(p.project(), uid);
+				if (n == target || isAncestor(model, n, target))
+					throw new EngineException("No se puede mover una tarea dentro de sí misma");
+				nodes.add(n);
+			}
+			if (nodes.isEmpty()) return;
+			// keep the outline order of the selection
+			List<Node> order = new ArrayList<>();
+			for (java.util.Iterator<?> i = model.iterator(); i.hasNext();) {
+				Node n = (Node) i.next();
+				if (nodes.contains(n)) order.add(n);
+			}
+			// drop nodes whose ancestor is also selected: they travel with it
+			order.removeIf(n -> order.stream().anyMatch(o -> o != n && isAncestor(model, o, n)));
+
+			Node parent = "into".equals(where) ? target : model.getParent(target);
+			if (parent == null) parent = (Node) model.getRoot();
+			List<Node> pasted = model.cut(order, NodeModel.NORMAL);
+			int position;
+			if ("into".equals(where)) position = parent.getChildCount();
+			else {
+				int idx = parent.getIndex(target);
+				if (idx < 0) throw new EngineException("Destino no válido");
+				position = "after".equals(where) ? idx + 1 : idx;
+			}
+			model.paste(parent, pasted, position, NodeModel.NORMAL);
+		});
+	}
+
+	private static boolean isAncestor(NodeModel model, Node ancestor, Node node) {
+		for (Node n = model.getParent(node); n != null; n = model.getParent(n)) if (n == ancestor) return true;
+		return false;
 	}
 
 	public Dto.Snapshot addResource(String id, String name) {
