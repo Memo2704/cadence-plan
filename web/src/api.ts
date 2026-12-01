@@ -13,12 +13,15 @@ export interface ProjectInfo {
   /** label of the action Ctrl+Z would revert (null when there is none) */
   undoLabel: string | null;
   redoLabel: string | null;
+  statusDate: number | null;
 }
 
 export interface Link {
   predecessorUid: number;
   type: 'FS' | 'SS' | 'FF' | 'SF';
   lag: number;
+  /** the engine's text for the lag ("2 days"), null when there is none */
+  lagText: string | null;
 }
 
 export interface Task {
@@ -88,6 +91,8 @@ export interface Snapshot {
   resources: Resource[];
   assignments: Assignment[];
   messages: EngineMessage[];
+  /** tasks to select after the action (inserted or moved; moving gives tasks new uids) */
+  focus: number[] | null;
 }
 
 export interface Bucket {
@@ -120,6 +125,17 @@ export type TaskChanges = Partial<{
   notes: string;
   calendar: string;
   levelingDelay: string;
+}>;
+
+export type MoveWhere = 'before' | 'after' | 'into';
+
+/** Project information (desktop "Project Information" dialog); dates are epoch millis. */
+export type ProjectChanges = Partial<{
+  name: string;
+  manager: string;
+  notes: string;
+  start: number;
+  statusDate: number;
 }>;
 
 export type ResourceChanges = Partial<{
@@ -158,6 +174,9 @@ const p = (id: string) => `/projects/${encodeURIComponent(id)}`;
 
 export const api = {
   files: () => request<FileEntry[]>('GET', '/files'),
+  recovery: () => request<FileEntry[]>('GET', '/recovery'),
+  openRecovery: (file: string) => request<Snapshot>('POST', '/recovery/open', { file }),
+  discardRecovery: (file: string) => request<void>('DELETE', `/recovery/${encodeURIComponent(file)}`),
   samples: () => request<FileEntry[]>('GET', '/samples'),
   openProjects: () => request<ProjectInfo[]>('GET', '/projects'),
   create: (name: string) => request<Snapshot>('POST', '/projects', { name }),
@@ -170,6 +189,7 @@ export const api = {
   },
   snapshot: (id: string) => request<Snapshot>('GET', p(id)),
   rename: (id: string, name: string) => request<Snapshot>('PATCH', p(id), { name }),
+  updateProject: (id: string, changes: ProjectChanges) => request<Snapshot>('PATCH', p(id), changes),
   close: (id: string) => request<void>('DELETE', p(id)),
   save: (id: string, file?: string) => request<Snapshot>('POST', `${p(id)}/save`, file ? { file } : undefined),
   recalculate: (id: string) => request<Snapshot>('POST', `${p(id)}/recalculate`),
@@ -183,6 +203,11 @@ export const api = {
   updateTask: (id: string, uid: number, changes: TaskChanges) =>
     request<Snapshot>('PATCH', `${p(id)}/tasks/${uid}`, changes),
   deleteTask: (id: string, uid: number) => request<Snapshot>('DELETE', `${p(id)}/tasks/${uid}`),
+  deleteTasks: (id: string, uids: number[]) => request<Snapshot>('POST', `${p(id)}/tasks/delete`, { uids }),
+  indentTasks: (id: string, uids: number[], delta: 1 | -1) => request<Snapshot>('POST', `${p(id)}/tasks/indent`, { uids, delta }),
+  /** where: 'before' | 'after' the target as siblings, or 'into' as its last children */
+  moveTasks: (id: string, uids: number[], targetUid: number, where: MoveWhere) =>
+    request<Snapshot>('POST', `${p(id)}/tasks/move`, { uids, targetUid, where }),
   indent: (id: string, uid: number, delta: 1 | -1) =>
     request<Snapshot>('POST', `${p(id)}/tasks/${uid}/indent`, { delta }),
 
