@@ -149,6 +149,11 @@ final class Mapper {
 		}
 	}
 
+	static String dateText(long t) {
+		return java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+				.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+	}
+
 	private static Long date(long v) {
 		return v <= 0 || v == Long.MAX_VALUE ? null : v;
 	}
