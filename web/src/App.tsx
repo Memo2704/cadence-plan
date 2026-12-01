@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ProjectInfo, type ResourceChanges, type Snapshot, type TaskChanges } from './api';
 import { CalendarsView } from './components/CalendarsView';
+import { ConfirmCloseDialog, ProjectInfoDialog } from './components/Dialogs';
 import { Portfolio } from './components/Portfolio';
 import { ProjectView } from './components/ProjectView';
 import { ResourcesView } from './components/ResourcesView';
@@ -28,6 +29,8 @@ export function App() {
   const [toast, setToast] = useState<{ kind: 'error' | 'ok' | 'warn'; text: string } | null>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [saveAs, setSaveAs] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -58,6 +61,17 @@ export function App() {
   }, []);
 
   const refreshOpen = useCallback(() => api.openProjects().then(setOpen), []);
+
+  // closing the tab with unsaved work: the browser asks first (recovery copies are the safety net)
+  useEffect(() => {
+    if (!open.some((p) => p.dirty)) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [open]);
   useEffect(() => {
     run(refreshOpen);
   }, [run, refreshOpen]);
@@ -122,13 +136,14 @@ export function App() {
     a.click();
   };
 
-  const closeProject = () =>
+  const doClose = () =>
     run(async () => {
       await api.close(id);
       setSnapshot(null);
       await refreshOpen();
       setSection('portfolio');
     });
+  const closeProject = () => (snapshot?.project.dirty ? setConfirmClose(true) : doClose());
 
   return (
     <div className="app">
@@ -148,14 +163,17 @@ export function App() {
             undoLabel={snapshot?.project.undoLabel ?? null}
             redoLabel={snapshot?.project.redoLabel ?? null}
             onRecalculate={() => mutate(() => api.recalculate(id))}
+            onInfo={() => setInfoOpen(true)}
             onClose={closeProject}
           />
           {snapshot ? (
             <div className="title">
               <ProjectName value={snapshot.project.name} onChange={(name) => mutate(() => api.rename(id, name))} />
               <span className="muted meta">
-                {formatDate(snapshot.project.start)} → {formatDate(snapshot.project.finish)} · {snapshot.tasks.length} tareas ·{' '}
-                {snapshot.project.file ?? 'sin guardar'}
+                <button className="link-btn" onClick={() => setInfoOpen(true)} title="Información del proyecto (inicio, responsable, notas)">
+                  {formatDate(snapshot.project.start)} → {formatDate(snapshot.project.finish)}
+                </button>{' '}
+                · {snapshot.tasks.length} tareas · {snapshot.project.file ?? 'sin guardar'}
                 {snapshot.project.dirty && <span className="dot" title="Cambios sin guardar" aria-label="Cambios sin guardar" />}
               </span>
             </div>
@@ -209,6 +227,7 @@ export function App() {
               onOpenFile={(f) => load(() => api.open(f))}
               onOpenSample={(f) => load(() => api.openSample(f))}
               onUpload={(f) => load(() => api.upload(f))}
+              onOpenRecovery={(f) => load(() => api.openRecovery(f))}
             />
           )}
           {section === 'project' && snapshot && (
@@ -252,6 +271,30 @@ export function App() {
           }}
         />
       )}
+      {infoOpen && snapshot && (
+        <ProjectInfoDialog
+          project={snapshot.project}
+          onCancel={() => setInfoOpen(false)}
+          onSave={(changes) => {
+            setInfoOpen(false);
+            if (Object.keys(changes).length) mutate(() => api.updateProject(id, changes));
+          }}
+        />
+      )}
+      {confirmClose && snapshot && (
+        <ConfirmCloseDialog
+          name={snapshot.project.name}
+          onCancel={() => setConfirmClose(false)}
+          onDiscard={() => {
+            setConfirmClose(false);
+            doClose();
+          }}
+          onSave={async () => {
+            setConfirmClose(false);
+            if (await save()) doClose();
+          }}
+        />
+      )}
       {toast && (
         <div className={`toast ${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'} onClick={() => setToast(null)}>
           {toast.text}
@@ -285,6 +328,7 @@ function FileMenu(props: {
   undoLabel: string | null;
   redoLabel: string | null;
   onRecalculate: () => void;
+  onInfo: () => void;
   onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -316,6 +360,8 @@ function FileMenu(props: {
         <div className="menu" role="menu">
           {item('Nuevo proyecto', props.onNew, false)}
           {item('Abrir…', props.onOpen, false)}
+          <hr />
+          {item('Información del proyecto…', props.onInfo)}
           <hr />
           {item('Guardar', props.onSave, true, '.pod')}
           {item('Guardar como…', props.onSaveAs)}

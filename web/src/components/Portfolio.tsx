@@ -11,19 +11,24 @@ interface Props {
   onOpenFile: (file: string) => void;
   onOpenSample: (file: string) => void;
   onUpload: (file: File) => void;
+  onOpenRecovery: (file: string) => void;
 }
 
 export function Portfolio(props: Props) {
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [samples, setSamples] = useState<FileEntry[]>([]);
+  const [recovery, setRecovery] = useState<FileEntry[]>([]);
   const upload = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  const refresh = () =>
     props.run(async () => {
-      const [f, s] = await Promise.all([api.files(), api.samples()]);
+      const [f, s, r] = await Promise.all([api.files(), api.samples(), api.recovery()]);
       setFiles(f);
       setSamples(s);
+      setRecovery(r); // the backend leaves out copies of projects that are open right now
     });
+  useEffect(() => {
+    refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.open.length]);
 
@@ -44,6 +49,39 @@ export function Portfolio(props: Props) {
           }}
         />
       </div>
+
+      {recovery.length > 0 && (
+        <section className="cards recovery" aria-labelledby="recovery-title">
+          <h2 id="recovery-title">Trabajo sin guardar recuperable</h2>
+          <p className="muted">
+            Copias automáticas de proyectos que tenían cambios sin guardar cuando se cerró la aplicación. «Recuperar» abre la copia como un archivo nuevo en la carpeta de proyectos; tu archivo original no se toca.
+          </p>
+          <table className="file-table">
+            <tbody>
+              {recovery.map((f) => (
+                <tr key={f.name}>
+                  <td className="ellipsis" title={f.name}>{f.name}</td>
+                  <td className="muted">{new Date(f.modified).toLocaleString('es')}</td>
+                  <td>
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        props.run(async () => {
+                          await api.discardRecovery(f.name);
+                          await refresh();
+                        })
+                      }
+                    >
+                      Descartar
+                    </button>
+                  </td>
+                  <td><button className="btn primary" onClick={() => props.onOpenRecovery(f.name)}>Recuperar</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <section className="cards">
         <h2>Abiertos en esta sesión</h2>
