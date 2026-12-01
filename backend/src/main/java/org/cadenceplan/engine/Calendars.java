@@ -230,6 +230,7 @@ public final class Calendars {
 			cal.setName(name.trim());
 			s.add(cal);
 			p.project().setGroupDirty(true);
+			p.touch();
 			return Mapper.snapshot(p);
 		});
 	}
@@ -258,6 +259,7 @@ public final class Calendars {
 			if (other != null && other != cal) throw new EngineException("Ya existe un calendario «" + name.trim() + "»");
 			cal.setName(name.trim());
 			p.project().setGroupDirty(true);
+			p.touch();
 			return Mapper.snapshot(p);
 		});
 	}

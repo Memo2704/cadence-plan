@@ -19,7 +19,8 @@ import org.cadenceplan.engine.Engine;
  * Entry point. Options (flag or environment variable):
  * --host / CADENCE_HOST (default 127.0.0.1), --port / CADENCE_PORT (8080),
  * --projects / CADENCE_PROJECTS (./projects), --static / CADENCE_STATIC (built web UI, optional),
- * --samples / CADENCE_SAMPLES (./openproj_build/resources/samples, read-only).
+ * --samples / CADENCE_SAMPLES (./openproj_build/resources/samples, read-only),
+ * --autosave / CADENCE_AUTOSAVE (seconds between recovery copies in projects/.recuperacion; 0 = off; 60).
  */
 public final class App {
 	public static void main(String[] args) throws Exception {
@@ -31,13 +32,35 @@ public final class App {
 		if (staticDir != null && staticDir.isBlank()) staticDir = null;
 		Path samples = Paths.get(opt.getOrDefault("samples", env("CADENCE_SAMPLES", "openproj_build/resources/samples"))).toAbsolutePath().normalize();
 		Files.createDirectories(projects);
+		int autosave = Integer.parseInt(opt.getOrDefault("autosave", env("CADENCE_AUTOSAVE", "60")));
 
 		Engine engine = Engine.get();
+		if (autosave > 0) {
+			engine.setRecoveryDir(projects.resolve(".recuperacion"));
+			java.util.concurrent.ScheduledExecutorService timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+				Thread t = new Thread(r, "autosave");
+				t.setDaemon(true);
+				return t;
+			});
+			timer.scheduleWithFixedDelay(engine::autosave, autosave, autosave, java.util.concurrent.TimeUnit.SECONDS);
+			// Ctrl+C or closing the terminal: last recovery copy of unsaved work (bounded wait)
+			Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+				Thread last = new Thread(engine::autosave, "autosave-on-exit");
+				last.setDaemon(true);
+				last.start();
+				try {
+					last.join(10_000);
+				} catch (InterruptedException ignored) {
+					// exiting anyway
+				}
+			}, "shutdown"));
+		}
 		Javalin app = create(engine, projects, Files.isDirectory(samples) ? samples : null,
 				staticDir == null ? null : Paths.get(staticDir).toAbsolutePath());
 		app.start(host, port);
 		System.out.println("Cadence Plan API on http://" + host + ":" + port + "  (projects: " + projects + ")");
 		if (staticDir != null) System.out.println("Serving web UI from " + staticDir);
+		if (autosave > 0) System.out.println("Recovery copies every " + autosave + " s in " + engine.recoveryDir());
 	}
 
 	public static Javalin create(Engine engine, Path projects, Path samples, Path staticDir) {

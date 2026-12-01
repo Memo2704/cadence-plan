@@ -34,13 +34,13 @@ final class Mapper {
 		walk(model, (Node) model.getRoot(), null, 0, tasks, assignments);
 		List<Dto.Resource> resources = new ArrayList<>();
 		for (ResourceImpl r : resources(p)) resources.add(resource(r));
-		return new Dto.Snapshot(info(op), tasks, resources, assignments, Engine.get().drainMessages());
+		return new Dto.Snapshot(info(op), tasks, resources, assignments, Engine.get().drainMessages(), op.takeFocus());
 	}
 
 	static Dto.ProjectInfo info(OpenProject op) {
 		Project p = op.project();
 		return new Dto.ProjectInfo(op.id(), p.getName(), op.file() == null ? null : op.file().getFileName().toString(),
-				p.getStart(), p.getEnd(), p.needsSaving(), CalendarOption.getInstance().getHoursPerDay(),
+				p.getStart(), p.getEnd(), op.dirty(), CalendarOption.getInstance().getHoursPerDay(),
 				p.getManager(), p.getNotes(), op.journal().undoLabel(), op.journal().redoLabel(), date(p.getStatusDate()));
 	}
 
@@ -70,7 +70,8 @@ final class Mapper {
 		for (Object o : t.getPredecessorList()) {
 			Dependency d = (Dependency) o;
 			if (d.getPredecessor() instanceof NormalTask pt)
-				preds.add(new Dto.Link(pt.getUniqueId(), linkType(d.getDependencyType()), d.getLag()));
+				preds.add(new Dto.Link(pt.getUniqueId(), linkType(d.getDependencyType()), d.getLag(),
+						Duration.millis(d.getLag()) == 0 ? null : com.projity.datatype.DurationFormat.format(d.getLag())));
 		}
 		return new Dto.Task(t.getUniqueId(), t.getId(), parentUid, level, t.getWbs(), t.getName(),
 				t.getStart(), t.getEnd(), t.getDuration(), text("Field.duration", t), t.getPercentComplete(),

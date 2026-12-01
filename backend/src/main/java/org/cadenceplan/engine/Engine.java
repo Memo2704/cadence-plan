@@ -135,31 +135,43 @@ public final class Engine {
 		});
 	}
 
-	/** Saves through the same importer the desktop app uses for "Save as .pod" or MSPDI XML. */
+	/**
+	 * The user's "Save": writes through the same importer the desktop app uses for "Save as .pod"
+	 * or MSPDI XML, makes a .pod the file later saves go to, and clears the unsaved-changes state.
+	 */
 	public void save(OpenProject p, Path file) {
 		call(() -> {
-			Files.createDirectories(file.toAbsolutePath().getParent());
-			SaveOptions opt = new SaveOptions();
-			opt.setLocal(true);
-			opt.setSync(true);
-			opt.setSaveAs(true);
-			opt.setFileName(file.toAbsolutePath().toString());
-			opt.setImporter(isPod(file) ? LocalSession.LOCAL_PROJECT_IMPORTER : LocalSession.MICROSOFT_PROJECT_IMPORTER);
-			ProjectFactory.getInstance().saveProject(p.project(), opt);
-			if (!Files.isRegularFile(file) || Files.size(file) == 0)
-				throw new EngineException("El motor no escribió " + file.getFileName());
-			if (isPod(file)) p.setFile(file.toAbsolutePath());
+			write(p, file);
+			if (isPod(file)) {
+				p.setFile(file.toAbsolutePath());
+				p.markSaved();
+				deleteRecovery(p);
+			}
 			return null;
 		});
 	}
 
-	/** Writes the project to a temporary file and returns its bytes (download / export). */
+	private void write(OpenProject p, Path file) throws Exception {
+		Files.createDirectories(file.toAbsolutePath().getParent());
+		SaveOptions opt = new SaveOptions();
+		opt.setLocal(true);
+		opt.setSync(true);
+		opt.setSaveAs(true);
+		opt.setFileName(file.toAbsolutePath().toString());
+		opt.setImporter(isPod(file) ? LocalSession.LOCAL_PROJECT_IMPORTER : LocalSession.MICROSOFT_PROJECT_IMPORTER);
+		ProjectFactory.getInstance().saveProject(p.project(), opt);
+		if (!Files.isRegularFile(file) || Files.size(file) == 0)
+			throw new EngineException("El motor no escribió " + file.getFileName());
+	}
+
+	/** Writes the project to a temporary file and returns its bytes (download / export / autosave). */
 	public byte[] bytes(OpenProject p, String extension) throws IOException {
 		Path tmp = Files.createTempFile("cadence-", extension);
 		try {
-			Path keep = p.file();
-			save(p, tmp);
-			p.setFile(keep); // a download must not change where "Save" writes
+			call(() -> {
+				write(p, tmp); // neither changes where "Save" writes nor counts as saved
+				return null;
+			});
 			return Files.readAllBytes(tmp);
 		} finally {
 			Files.deleteIfExists(tmp);
@@ -176,9 +188,71 @@ public final class Engine {
 				job.waitResult();
 			}
 			open.remove(p.id());
+			deleteRecovery(p); // closing is the user's decision about unsaved changes
 			drainMessages(); // "save changes?" is answered by the caller, not the engine
 			return null;
 		});
+	}
+
+	// ---------- recovery copies (autosave) ----------
+
+	private volatile Path recoveryDir;
+
+	/** Folder for recovery copies; null disables autosave. */
+	public void setRecoveryDir(Path dir) {
+		recoveryDir = dir;
+	}
+
+	public Path recoveryDir() {
+		return recoveryDir;
+	}
+
+	/**
+	 * Writes a recovery copy of every project with unsaved changes made since its last copy.
+	 * The user's own files are never touched; a copy is removed when the project is saved or closed.
+	 * Returns how many copies were written.
+	 */
+	public int autosave() {
+		Path dir = recoveryDir;
+		if (dir == null) return 0;
+		int written = 0;
+		for (OpenProject p : list()) {
+			try {
+				long at;
+				synchronized (lock) {
+					if (!open.containsKey(p.id()) || !p.needsAutosave()) continue;
+					at = p.changes();
+				}
+				byte[] data = bytes(p, ".pod");
+				Files.createDirectories(dir);
+				Path target = recoveryFile(p);
+				Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+				Files.write(tmp, data);
+				Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+				synchronized (lock) {
+					p.markAutosaved(at);
+				}
+				written++;
+			} catch (Exception e) {
+				System.err.println("Autosave failed for " + p.project().getName() + ": " + e);
+			}
+		}
+		return written;
+	}
+
+	private Path recoveryFile(OpenProject p) {
+		String base = p.file() != null ? p.file().getFileName().toString().replaceFirst("(?i)\\.pod$", "") : p.project().getName();
+		String safe = base.replaceAll("[^\\p{L}\\p{N} ._-]", "").trim();
+		return recoveryDir.resolve((safe.isEmpty() ? "proyecto" : safe) + ".pod");
+	}
+
+	private void deleteRecovery(OpenProject p) {
+		if (recoveryDir == null) return;
+		try {
+			Files.deleteIfExists(recoveryFile(p));
+		} catch (IOException e) {
+			// a stale copy is harmless: the user can discard it from the portfolio
+		}
 	}
 
 	/** The engine identifies open projects by name (Project.equals), so names must be unique. */

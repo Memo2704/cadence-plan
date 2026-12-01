@@ -60,6 +60,7 @@ public final class Ops {
 				edit.apply(p);
 				return null;
 			});
+			p.touch();
 			return Mapper.snapshot(p);
 		});
 	}
@@ -73,6 +74,7 @@ public final class Ops {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			if (!p.journal().undo()) throw new EngineException("No hay nada que deshacer");
+			p.touch();
 			Calendars.refresh(p); // CalendarEdit.undo only reschedules registered calendar users
 			return Mapper.snapshot(p);
 		});
@@ -82,6 +84,7 @@ public final class Ops {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			if (!p.journal().redo()) throw new EngineException("No hay nada que rehacer");
+			p.touch();
 			Calendars.refresh(p);
 			return Mapper.snapshot(p);
 		});
@@ -148,8 +151,9 @@ public final class Ops {
 			Node voidNode = position < 0 ? model.newNode(parent, parent.getChildCount(), NodeModel.NORMAL)
 					: model.newNode(parent, position, NodeModel.NORMAL);
 			Field nameField = Configuration.getFieldFromId("Field.name");
-			model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
+			Node created = model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
 					name == null || name.isBlank() ? "Nueva tarea" : name, null, NodeModel.NORMAL);
+			if (created != null && created.getImpl() instanceof NormalTask t) p.setFocus(List.of(t.getUniqueId()));
 		});
 	}
 
@@ -211,6 +215,7 @@ public final class Ops {
 
 			Node parent = "into".equals(where) ? target : model.getParent(target);
 			if (parent == null) parent = (Node) model.getRoot();
+			@SuppressWarnings("unchecked")
 			List<Node> pasted = model.cut(order, NodeModel.NORMAL);
 			int position;
 			if ("into".equals(where)) position = parent.getChildCount();
@@ -220,6 +225,9 @@ public final class Ops {
 				position = "after".equals(where) ? idx + 1 : idx;
 			}
 			model.paste(parent, pasted, position, NodeModel.NORMAL);
+			List<Long> moved = new ArrayList<>(); // cut and paste clones: tell the UI the new uids
+			for (Node n : pasted) if (n.getImpl() instanceof NormalTask t) moved.add(t.getUniqueId());
+			p.setFocus(moved);
 		});
 	}
 

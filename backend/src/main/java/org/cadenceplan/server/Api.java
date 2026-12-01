@@ -53,6 +53,27 @@ final class Api {
 
 		// files in the projects folder
 		app.get("/api/files", ctx -> ctx.json(files(projects)));
+
+		// recovery copies written by autosave when a project had unsaved changes
+		app.get("/api/recovery", ctx -> ctx.json(engine.recoveryDir() == null ? List.of() : files(engine.recoveryDir())));
+		app.post("/api/recovery/open", ctx -> {
+			Path dir = engine.recoveryDir();
+			if (dir == null) throw new EngineException.NotFound("Autoguardado desactivado");
+			Path src = Engine.resolveInside(dir, String.valueOf(str(body(ctx), "file")));
+			if (!Files.isRegularFile(src)) throw new EngineException.NotFound("No existe la copia " + src.getFileName());
+			String base = src.getFileName().toString().replaceFirst("(?i)\\.pod$", "") + " (recuperado)";
+			Path dst = Engine.resolveInside(projects, base + ".pod");
+			for (int i = 2; Files.exists(dst); i++) dst = Engine.resolveInside(projects, base + " " + i + ".pod");
+			Files.copy(src, dst);
+			Dto.Snapshot s = ops.snapshot(engine.open(dst).id());
+			Files.deleteIfExists(src);
+			ctx.json(s);
+		});
+		app.delete("/api/recovery/{file}", ctx -> {
+			Path dir = engine.recoveryDir();
+			if (dir != null) Files.deleteIfExists(Engine.resolveInside(dir, ctx.pathParam("file")));
+			ctx.status(204);
+		});
 		// bundled sample plans: copied into the projects folder first, never modified in place
 		app.get("/api/samples", ctx -> ctx.json(samples == null ? List.of() : files(samples)));
 		app.post("/api/samples/open", ctx -> {

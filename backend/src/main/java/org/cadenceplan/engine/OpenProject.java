@@ -1,6 +1,7 @@
 package org.cadenceplan.engine;
 
 import java.nio.file.Path;
+import java.util.List;
 
 import com.projity.pm.task.Project;
 
@@ -10,6 +11,17 @@ public final class OpenProject {
 	private final Project project;
 	private final UndoJournal journal;
 	private Path file;
+
+	/*
+	 * Unsaved-changes tracking. The engine's own flag (Project.needsSaving) is already set right
+	 * after opening a file (the desktop title shows "*" too), so it cannot tell the user anything.
+	 * Every web action counts as a change; opening and saving set the baseline.
+	 */
+	private long changes;
+	private long savedAt;
+	private long autosavedAt;
+	/** uids the UI should select after the last action (moved or inserted tasks) */
+	private List<Long> focus;
 
 	OpenProject(String id, Project project, Path file) {
 		this.id = id;
@@ -36,5 +48,40 @@ public final class OpenProject {
 
 	void setFile(Path file) {
 		this.file = file;
+	}
+
+	void touch() {
+		changes++;
+	}
+
+	public boolean dirty() {
+		return changes != savedAt;
+	}
+
+	void markSaved() {
+		savedAt = changes;
+		autosavedAt = changes;
+	}
+
+	boolean needsAutosave() {
+		return changes != savedAt && changes != autosavedAt;
+	}
+
+	long changes() {
+		return changes;
+	}
+
+	void markAutosaved(long at) {
+		autosavedAt = at;
+	}
+
+	void setFocus(List<Long> uids) {
+		focus = uids;
+	}
+
+	List<Long> takeFocus() {
+		List<Long> f = focus;
+		focus = null;
+		return f;
 	}
 }

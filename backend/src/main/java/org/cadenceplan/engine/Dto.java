@@ -13,7 +13,7 @@ public final class Dto {
 	}
 
 	public record Snapshot(ProjectInfo project, List<Task> tasks, List<Resource> resources,
-			List<Assignment> assignments, List<Message> messages) {
+			List<Assignment> assignments, List<Message> messages, List<Long> focus) {
 	}
 
 	/**
@@ -36,7 +36,8 @@ public final class Dto {
 			String constraintText, String notes, String calendarName, long levelingDelay, String levelingDelayText) {
 	}
 
-	public record Link(long predecessorUid, String type, long lag) {
+	/** lag: the engine's encoded duration; lagText: its formatted value ("2 days"), null when 0 */
+	public record Link(long predecessorUid, String type, long lag, String lagText) {
 	}
 
 	public record Resource(long uid, long id, String name, String initials, String type,
