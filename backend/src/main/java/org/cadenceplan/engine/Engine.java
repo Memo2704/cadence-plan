@@ -240,6 +240,14 @@ public final class Engine {
 		return written;
 	}
 
+	/** File names of the recovery copies that belong to projects open right now (live, not recoverable). */
+	public java.util.Set<String> liveRecoveryNames() {
+		java.util.Set<String> out = new java.util.HashSet<>();
+		if (recoveryDir == null) return out;
+		for (OpenProject p : list()) out.add(recoveryFile(p).getFileName().toString());
+		return out;
+	}
+
 	private Path recoveryFile(OpenProject p) {
 		String base = p.file() != null ? p.file().getFileName().toString().replaceFirst("(?i)\\.pod$", "") : p.project().getName();
 		String safe = base.replaceAll("[^\\p{L}\\p{N} ._-]", "").trim();

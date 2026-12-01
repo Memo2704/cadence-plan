@@ -55,7 +55,14 @@ final class Api {
 		app.get("/api/files", ctx -> ctx.json(files(projects)));
 
 		// recovery copies written by autosave when a project had unsaved changes
-		app.get("/api/recovery", ctx -> ctx.json(engine.recoveryDir() == null ? List.of() : files(engine.recoveryDir())));
+		app.get("/api/recovery", ctx -> {
+			if (engine.recoveryDir() == null) {
+				ctx.json(List.of());
+				return;
+			}
+			java.util.Set<String> live = engine.liveRecoveryNames(); // copies of open projects are not "lost work"
+			ctx.json(files(engine.recoveryDir()).stream().filter(f -> !live.contains(f.name())).toList());
+		});
 		app.post("/api/recovery/open", ctx -> {
 			Path dir = engine.recoveryDir();
 			if (dir == null) throw new EngineException.NotFound("Autoguardado desactivado");

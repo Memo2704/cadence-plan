@@ -64,6 +64,8 @@ public class DataSafetyTest {
 			assertEquals("no new changes, no new copy", 0, engine.autosave());
 			Path rec = only(dir);
 			assertEquals(copy.getFileName().toString(), rec.getFileName().toString());
+			assertTrue("the copy of a project that is still open is not offered for recovery",
+					engine.liveRecoveryNames().contains(rec.getFileName().toString()));
 
 			// the copy holds the unsaved edit (opened as a separate file)
 			Path probe = Files.createTempFile("probe-", ".pod");
