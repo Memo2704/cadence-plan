@@ -1,13 +1,15 @@
+import { Icon, type IconName } from '../icons';
+
 export type Section = 'portfolio' | 'project' | 'resources' | 'calendars' | 'risk' | 'mywork' | 'team';
 
-const ITEMS: { id: Section; label: string; icon: string }[] = [
-  { id: 'portfolio', label: 'Cartera', icon: 'M3 5h14v10H3zM7 5V3h6v2' },
-  { id: 'project', label: 'Proyecto', icon: 'M3 4h9M5 8h10M7 12h8M4 16h6' },
-  { id: 'resources', label: 'Recursos', icon: 'M10 9a3 3 0 100-6 3 3 0 000 6zM4 17c0-3 3-5 6-5s6 2 6 5' },
-  { id: 'calendars', label: 'Calendarios', icon: 'M3 5h14v12H3zM3 9h14M7 3v4M13 3v4' },
-  { id: 'risk', label: 'Riesgo', icon: 'M10 3l8 14H2zM10 8v4M10 14v1' },
-  { id: 'mywork', label: 'Mi trabajo', icon: 'M4 10l4 4 8-8' },
-  { id: 'team', label: 'Mi equipo', icon: 'M7 9a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM14 9a2 2 0 100-4M2 16c0-2.5 2.2-4 5-4s5 1.5 5 4M14 12c2 0 4 1.2 4 3.5' },
+const ITEMS: { id: Section; label: string; icon: IconName }[] = [
+  { id: 'portfolio', label: 'Cartera', icon: 'folder' },
+  { id: 'project', label: 'Proyecto', icon: 'gantt' },
+  { id: 'resources', label: 'Recursos', icon: 'user' },
+  { id: 'calendars', label: 'Calendarios', icon: 'calendar' },
+  { id: 'risk', label: 'Riesgo', icon: 'alert' },
+  { id: 'mywork', label: 'Mi trabajo', icon: 'check' },
+  { id: 'team', label: 'Mi equipo', icon: 'users' },
 ];
 
 interface Props {
@@ -21,7 +23,7 @@ export function Sidebar({ section, hasProject, onSelect }: Props) {
     <nav className="sidebar" aria-label="Secciones">
       <Attribution />
       <div className="brand">
-        <svg viewBox="0 0 20 20" width="22" height="22" aria-hidden>
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden>
           <rect x="2" y="4" width="11" height="4" rx="2" className="brand-a" />
           <rect x="7" y="12" width="11" height="4" rx="2" className="brand-b" />
         </svg>
@@ -39,9 +41,7 @@ export function Sidebar({ section, hasProject, onSelect }: Props) {
                 onClick={() => onSelect(it.id)}
                 title={it.label}
               >
-                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden>
-                  <path d={it.icon} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+                <Icon name={it.icon} size={17} />
                 <span className="nav-label">{it.label}</span>
               </button>
             </li>

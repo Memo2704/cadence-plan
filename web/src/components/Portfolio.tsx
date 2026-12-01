@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from '../icons';
 import { api, type FileEntry, type ProjectInfo } from '../api';
 import { formatDate } from '../time';
 
@@ -35,8 +36,8 @@ export function Portfolio(props: Props) {
   return (
     <div className="portfolio scroll">
       <div className="toolbar">
-        <button className="btn primary" onClick={props.onCreate}>Nuevo proyecto</button>
-        <button className="btn" onClick={() => upload.current?.click()}>Subir .pod, .mpp o .xml…</button>
+        <button className="btn primary" onClick={props.onCreate}><Icon name="plus" /> Nuevo proyecto</button>
+        <button className="btn" onClick={() => upload.current?.click()}><Icon name="upload" /> Subir .pod, .mpp o .xml…</button>
         <input
           ref={upload}
           type="file"

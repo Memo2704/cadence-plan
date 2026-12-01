@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
+import { Icon } from '../icons';
 import type { MoveWhere, Task, TaskChanges } from '../api';
 import type { Column } from '../columns';
 import { ROW_H, type Row, windowOf } from '../rows';
@@ -95,7 +96,7 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
                 <div className="cell group-cell" style={{ width: `calc(${totalWidth} - 3.2rem)` }}>
                   <span className="name" style={{ paddingLeft: `${r.depth * 1.1}rem` }}>
                     <button className="twisty" aria-label={r.collapsed ? 'Expandir grupo' : 'Contraer grupo'} onClick={() => props.onToggleGroup(r.key)}>
-                      {r.collapsed ? '▸' : '▾'}
+                      <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={14} />
                     </button>
                     <span className="ellipsis" title={r.label}>{r.label}</span>
                     <span className="badge muted-badge">{r.count}</span>
@@ -199,14 +200,14 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
                             onMouseDown={(e) => e.stopPropagation()}
                             onClick={() => props.onToggle(t.uid)}
                           >
-                            {collapsed.has(t.uid) ? '▸' : '▾'}
+                            <Icon name={collapsed.has(t.uid) ? 'chevronRight' : 'chevronDown'} size={14} />
                           </button>
                         ) : (
                           <span className="twisty-spacer" />
                         )}
-                        {t.milestone && <span className="diamond" aria-label="Hito">◆</span>}
+                        {t.milestone && <span className="diamond" role="img" aria-label="Hito"><Icon name="diamond" size={10} /></span>}
                         {props.flagged?.has(t.uid) && (
-                          <span className="overload-flag" title="Algún recurso de esta tarea está sobreasignado" aria-label="Recurso sobreasignado">⚠</span>
+                          <span className="overload-flag" title="Algún recurso de esta tarea está sobreasignado" role="img" aria-label="Recurso sobreasignado"><Icon name="alert" size={13} /></span>
                         )}
                         <span className="ellipsis" title={t.name}>{t.name}</span>
                       </span>

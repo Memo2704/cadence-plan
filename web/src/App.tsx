@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Icon } from './icons';
 import { api, type ProjectInfo, type ResourceChanges, type Snapshot, type TaskChanges } from './api';
 import { CalendarsView } from './components/CalendarsView';
 import { ConfirmCloseDialog, ProjectInfoDialog } from './components/Dialogs';
@@ -191,7 +192,7 @@ export function App() {
                   title={snapshot.project.undoLabel ? `Deshacer: ${snapshot.project.undoLabel} (Ctrl+Z)` : 'Nada que deshacer'}
                   aria-label="Deshacer"
                 >
-                  ↶
+                  <Icon name="undo" />
                 </button>
                 <button
                   className="btn icon"
@@ -200,7 +201,7 @@ export function App() {
                   title={snapshot.project.redoLabel ? `Rehacer: ${snapshot.project.redoLabel} (Ctrl+Y)` : 'Nada que rehacer'}
                   aria-label="Rehacer"
                 >
-                  ↷
+                  <Icon name="redo" />
                 </button>
               </div>
             )}
@@ -211,7 +212,7 @@ export function App() {
               aria-label={theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}
               title={theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}
             >
-              {theme === 'dark' ? '☀' : '☾'}
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
             </button>
           </div>
         </header>
@@ -355,7 +356,7 @@ function FileMenu(props: {
   );
   return (
     <div className="file-menu" ref={ref}>
-      <button className="btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>Archivo ▾</button>
+      <button className="btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>Archivo <Icon name="chevronDown" size={14} /></button>
       {open && (
         <div className="menu" role="menu">
           {item('Nuevo proyecto', props.onNew, false)}

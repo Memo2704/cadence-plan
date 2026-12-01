@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '../icons';
 import type { Resource, ResourceChanges, Snapshot } from '../api';
 import { makeScale } from '../scale';
 import { hours, money, percent } from '../time';
@@ -55,9 +56,9 @@ export function ResourcesView({ snapshot, version, onAdd, onDelete, onEdit }: Pr
   return (
     <div className="resources-view">
       <div className="toolbar">
-        <button className="btn" onClick={onAdd}>+ Recurso</button>
+        <button className="btn" onClick={onAdd}><Icon name="plus" /> Recurso</button>
         <button className="btn" disabled={selected == null} onClick={() => selected != null && onDelete(selected)}>
-          Eliminar
+          <Icon name="trash" /> Eliminar
         </button>
         <span className="muted hint">Doble clic para editar. Las tasas y capacidades usan el formato del motor (p. ej. «50 %», «$25/hora»).</span>
       </div>
@@ -68,7 +69,7 @@ export function ResourcesView({ snapshot, version, onAdd, onDelete, onEdit }: Pr
             <div key={c.id} className={`cell ${c.align ?? ''}`} style={{ width: `${c.width}rem` }} role="columnheader">{c.label}</div>
           ))}
         </div>
-        {snapshot.resources.length === 0 && <div className="empty">Sin recursos. Usa «+ Recurso» para crear uno.</div>}
+        {snapshot.resources.length === 0 && <div className="empty">Sin recursos. Usa «Recurso» para crear uno.</div>}
         {snapshot.resources.map((r) => (
           <div key={r.uid} className={`wbs-row static${r.uid === selected ? ' selected' : ''}`} style={{ width }} role="row" onMouseDown={() => setSelected(r.uid)}>
             <div className="cell num">{r.id}</div>

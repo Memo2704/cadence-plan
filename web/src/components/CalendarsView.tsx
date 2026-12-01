@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Icon } from '../icons';
 import { api, type Calendar, type CalendarDay, type CalendarList, type DayMode, type Snapshot, type TimeRange } from '../api';
 import { DAY, formatDate } from '../time';
 
@@ -137,7 +138,7 @@ function CalendarEditor(props: {
             {cal.kind === 'resource' ? `Calendario de ${cal.resourceName}` : cal.name}
             {cal.kind === 'base' && (
               <button className="btn icon small-btn" title="Renombrar" aria-label="Renombrar calendario" onClick={() => setRenaming(cal.name)}>
-                ✎
+                <Icon name="pencil" size={14} />
               </button>
             )}
           </h2>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '../icons';
 import { api, type Link, type MoveWhere, type Overallocation, type Snapshot, type Task, type TaskChanges, type ViewOptions, type ViewResult } from '../api';
 import { CHIPS, COLUMNS, type ViewChip } from '../columns';
 import { fold, visibleRows } from '../rows';
@@ -285,19 +286,19 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
           ))}
         </div>
         <div className="toolbar-group">
-          <button className="btn" onClick={() => onAdd(selected)} title="Insertar tarea (Insert)">+ Tarea</button>
-          <button className="btn icon" disabled={!selectedUids.length || grouped} onClick={() => onIndent(selectedUids, -1)} title={grouped ? 'No disponible con agrupación' : 'Reducir sangría (Mayús+Tab)'} aria-label="Reducir sangría">⇤</button>
-          <button className="btn icon" disabled={!selectedUids.length || grouped} onClick={() => onIndent(selectedUids, 1)} title={grouped ? 'No disponible con agrupación' : 'Aumentar sangría (Tab)'} aria-label="Aumentar sangría">⇥</button>
-          <button className="btn icon" disabled={!moveTarget(-1)} onClick={() => moveBy(-1)} title="Subir (Alt+Mayús+↑). También puedes arrastrar el número de fila." aria-label="Subir tarea">↑</button>
-          <button className="btn icon" disabled={!moveTarget(1)} onClick={() => moveBy(1)} title="Bajar (Alt+Mayús+↓)" aria-label="Bajar tarea">↓</button>
-          <button className="btn" disabled={!selectedTask || selectedTask.summary} onClick={() => selectedTask && setAssignUid(selectedTask.uid)} title="Asignar recursos a la tarea">Recursos…</button>
-          <button className="btn" disabled={!selectedUids.length} onClick={() => onDelete(selectedUids)} title="Eliminar (Supr)">Eliminar</button>
+          <button className="btn" onClick={() => onAdd(selected)} title="Insertar tarea (Insert)"><Icon name="plus" /> Tarea</button>
+          <button className="btn icon" disabled={!selectedUids.length || grouped} onClick={() => onIndent(selectedUids, -1)} title={grouped ? 'No disponible con agrupación' : 'Reducir sangría (Mayús+Tab)'} aria-label="Reducir sangría"><Icon name="outdent" /></button>
+          <button className="btn icon" disabled={!selectedUids.length || grouped} onClick={() => onIndent(selectedUids, 1)} title={grouped ? 'No disponible con agrupación' : 'Aumentar sangría (Tab)'} aria-label="Aumentar sangría"><Icon name="indent" /></button>
+          <button className="btn icon" disabled={!moveTarget(-1)} onClick={() => moveBy(-1)} title="Subir (Alt+Mayús+↑). También puedes arrastrar el número de fila." aria-label="Subir tarea"><Icon name="arrowUp" /></button>
+          <button className="btn icon" disabled={!moveTarget(1)} onClick={() => moveBy(1)} title="Bajar (Alt+Mayús+↓)" aria-label="Bajar tarea"><Icon name="arrowDown" /></button>
+          <button className="btn" disabled={!selectedTask || selectedTask.summary} onClick={() => selectedTask && setAssignUid(selectedTask.uid)} title="Asignar recursos a la tarea"><Icon name="users" /> Recursos…</button>
+          <button className="btn" disabled={!selectedUids.length} onClick={() => onDelete(selectedUids)} title="Eliminar (Supr)"><Icon name="trash" /> Eliminar</button>
           {selectedUids.length > 1 && <span className="muted" role="status">{selectedUids.length} seleccionadas</span>}
         </div>
         <div className="toolbar-group">
           <span className="muted">Escala</span>
-          <button className="btn icon" disabled={zoom === 0} onClick={() => setZoom(zoom - 1)} aria-label="Alejar">−</button>
-          <button className="btn icon" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom(zoom + 1)} aria-label="Acercar">+</button>
+          <button className="btn icon" disabled={zoom === 0} onClick={() => setZoom(zoom - 1)} aria-label="Alejar"><Icon name="minus" /></button>
+          <button className="btn icon" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom(zoom + 1)} aria-label="Acercar"><Icon name="plus" /></button>
           <button
             className="btn"
             onClick={() => ganttRef.current && (ganttRef.current.scrollLeft = Math.max(0, scale.x(Date.now()) - ganttRef.current.clientWidth / 2))}
@@ -310,11 +311,12 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
       {chip === 'leveling' && (
         <div className="toolbar leveling-bar" role="region" aria-label="Redistribución">
           <span className={overalloc?.resources.length ? 'overload-note' : 'muted'}>
+            {!!overalloc?.resources.length && <Icon name="alert" />}
             {overalloc == null
               ? 'Revisando sobreasignaciones…'
               : overalloc.resources.length === 0
                 ? 'Ningún recurso sobreasignado.'
-                : `⚠ ${overalloc.resources.length} recurso${overalloc.resources.length > 1 ? 's' : ''} sobreasignado${overalloc.resources.length > 1 ? 's' : ''} en ${overalloc.taskUids.length} tarea${overalloc.taskUids.length > 1 ? 's' : ''}: ${overalloc.resources.map((r) => r.name).join(', ')}.`}
+                : `${overalloc.resources.length} recurso${overalloc.resources.length > 1 ? 's' : ''} sobreasignado${overalloc.resources.length > 1 ? 's' : ''} en ${overalloc.taskUids.length} tarea${overalloc.taskUids.length > 1 ? 's' : ''}: ${overalloc.resources.map((r) => r.name).join(', ')}.`}
           </span>
           <button className="btn" onClick={() => setFilterId(OVERALLOCATED)} disabled={!overalloc?.taskUids.length}>Ver tareas afectadas</button>
           <button className="btn" onClick={onClearLeveling} disabled={!snapshot.tasks.some((t) => t.levelingDelay)}>Quitar redistribución</button>
@@ -414,7 +416,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
       <section className={`panel resource-panel${panelOpen ? '' : ' closed'}`}>
         <header className="panel-head">
           <button className="btn icon" onClick={() => setPanelOpen(!panelOpen)} aria-expanded={panelOpen} aria-label="Mostrar u ocultar panel de recursos">
-            {panelOpen ? '▾' : '▸'}
+            <Icon name={panelOpen ? 'chevronDown' : 'chevronRight'} />
           </button>
           <h2>Recursos</h2>
           {panelOpen && (
