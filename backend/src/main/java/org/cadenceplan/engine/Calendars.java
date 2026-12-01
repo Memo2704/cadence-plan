@@ -310,12 +310,18 @@ public final class Calendars {
 
 	/**
 	 * CalendarService.saveAndUpdate only reschedules the users registered on the calendar, and that
-	 * registry is empty for calendars loaded from a .pod. Invalidate through the same engine calls
-	 * (HasCalendar.invalidateCalendar + Document.fireUpdateEvent) for the whole project instead.
+	 * registry is empty for calendars loaded from a .pod. Project.invalidateCalendar also keeps each
+	 * task's cached schedule, so dependency lags kept the old calendar until the file was reopened
+	 * (found comparing with the desktop app). Invalidate every calendar user and run the engine's
+	 * full recalculation (Project.recalculate, the desktop "Update" action), which is what opening
+	 * the file does.
 	 */
 	static void refresh(OpenProject p) {
 		for (ResourceImpl r : Mapper.resources(p.project())) r.invalidateCalendar();
+		for (java.util.Iterator<?> i = p.project().getTaskOutlineIterator(); i.hasNext();)
+			if (i.next() instanceof com.projity.pm.task.NormalTask t) t.invalidateCalendar();
 		p.project().invalidateCalendar();
+		p.project().recalculate();
 		p.project().fireUpdateEvent(Calendars.class, p.project());
 	}
 

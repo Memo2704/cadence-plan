@@ -165,10 +165,27 @@ public final class Ops {
 			for (Map.Entry<String, Object> c : changes.entrySet()) {
 				String fieldId = RESOURCE_FIELDS.get(c.getKey());
 				if (fieldId == null) throw new EngineException("Campo de recurso no editable: " + c.getKey());
-				setField(model, node, fieldId, c.getValue());
+				Object value = c.getValue();
+				if ("Field.standardRate".equals(fieldId) && node.getImpl() instanceof ResourceImpl r) value = rateWithUnit(r, value);
+				setField(model, node, fieldId, value);
 			}
 			p.project().setGroupDirty(true);
 		});
+	}
+
+	/**
+	 * RateFormat applies the default unit ("rate entered in", hours) to a bare number only when
+	 * the object has no unit label, but work resources supply an empty label, so "30" became a
+	 * rate with no time unit and costs exploded (found comparing with the desktop app). For work
+	 * resources a number without "/" gets the engine's default unit, as the parser intends;
+	 * material resources keep a cost per unit.
+	 */
+	static Object rateWithUnit(ResourceImpl r, Object value) {
+		if (value == null || !r.isLabor()) return value;
+		String s = value.toString().trim();
+		if (s.isEmpty() || s.contains("/")) return value;
+		int unit = com.projity.options.ScheduleOption.getInstance().getRateEnteredIn();
+		return s + "/" + com.projity.datatype.DurationFormat.formatTypeUnit(unit);
 	}
 
 	public Dto.Snapshot deleteResource(String id, long uid) {
