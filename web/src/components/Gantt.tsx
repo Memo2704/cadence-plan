@@ -11,11 +11,26 @@ interface Props {
   scale: Scale;
   scrollTop: number;
   viewportHeight: number;
-  selectedUid: number | null;
+  selected: Set<number>;
   showBaseline: boolean;
   onScroll: (top: number, left: number) => void;
-  onSelect: (uid: number) => void;
+  onSelect: (uid: number, mode: SelectMode) => void;
   onDrag: (task: Task, kind: DragKind, days: number) => void;
+  /** drag from a bar's link handle onto another task: predecessor → successor (FS) */
+  onLink: (predecessorUid: number, successorUid: number) => void;
+  onLinkClick: (predecessorUid: number, successorUid: number) => void;
+}
+
+export type SelectMode = 'single' | 'toggle' | 'range';
+export const selectMode = (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): SelectMode =>
+  e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'single';
+
+interface Linking {
+  from: number;
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
 }
 
 interface Drag {
@@ -29,8 +44,10 @@ const HEAD = 52;
 const BAR_H = 14;
 
 export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref) {
-  const { rows, scale, scrollTop, viewportHeight, selectedUid } = props;
+  const { rows, scale, scrollTop, viewportHeight, selected } = props;
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [linking, setLinking] = useState<Linking | null>(null);
+  const body = useRef<SVGSVGElement>(null);
   const moved = useRef(false);
   const { first, last } = windowOf(rows.length, scrollTop, viewportHeight);
   const height = rows.length * ROW_H;
@@ -54,7 +71,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
       if (pi === undefined) continue;
       const pr = rows[pi];
       if (pr.kind !== 'task') continue;
-      links.push(<path key={`${l.predecessorUid}-${r.task.uid}`} className="link" d={linkPath(pr.task, pi, r.task, i, l.type)} markerEnd="url(#arrow)" />);
+      links.push(linkElement(pr.task, pi, r.task, i, l.type));
     }
   }
   // links whose successor is below the window but predecessor is inside
@@ -65,9 +82,20 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
       const pi = rowOf.get(l.predecessorUid);
       if (pi === undefined || pi < first || pi >= last) continue;
       const pr = rows[pi];
-      if (pr.kind === 'task')
-        links.push(<path key={`${l.predecessorUid}-${r.task.uid}`} className="link" d={linkPath(pr.task, pi, r.task, i, l.type)} markerEnd="url(#arrow)" />);
+      if (pr.kind === 'task') links.push(linkElement(pr.task, pi, r.task, i, l.type));
     }
+  }
+
+  function linkElement(p: Task, pi: number, s: Task, si: number, type: string) {
+    const d = linkPath(p, pi, s, si, type);
+    return (
+      <g key={`${p.uid}-${s.uid}`} className="link-group" onClick={() => props.onLinkClick(p.uid, s.uid)}>
+        <path className="link" d={d} markerEnd="url(#arrow)" />
+        <path className="link-hit" d={d}>
+          <title>{`${p.id} → ${s.id} (${type}). Clic para editar`}</title>
+        </path>
+      </g>
+    );
   }
 
   function linkPath(p: Task, pi: number, s: Task, si: number, type: string) {
@@ -85,7 +113,9 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
   }
 
   const onPointerDown = (e: React.PointerEvent, t: Task) => {
-    props.onSelect(t.uid);
+    const mode = selectMode(e);
+    props.onSelect(t.uid, mode);
+    if (mode !== 'single') return;
     if (t.summary || e.button !== 0) return;
     const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
     const kind: DragKind = !t.milestone && e.clientX > rect.right - 8 ? 'resize' : 'move';
@@ -105,6 +135,25 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
     if (moved.current && days !== 0) props.onDrag(t, drag.kind, days);
   };
 
+  const svgPoint = (e: React.PointerEvent) => {
+    const r = body.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const startLink = (e: React.PointerEvent, t: Task) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const pt = svgPoint(e);
+    setLinking({ from: t.uid, x0: pt.x, y0: pt.y, x: pt.x, y: pt.y });
+  };
+  const moveLink = (e: React.PointerEvent) => linking && setLinking({ ...linking, ...svgPoint(e) });
+  const endLink = (e: React.PointerEvent) => {
+    if (!linking) return;
+    const target = rows[Math.floor(svgPoint(e).y / ROW_H)];
+    setLinking(null);
+    if (target?.kind === 'task' && target.task.uid !== linking.from) props.onLink(linking.from, target.task.uid);
+  };
+
   const today = Date.now();
   return (
     <div className="gantt scroll" ref={ref} onScroll={(e) => props.onScroll(e.currentTarget.scrollTop, e.currentTarget.scrollLeft)}>
@@ -122,7 +171,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
           </g>
         ))}
       </svg>
-      <svg width={scale.width} height={height} className="gantt-body" role="img" aria-label="Diagrama de Gantt">
+      <svg ref={body} width={scale.width} height={height} className={`gantt-body${linking ? ' linking' : ''}`} role="img" aria-label="Diagrama de Gantt">
         <defs>
           <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L8,4 L0,8 z" className="arrowhead" />
@@ -131,7 +180,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
         {scale.weekends.map((w, i) => <rect key={i} x={w.x} y={0} width={w.w} height={height} className="weekend" />)}
         {rows.slice(first, last).map((r, i) => {
           const y = (first + i) * ROW_H;
-          return r.kind === 'task' && r.task.uid === selectedUid ? <rect key="sel" x={0} y={y} width={scale.width} height={ROW_H} className="row-selected" /> : null;
+          return r.kind === 'task' && selected.has(r.task.uid) ? <rect key={`sel${r.key}`} x={0} y={y} width={scale.width} height={ROW_H} className="row-selected" /> : null;
         })}
         {today > scale.t0 && today < scale.t1 && (
           <g>
@@ -166,7 +215,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
           const label = props.showBaseline ? '' : t.resourceNames ?? '';
           const tip = `${t.name}\n${formatDate(t.start)} → ${formatDate(t.finish)}${t.durationText ? ` (${t.durationText})` : ''}`;
           return (
-            <g key={r.key} className={`task${t.critical ? ' critical' : ''}${t.uid === selectedUid ? ' selected' : ''}${r.context ? ' context' : ''}`}>
+            <g key={r.key} className={`task${t.critical ? ' critical' : ''}${selected.has(t.uid) ? ' selected' : ''}${r.context ? ' context' : ''}`}>
               {props.showBaseline && t.baselineStart && t.baselineFinish && (
                 <rect x={scale.x(t.baselineStart)} y={by + BAR_H + 1} width={Math.max(2, scale.x(t.baselineFinish) - scale.x(t.baselineStart))} height={4} rx={2} className="bar-baseline" />
               )}
@@ -198,12 +247,26 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
                   <title>{tip}</title>
                 </g>
               )}
+              {!t.summary && (
+                <circle
+                  cx={x2 + (t.milestone ? 14 : 8)}
+                  cy={y + ROW_H / 2}
+                  r={5}
+                  className="link-handle"
+                  onPointerDown={(e) => startLink(e, t)}
+                  onPointerMove={moveLink}
+                  onPointerUp={endLink}
+                >
+                  <title>Arrastra hasta otra tarea para vincularlas (fin → comienzo)</title>
+                </circle>
+              )}
               {label && scale.pxPerDay >= 4 && (
-                <text x={x2 + (t.milestone ? 12 : 6)} y={y + ROW_H / 2 + 4} className="bar-label">{label}</text>
+                <text x={x2 + (t.milestone ? 24 : 17)} y={y + ROW_H / 2 + 4} className="bar-label">{label}</text>
               )}
             </g>
           );
         })}
+        {linking && <line x1={linking.x0} y1={linking.y0} x2={linking.x} y2={linking.y} className="link-drag" />}
       </svg>
     </div>
   );

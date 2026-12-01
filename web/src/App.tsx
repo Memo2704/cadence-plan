@@ -218,8 +218,10 @@ export function App() {
               version={version}
               onEdit={editTask}
               onAdd={(after) => mutate(() => api.addTask(id, after != null ? { afterUid: after } : {}))}
-              onDelete={(uid) => mutate(() => api.deleteTask(id, uid))}
-              onIndent={(uid, delta) => mutate(() => api.indent(id, uid, delta))}
+              onDelete={(uids) => mutate(() => api.deleteTasks(id, uids))}
+              onIndent={(uids, delta) => mutate(() => api.indentTasks(id, uids, delta))}
+              onMove={(uids, target, where) => mutate(() => api.moveTasks(id, uids, target, where))}
+              onAddResource={(name) => mutate(() => api.addResource(id, name))}
               onClearLeveling={() => mutate(() => api.clearLeveling(id))}
             />
           )}

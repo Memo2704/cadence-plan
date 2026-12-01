@@ -1,24 +1,32 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
-import type { Task, TaskChanges } from '../api';
+import type { MoveWhere, Task, TaskChanges } from '../api';
 import type { Column } from '../columns';
 import { ROW_H, type Row, windowOf } from '../rows';
 import { hours, percent } from '../time';
+import { type SelectMode, selectMode } from './Gantt';
 
 interface Props {
   rows: Row[];
   columns: Column[];
-  selectedUid: number | null;
+  selected: Set<number>;
+  /** the row keyboard actions and F2 apply to */
+  primaryUid: number | null;
   collapsed: Set<number>;
   scrollTop: number;
   viewportHeight: number;
   onScroll: (top: number) => void;
-  onSelect: (uid: number) => void;
+  onSelect: (uid: number, mode: SelectMode) => void;
   onToggle: (uid: number) => void;
   onToggleGroup: (key: string) => void;
   /** tasks with an overallocated resource */
   flagged?: Set<number>;
   onEdit: (uid: number, changes: TaskChanges) => Promise<boolean>;
   onKey: (e: React.KeyboardEvent) => void;
+  /** the Resources column opens the picker instead of a text field */
+  onPickResources: (task: Task) => void;
+  /** rows can be dragged by their number (not in grouped views) */
+  canDrag: boolean;
+  onDropRows: (draggedUid: number, targetUid: number, where: MoveWhere) => void;
 }
 
 interface Editing {
@@ -28,14 +36,17 @@ interface Editing {
 }
 
 export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(props, ref) {
-  const { rows, columns, selectedUid, collapsed, scrollTop, viewportHeight } = props;
+  const { rows, columns, selected, primaryUid, collapsed, scrollTop, viewportHeight } = props;
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [dragUid, setDragUid] = useState<number | null>(null);
+  const [drop, setDrop] = useState<{ uid: number; where: MoveWhere } | null>(null);
   const { first, last } = windowOf(rows.length, scrollTop, viewportHeight);
   const totalWidth = `calc(3.2rem + ${columns.reduce((s, c) => s + c.width, 0)}rem)`;
 
   const startEdit = (t: Task, c: Column) => {
     if (!c.editor || (c.leafOnly && t.summary)) return;
-    props.onSelect(t.uid);
+    props.onSelect(t.uid, 'single');
+    if (c.id === 'res') return props.onPickResources(t);
     setEditing({ uid: t.uid, col: c.id, value: c.editor.get(t) });
   };
 
@@ -56,8 +67,8 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
       onScroll={(e) => props.onScroll(e.currentTarget.scrollTop)}
       onKeyDown={(e) => {
         if (editing) return;
-        if (e.key === 'F2' && selectedUid != null) {
-          const t = rows.find((r) => r.kind === 'task' && r.task.uid === selectedUid);
+        if (e.key === 'F2' && primaryUid != null) {
+          const t = rows.find((r) => r.kind === 'task' && r.task.uid === primaryUid);
           if (t?.kind === 'task') startEdit(t.task, columns[0]);
           e.preventDefault();
           return;
@@ -110,20 +121,57 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
               </div>
             );
           const t = r.task;
-          const selected = t.uid === selectedUid;
+          const isSelected = selected.has(t.uid);
           const depth = r.indent ?? t.level;
+          const dropClass = drop?.uid === t.uid ? ` drop-${drop.where}` : '';
           return (
             <div
               key={r.key}
-              className={`wbs-row${selected ? ' selected' : ''}${t.summary ? ' summary' : ''}${t.critical ? ' critical' : ''}${r.context ? ' context' : ''}`}
+              className={`wbs-row${isSelected ? ' selected' : ''}${t.summary ? ' summary' : ''}${t.critical ? ' critical' : ''}${r.context ? ' context' : ''}${dropClass}`}
               style={{ top, height: ROW_H }}
               role="row"
-              aria-selected={selected}
+              aria-selected={isSelected}
               aria-level={t.level + 1}
               aria-expanded={r.hasChildren ? !collapsed.has(t.uid) : undefined}
-              onMouseDown={() => props.onSelect(t.uid)}
+              onMouseDown={(e) => {
+                const mode = selectMode(e);
+                // keep a multi-selection on plain mousedown so it can be dragged; a click narrows it
+                if (mode === 'single' && isSelected && selected.size > 1) return;
+                props.onSelect(t.uid, mode);
+              }}
+              onClick={(e) => selectMode(e) === 'single' && selected.size > 1 && props.onSelect(t.uid, 'single')}
+              onDragOver={(e) => {
+                if (dragUid == null || !props.canDrag) return;
+                e.preventDefault();
+                const rect = e.currentTarget.getBoundingClientRect();
+                const y = (e.clientY - rect.top) / rect.height;
+                const where: MoveWhere = t.summary && y > 0.3 && y < 0.7 ? 'into' : y < 0.5 ? 'before' : 'after';
+                if (drop?.uid !== t.uid || drop.where !== where) setDrop({ uid: t.uid, where });
+              }}
+              onDragLeave={() => drop?.uid === t.uid && setDrop(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragUid != null && drop && drop.uid !== dragUid) props.onDropRows(dragUid, drop.uid, drop.where);
+                setDrop(null);
+                setDragUid(null);
+              }}
             >
-              <div className="cell num">{t.id}</div>
+              <div
+                className={`cell num${props.canDrag ? ' drag-handle' : ''}`}
+                draggable={props.canDrag}
+                title={props.canDrag ? 'Arrastra para mover la tarea (o la selección)' : undefined}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', String(t.uid));
+                  setDragUid(t.uid);
+                }}
+                onDragEnd={() => {
+                  setDragUid(null);
+                  setDrop(null);
+                }}
+              >
+                {t.id}
+              </div>
               {columns.map((c, ci) => {
                 const isEditing = editing?.uid === t.uid && editing.col === c.id;
                 const editable = !!c.editor && !(c.leafOnly && t.summary);
