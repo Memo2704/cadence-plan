@@ -40,18 +40,29 @@ final class UndoJournal implements UndoableEditListener {
 		}
 	}
 
-	/** Groups everything {@code action} changes into a single undo step. */
+	/**
+	 * Groups everything {@code action} changes into a single undo step. If the action fails
+	 * part-way, whatever it already changed is undone, so a failed action leaves no trace.
+	 */
 	<T> T record(String label, EngineAction<T> action) throws Exception {
 		recording = new LinkedHashSet<>();
 		for (UndoController c : controllers) c.beginUpdate();
+		boolean failed = true;
 		try {
-			return action.run();
+			T result = action.run();
+			failed = false;
+			return result;
 		} finally {
 			for (UndoController c : controllers) c.endUpdate();
 			if (!recording.isEmpty()) {
 				undo.push(new Step(label, new ArrayList<>(recording)));
 				while (undo.size() > LIMIT) undo.removeLast();
-				redo.clear();
+				if (failed) {
+					undo(); // roll back the partial edit…
+					redo.pop(); // …and do not offer to redo it
+				} else {
+					redo.clear();
+				}
 			}
 			recording = null;
 		}
