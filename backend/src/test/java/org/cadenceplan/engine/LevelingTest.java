@@ -76,6 +76,56 @@ public class LevelingTest {
 		}
 	}
 
+	@Test
+	public void automaticLevelingSequencesTasksThatShareAResource() {
+		String id = engine.create("Nivelar " + System.nanoTime()).id();
+		ops.addResource(id, "Ana");
+		Dto.Snapshot s = ops.addTask(id, "A", null, null);
+		s = ops.addTask(id, "B", null, byName(s, "A").uid());
+		for (String n : new String[] { "A", "B" }) {
+			ops.updateTask(id, byName(ops.snapshot(id), n).uid(), Map.of("duration", "5d"));
+			ops.updateTask(id, byName(ops.snapshot(id), n).uid(), Map.of("resourceNames", "Ana"));
+		}
+		assertFalse("both tasks use Ana on the same days", leveling.overallocations(id).resources().isEmpty());
+		long finishBefore = ops.snapshot(id).project().finish();
+
+		Dto.Snapshot leveled = leveling.level(id, null);
+		assertTrue("no overallocation left", leveling.overallocations(id).resources().isEmpty());
+		Dto.Task a = byName(leveled, "A"), b = byName(leveled, "B");
+		assertTrue("A keeps precedence (lower ID)", a.levelingDelay() == 0 && b.levelingDelay() > 0);
+		assertTrue("B starts once A is done", b.start() >= a.finish());
+		assertTrue("the plan gets longer", leveled.project().finish() > finishBefore);
+		assertEquals("Redistribuir recursos", leveled.project().undoLabel());
+		assertTrue("the user gets a summary", leveled.messages().stream().anyMatch(m -> m.level().equals("info") && m.text().contains("1 tarea")));
+
+		Dto.Snapshot undone = ops.undo(id);
+		assertEquals("one undo step restores the plan", 0, byName(undone, "B").levelingDelay());
+		assertEquals(finishBefore, undone.project().finish());
+	}
+
+	@Test
+	public void automaticLevelingOnTheSampleOnlyAddsDelaysAndLeavesNoSolvableConflict() {
+		String id = engine.open(SAMPLE).id();
+		Dto.Snapshot before = ops.snapshot(id);
+		long t0 = System.currentTimeMillis();
+		Dto.Snapshot leveled = leveling.level(id, null);
+		assertTrue("finishes in reasonable time", System.currentTimeMillis() - t0 < 60_000);
+		for (Dto.Task t : leveled.tasks()) {
+			Dto.Task old = before.tasks().stream().filter(x -> x.uid() == t.uid()).findFirst().orElseThrow();
+			assertTrue("leveling never moves a task earlier: " + t.name(), t.start() >= old.start());
+			if (old.percentComplete() > 0) assertEquals("started work keeps its place: " + t.name(), old.start(), t.start());
+		}
+		assertTrue(leveled.tasks().stream().anyMatch(t -> t.levelingDelay() > 0));
+		// whatever is still overallocated must have been reported as unsolvable
+		boolean left = !leveling.overallocations(id).resources().isEmpty();
+		assertEquals(left, leveled.messages().stream().anyMatch(m -> m.text().contains("retrasar no resuelve")));
+		assertEquals(before.project().finish(), ops.undo(id).project().finish());
+	}
+
+	private static Dto.Task byName(Dto.Snapshot s, String name) {
+		return s.tasks().stream().filter(t -> t.name().equals(name)).findFirst().orElseThrow();
+	}
+
 	private static Dto.Task byRow(Dto.Snapshot s, long row) {
 		return s.tasks().stream().filter(t -> t.id() == row).findFirst().orElseThrow();
 	}
