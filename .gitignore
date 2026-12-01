@@ -19,3 +19,4 @@ backend/lib/
 web/node_modules/
 web/dist/
 web/tsconfig.tsbuildinfo
+openproj_build/${tmp}/
