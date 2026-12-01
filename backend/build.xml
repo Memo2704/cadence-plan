@@ -99,6 +99,45 @@
 		</java>
 	</target>
 
+	<!-- Manual check against the original desktop application (opens a window for a few seconds).
+	     Without -Dpod=... it first builds a sample project with the web's own operations; a relative
+	     -Dpod is resolved against the folder the command is run from. -->
+	<property name="check.out" location="${build}/desktop-check"/>
+	<target name="-desktop-classes" depends="compile">
+		<mkdir dir="${build}/desktopcheck-classes"/>
+		<javac srcdir="src/desktopcheck/java" destdir="${build}/desktopcheck-classes" release="17" encoding="UTF-8"
+			includeantruntime="false" debug="on">
+			<classpath><path refid="compile.cp"/><pathelement location="${build}/classes"/></classpath>
+		</javac>
+	</target>
+	<target name="-desktop-sample" depends="-desktop-classes" unless="pod">
+		<mkdir dir="${check.out}"/>
+		<java classname="org.cadenceplan.desktopcheck.BuildSample" fork="true" failonerror="true" dir="${root}">
+			<jvmarg value="-Djava.awt.headless=true"/>
+			<classpath><path refid="compile.cp"/><pathelement location="${build}/classes"/><pathelement location="${build}/desktopcheck-classes"/></classpath>
+			<arg file="${check.out}/verificacion-escritorio.pod"/>
+		</java>
+	</target>
+	<target name="desktop-check" depends="-desktop-sample"
+		description="Open a .pod (default: a sample built by the web) in the desktop app and compare with the web">
+		<property name="pod" location="${check.out}/verificacion-escritorio.pod"/>
+		<mkdir dir="${check.out}"/>
+		<!-- the desktop application alone: no backend classes on this classpath -->
+		<java classname="org.cadenceplan.desktopcheck.DesktopCheck" fork="true" failonerror="true" dir="${engine.dist}">
+			<classpath><path refid="engine.cp"/><pathelement location="${build}/desktopcheck-classes"/></classpath>
+			<sysproperty key="cadence.base" value="${user.dir}"/>
+			<arg value="${pod}"/>
+			<arg file="${check.out}"/>
+		</java>
+		<java classname="org.cadenceplan.desktopcheck.Compare" fork="true" failonerror="true" dir="${root}">
+			<jvmarg value="-Djava.awt.headless=true"/>
+			<classpath><path refid="compile.cp"/><pathelement location="${build}/classes"/><pathelement location="${build}/desktopcheck-classes"/></classpath>
+			<sysproperty key="cadence.base" value="${user.dir}"/>
+			<arg value="${pod}"/>
+			<arg file="${check.out}"/>
+		</java>
+	</target>
+
 	<target name="clean">
 		<delete dir="${build}"/>
 	</target>
