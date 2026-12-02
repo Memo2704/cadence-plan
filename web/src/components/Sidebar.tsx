@@ -1,12 +1,13 @@
 import { Icon, type IconName } from '../icons';
 
-export type Section = 'portfolio' | 'project' | 'resources' | 'calendars' | 'risk' | 'mywork' | 'team';
+export type Section = 'portfolio' | 'project' | 'resources' | 'calendars' | 'compare' | 'risk' | 'mywork' | 'team';
 
 const ITEMS: { id: Section; label: string; icon: IconName }[] = [
   { id: 'portfolio', label: 'Cartera', icon: 'folder' },
   { id: 'project', label: 'Proyecto', icon: 'gantt' },
   { id: 'resources', label: 'Recursos', icon: 'user' },
   { id: 'calendars', label: 'Calendarios', icon: 'calendar' },
+  { id: 'compare', label: 'Comparar', icon: 'compare' },
   { id: 'risk', label: 'Riesgo', icon: 'alert' },
   { id: 'mywork', label: 'Mi trabajo', icon: 'check' },
   { id: 'team', label: 'Mi equipo', icon: 'users' },
@@ -15,10 +16,12 @@ const ITEMS: { id: Section; label: string; icon: IconName }[] = [
 interface Props {
   section: Section;
   hasProject: boolean;
+  /** the open project is a scenario: the comparison section applies */
+  isScenario: boolean;
   onSelect: (s: Section) => void;
 }
 
-export function Sidebar({ section, hasProject, onSelect }: Props) {
+export function Sidebar({ section, hasProject, isScenario, onSelect }: Props) {
   return (
     <nav className="sidebar" aria-label="Secciones">
       <Attribution />
@@ -31,7 +34,8 @@ export function Sidebar({ section, hasProject, onSelect }: Props) {
       </div>
       <ul>
         {ITEMS.map((it) => {
-          const disabled = !hasProject && (it.id === 'project' || it.id === 'resources' || it.id === 'calendars');
+          const disabled =
+            (!hasProject && (it.id === 'project' || it.id === 'resources' || it.id === 'calendars')) || (it.id === 'compare' && !isScenario);
           return (
             <li key={it.id}>
               <button
@@ -39,7 +43,7 @@ export function Sidebar({ section, hasProject, onSelect }: Props) {
                 aria-current={section === it.id ? 'page' : undefined}
                 disabled={disabled}
                 onClick={() => onSelect(it.id)}
-                title={it.label}
+                title={it.id === 'compare' && !isScenario ? 'Crea un escenario (Archivo → Nuevo escenario…) para compararlo con el plan' : it.label}
               >
                 <Icon name={it.icon} size={17} />
                 <span className="nav-label">{it.label}</span>

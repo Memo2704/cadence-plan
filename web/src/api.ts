@@ -14,6 +14,9 @@ export interface ProjectInfo {
   undoLabel: string | null;
   redoLabel: string | null;
   statusDate: number | null;
+  /** id and name of the open plan this project is a scenario of (null for a normal plan) */
+  scenarioOf: string | null;
+  scenarioBaseName: string | null;
 }
 
 export interface Link {
@@ -128,6 +131,59 @@ export type TaskChanges = Partial<{
   levelingDelay: string;
 }>;
 
+/** A change to a work resource when creating a scenario (uids of the base plan). */
+export interface ResourceChange {
+  resourceUid: number;
+  maxUnits?: string | null;
+  reassignTo?: number | null;
+  remove?: boolean;
+}
+
+export interface Totals {
+  start: number;
+  finish: number;
+  cost: number;
+  workHours: number;
+  tasks: number;
+}
+
+export interface TaskDelta {
+  uid: number | null;
+  baseUid: number | null;
+  id: number;
+  name: string;
+  summary: boolean;
+  baseStart: number | null;
+  baseFinish: number | null;
+  start: number | null;
+  finish: number | null;
+  baseResources: string | null;
+  resources: string | null;
+  status: 'same' | 'changed' | 'added' | 'removed';
+}
+
+export interface ResourceDelta {
+  name: string;
+  baseWorkHours: number;
+  workHours: number;
+  baseOverallocated: boolean;
+  overallocated: boolean;
+  /** false when the scenario added or removed the resource */
+  inBase: boolean;
+  inScenario: boolean;
+}
+
+export interface Comparison {
+  baseId: string;
+  baseName: string;
+  scenarioId: string;
+  scenarioName: string;
+  base: Totals;
+  scenario: Totals;
+  tasks: TaskDelta[];
+  resources: ResourceDelta[];
+}
+
 export type MoveWhere = 'before' | 'after' | 'into';
 
 /** Project information (desktop "Project Information" dialog); dates are epoch millis. */
@@ -220,6 +276,10 @@ export const api = {
     request<Histogram>('GET', `${p(id)}/resources/${uid}/histogram?start=${start}&end=${end}&step=${step}`),
 
   overallocations: (id: string) => request<Overallocation>('GET', `${p(id)}/overallocations`),
+  createScenario: (id: string, body: { name?: string; changes?: ResourceChange[]; level?: boolean }) =>
+    request<Snapshot>('POST', `${p(id)}/scenarios`, body),
+  comparison: (id: string) => request<Comparison>('GET', `${p(id)}/comparison`),
+  adopt: (id: string) => request<Snapshot>('POST', `${p(id)}/adopt`),
   clearLeveling: (id: string) => request<Snapshot>('POST', `${p(id)}/leveling/clear`),
   /** automatic leveling: delays tasks until no labor resource (or only resourceUid) is overallocated */
   level: (id: string, resourceUid: number | null) =>

@@ -174,12 +174,19 @@ public final class Scenarios {
 
 			Set<String> overBase = overallocatedNames(base.id()), overSc = overallocatedNames(sc.id());
 			Map<String, double[]> work = new LinkedHashMap<>();
-			for (Dto.Resource r : b.resources()) work.computeIfAbsent(r.name(), k -> new double[2])[0] = r.workHours();
-			for (Dto.Resource r : s.resources()) work.computeIfAbsent(r.name(), k -> new double[2])[1] = r.workHours();
+			Set<String> inBase = new HashSet<>(), inSc = new HashSet<>();
+			for (Dto.Resource r : b.resources()) {
+				work.computeIfAbsent(r.name(), k -> new double[2])[0] = r.workHours();
+				inBase.add(r.name());
+			}
+			for (Dto.Resource r : s.resources()) {
+				work.computeIfAbsent(r.name(), k -> new double[2])[1] = r.workHours();
+				inSc.add(r.name());
+			}
 			List<Dto.ResourceDelta> res = new ArrayList<>();
 			for (Map.Entry<String, double[]> e : work.entrySet())
 				res.add(new Dto.ResourceDelta(e.getKey(), e.getValue()[0], e.getValue()[1], overBase.contains(e.getKey()),
-						overSc.contains(e.getKey())));
+						overSc.contains(e.getKey()), inBase.contains(e.getKey()), inSc.contains(e.getKey())));
 			return new Dto.Comparison(base.id(), base.project().getName(), sc.id(), sc.project().getName(), totals(b), totals(s),
 					deltas, res);
 		});

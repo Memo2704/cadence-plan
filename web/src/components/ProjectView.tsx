@@ -78,6 +78,31 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
       live = false;
     };
   }, [snapshot.project.id, version]);
+
+  // a scenario shows where its changed tasks sat in the base plan
+  const isScenario = !!snapshot.project.scenarioOf;
+  const [ghost, setGhost] = useState<Map<number, { start: number; finish: number } | 'added'> | undefined>(undefined);
+  useEffect(() => {
+    if (!isScenario) return setGhost(undefined);
+    let live = true;
+    api
+      .comparison(snapshot.project.id)
+      .then((c) => {
+        if (!live) return;
+        const m = new Map<number, { start: number; finish: number } | 'added'>();
+        for (const t of c.tasks) {
+          if (t.uid == null || t.summary) continue;
+          if (t.status === 'added') m.set(t.uid, 'added');
+          else if (t.status === 'changed' && t.baseStart != null && t.baseFinish != null && (t.baseStart !== t.start || t.baseFinish !== t.finish))
+            m.set(t.uid, { start: t.baseStart, finish: t.baseFinish });
+        }
+        setGhost(m);
+      })
+      .catch(() => live && setGhost(undefined));
+    return () => {
+      live = false;
+    };
+  }, [isScenario, snapshot.project.id, version]);
   const flagged = useMemo(() => new Set(overalloc?.taskUids ?? []), [overalloc]);
   const overloadedResources = useMemo(() => new Set(overalloc?.resources.map((r) => r.resourceUid) ?? []), [overalloc]);
 
@@ -392,6 +417,11 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
             <button className="btn" onClick={clearView}>Quitar filtros</button>
           </span>
         )}
+        {isScenario && (
+          <span className="legend" title="Comparación con el plan base">
+            <i className="lg ghost" /> posición en el plan base <i className="lg added" /> tarea nueva
+          </span>
+        )}
       </div>
 
       <div className="split" ref={bodyRef}>
@@ -423,6 +453,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
           viewportHeight={viewport}
           selected={selection}
           showBaseline={chip === 'baseline'}
+          ghost={ghost}
           onScroll={(top, left) => {
             syncTop(top, 'gantt');
             if (histRef.current) histRef.current.scrollLeft = left;

@@ -13,6 +13,8 @@ interface Props {
   viewportHeight: number;
   selected: Set<number>;
   showBaseline: boolean;
+  /** scenario view: where each changed task sat in the base plan ('added' for new tasks) */
+  ghost?: Map<number, { start: number; finish: number } | 'added'>;
   onScroll: (top: number, left: number) => void;
   onSelect: (uid: number, mode: SelectMode) => void;
   onDrag: (task: Task, kind: DragKind, days: number) => void;
@@ -214,8 +216,15 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
           const by = y + (ROW_H - BAR_H) / 2;
           const label = props.showBaseline ? '' : t.resourceNames ?? '';
           const tip = `${t.name}\n${formatDate(t.start)} → ${formatDate(t.finish)}${t.durationText ? ` (${t.durationText})` : ''}`;
+          const g = props.ghost?.get(t.uid);
           return (
-            <g key={r.key} className={`task${t.critical ? ' critical' : ''}${selected.has(t.uid) ? ' selected' : ''}${r.context ? ' context' : ''}`}>
+            <g key={r.key} className={`task${t.critical ? ' critical' : ''}${selected.has(t.uid) ? ' selected' : ''}${r.context ? ' context' : ''}${g === 'added' ? ' added' : ''}`}>
+              {g && g !== 'added' && (
+                <rect x={scale.x(g.start)} y={by - 3} width={Math.max(3, scale.x(g.finish) - scale.x(g.start))} height={BAR_H + 6} rx={5} className="bar-ghost">
+                  <title>{`Plan base: ${formatDate(g.start)} → ${formatDate(g.finish)}`}</title>
+                </rect>
+              )}
+              {g === 'added' && <rect x={x1 - 3} y={by - 3} width={w + 6} height={BAR_H + 6} rx={6} className="bar-added" />}
               {props.showBaseline && t.baselineStart && t.baselineFinish && (
                 <rect x={scale.x(t.baselineStart)} y={by + BAR_H + 1} width={Math.max(2, scale.x(t.baselineFinish) - scale.x(t.baselineStart))} height={4} rx={2} className="bar-baseline" />
               )}

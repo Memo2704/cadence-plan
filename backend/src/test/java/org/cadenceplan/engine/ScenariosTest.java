@@ -73,6 +73,7 @@ public class ScenariosTest {
 		Dto.ResourceDelta gone = c.resources().stream().filter(r -> r.name().equals("Backend 2")).findFirst().orElseThrow();
 		assertTrue(gone.baseWorkHours() > 0);
 		assertEquals(0, gone.workHours(), 0.001);
+		assertTrue(gone.inBase() && !gone.inScenario());
 		assertTrue(c.tasks().stream().anyMatch(t -> t.status().equals("changed") && t.finish() > t.baseFinish()));
 
 		// one undo in the scenario reverts the leveling, another the resource changes

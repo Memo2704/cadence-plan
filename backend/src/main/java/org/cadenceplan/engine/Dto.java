@@ -123,8 +123,9 @@ public final class Dto {
 			Long start, Long finish, String baseResources, String resources, String status) {
 	}
 
+	/** inBase/inScenario: false when the resource was added or removed in the scenario */
 	public record ResourceDelta(String name, double baseWorkHours, double workHours, boolean baseOverallocated,
-			boolean overallocated) {
+			boolean overallocated, boolean inBase, boolean inScenario) {
 	}
 
 	public record Comparison(String baseId, String baseName, String scenarioId, String scenarioName, Totals base,

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { api, type ProjectInfo, type ResourceChanges, type Snapshot, type TaskChanges } from './api';
 import { CalendarsView } from './components/CalendarsView';
-import { ConfirmCloseDialog, ProjectInfoDialog } from './components/Dialogs';
+import { CompareView } from './components/CompareView';
+import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
 import { Portfolio } from './components/Portfolio';
 import { ProjectView } from './components/ProjectView';
 import { ResourcesView } from './components/ResourcesView';
@@ -32,6 +33,9 @@ export function App() {
   const [saveAs, setSaveAs] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [scenarioOpen, setScenarioOpen] = useState(false);
+  const [adoptOpen, setAdoptOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -145,10 +149,24 @@ export function App() {
       setSection('portfolio');
     });
   const closeProject = () => (snapshot?.project.dirty ? setConfirmClose(true) : doClose());
+  /** a scenario is a throwaway copy: discarding closes it and goes back to its base plan */
+  const discardScenario = () =>
+    run(async () => {
+      const base = snapshot?.project.scenarioOf;
+      await api.close(id);
+      await refreshOpen();
+      if (base) {
+        apply(await api.snapshot(base));
+        setSection('project');
+      } else {
+        setSnapshot(null);
+        setSection('portfolio');
+      }
+    });
 
   return (
     <div className="app">
-      <Sidebar section={section} hasProject={!!snapshot} onSelect={setSection} />
+      <Sidebar section={section} hasProject={!!snapshot} isScenario={!!snapshot?.project.scenarioOf} onSelect={setSection} />
       <div className="main">
         <header className="topbar">
           <FileMenu
@@ -165,11 +183,17 @@ export function App() {
             redoLabel={snapshot?.project.redoLabel ?? null}
             onRecalculate={() => mutate(() => api.recalculate(id))}
             onInfo={() => setInfoOpen(true)}
+            onScenario={() => setScenarioOpen(true)}
             onClose={closeProject}
           />
           {snapshot ? (
             <div className="title">
               <ProjectName value={snapshot.project.name} onChange={(name) => mutate(() => api.rename(id, name))} />
+              {snapshot.project.scenarioOf && (
+                <button className="scenario-pill" onClick={() => setSection('compare')} title="Ver la comparación con el plan base">
+                  <Icon name="compare" size={13} /> Escenario de «{snapshot.project.scenarioBaseName}»
+                </button>
+              )}
               <span className="muted meta">
                 <button className="link-btn" onClick={() => setInfoOpen(true)} title="Información del proyecto (inicio, responsable, notas)">
                   {formatDate(snapshot.project.start)} → {formatDate(snapshot.project.finish)}
@@ -259,6 +283,23 @@ export function App() {
           {section === 'calendars' && snapshot && (
             <CalendarsView key={snapshot.project.id} snapshot={snapshot} version={version} run={run} mutate={mutate} />
           )}
+          {section === 'compare' && snapshot?.project.scenarioOf && (
+            <CompareView
+              key={snapshot.project.id}
+              snapshot={snapshot}
+              version={version}
+              run={run}
+              onShowGantt={() => setSection('project')}
+              onAdopt={() => setAdoptOpen(true)}
+              onDiscard={() => setDiscardOpen(true)}
+            />
+          )}
+          {section === 'compare' && !snapshot?.project.scenarioOf && (
+            <div className="not-available">
+              <h2>Comparar escenarios</h2>
+              <p className="muted">Crea un escenario desde Archivo → Nuevo escenario… para ver cómo quedaría el plan con otros recursos.</p>
+            </div>
+          )}
           {(section === 'risk' || section === 'mywork' || section === 'team') && <NotAvailable section={section} />}
         </main>
       </div>
@@ -280,6 +321,47 @@ export function App() {
           onSave={(changes) => {
             setInfoOpen(false);
             if (Object.keys(changes).length) mutate(() => api.updateProject(id, changes));
+          }}
+        />
+      )}
+      {scenarioOpen && snapshot && (
+        <ScenarioDialog
+          snapshot={snapshot}
+          onCancel={() => setScenarioOpen(false)}
+          onCreate={(body) => {
+            setScenarioOpen(false);
+            run(async () => {
+              apply(await api.createScenario(id, body));
+              await refreshOpen();
+              setSection('compare');
+            });
+          }}
+        />
+      )}
+      {discardOpen && snapshot?.project.scenarioOf && (
+        <DiscardScenarioDialog
+          scenario={snapshot.project.name}
+          base={snapshot.project.scenarioBaseName ?? ''}
+          onCancel={() => setDiscardOpen(false)}
+          onDiscard={() => {
+            setDiscardOpen(false);
+            discardScenario();
+          }}
+        />
+      )}
+      {adoptOpen && snapshot?.project.scenarioOf && (
+        <AdoptDialog
+          scenario={snapshot.project.name}
+          base={snapshot.project.scenarioBaseName ?? ''}
+          onCancel={() => setAdoptOpen(false)}
+          onAdopt={() => {
+            setAdoptOpen(false);
+            run(async () => {
+              apply(await api.adopt(id));
+              await refreshOpen();
+              setSection('project');
+              setToast({ kind: 'ok', text: 'El escenario es ahora el plan. Guarda para escribirlo en el archivo.' });
+            });
           }}
         />
       )}
@@ -332,6 +414,7 @@ function FileMenu(props: {
   redoLabel: string | null;
   onRecalculate: () => void;
   onInfo: () => void;
+  onScenario: () => void;
   onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -365,6 +448,7 @@ function FileMenu(props: {
           {item('Abrir…', props.onOpen, false)}
           <hr />
           {item('Información del proyecto…', props.onInfo)}
+          {item('Nuevo escenario…', props.onScenario)}
           <hr />
           {item('Guardar', props.onSave, true, '.pod')}
           {item('Guardar como…', props.onSaveAs)}

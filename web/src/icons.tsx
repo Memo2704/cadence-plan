@@ -28,6 +28,12 @@ const PATHS = {
   upload: 'M12 15V3M7 8l5-5 5 5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4',
   file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8ZM14 3v5h5',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  compare: 'M3 6h8M15 6h6M3 12h12M19 12h2M3 18h5M12 18h9',
+  sparkle: 'M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8ZM19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8Z',
+  download: 'M12 3v12M7 10l5 5 5-5M5 21h14',
+  sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4',
+  send: 'M22 2 11 13M22 2l-7 20-4-9-9-4Z',
+  close: 'M18 6 6 18M6 6l12 12',
 } as const;
 
 export type IconName = keyof typeof PATHS | 'diamond';

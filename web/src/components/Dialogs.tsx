@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Link, ProjectChanges, ProjectInfo, Resource, Snapshot, Task } from '../api';
+import type { Link, ProjectChanges, ProjectInfo, Resource, ResourceChange, Snapshot, Task } from '../api';
 import { percent, toInputDate, withDay } from '../time';
 
 /** Shared modal frame: Escape and clicking outside cancel. */
@@ -26,13 +26,13 @@ function Modal(props: { title: string; onCancel: () => void; children: React.Rea
   );
 }
 
-function Actions(props: { onCancel: () => void; submit: string; disabled?: boolean; extra?: React.ReactNode }) {
+function Actions(props: { onCancel: () => void; submit: string; disabled?: boolean; danger?: boolean; extra?: React.ReactNode }) {
   return (
     <div className="dialog-actions">
       {props.extra}
       <span className="spacer" />
       <button type="button" className="btn" onClick={props.onCancel}>Cancelar</button>
-      <button type="submit" className="btn primary" disabled={props.disabled}>{props.submit}</button>
+      <button type="submit" className={`btn ${props.danger ? 'danger' : 'primary'}`} disabled={props.disabled}>{props.submit}</button>
     </div>
   );
 }
@@ -241,6 +241,114 @@ export function ConfirmCloseDialog(props: { name: string; onSave: () => void; on
           <button type="button" className="btn danger" onClick={props.onDiscard}>Cerrar sin guardar</button>
         }
       />
+    </Modal>
+  );
+}
+
+type ResAction = 'keep' | 'remove' | `to:${number}`;
+
+/**
+ * "What if": copies the plan with resource changes (capacity, or a resource leaving and its
+ * tasks going to someone else) and, by default, levels the copy so nobody is overallocated.
+ */
+export function ScenarioDialog(props: {
+  snapshot: Snapshot;
+  onCreate: (body: { name: string; changes: ResourceChange[]; level: boolean }) => void;
+  onCancel: () => void;
+}) {
+  const work = props.snapshot.resources.filter((r) => r.type === 'work');
+  const [name, setName] = useState(`${props.snapshot.project.name} · escenario`);
+  const [level, setLevel] = useState(true);
+  const [rows, setRows] = useState<Record<number, { units: string; action: ResAction }>>(() =>
+    Object.fromEntries(work.map((r) => [r.uid, { units: String(Math.round(r.maxUnits * 100)), action: 'keep' as ResAction }])),
+  );
+  const set = (uid: number, change: Partial<{ units: string; action: ResAction }>) => setRows({ ...rows, [uid]: { ...rows[uid], ...change } });
+  const changes: ResourceChange[] = work.flatMap((r) => {
+    const row = rows[r.uid];
+    const units = Number(row.units);
+    const capChanged = Number.isFinite(units) && units !== Math.round(r.maxUnits * 100);
+    const removed = row.action !== 'keep';
+    if (!capChanged && !removed) return [];
+    return [{
+      resourceUid: r.uid,
+      maxUnits: capChanged && !removed ? `${units}%` : null,
+      reassignTo: row.action.startsWith('to:') ? Number(row.action.slice(3)) : null,
+      remove: removed,
+    }];
+  });
+  return (
+    <Modal title="Nuevo escenario" wide onCancel={props.onCancel} onSubmit={() => props.onCreate({ name: name.trim(), changes, level })}>
+      <p className="muted small">
+        Se crea una copia del plan; el plan original no cambia. Después puedes compararlos y, si te sirve, adoptar el escenario como plan.
+      </p>
+      <label>
+        Nombre del escenario
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} required />
+      </label>
+      {work.length > 0 ? (
+        <div className="assign-list" role="group" aria-label="Recursos en el escenario">
+          {work.map((r) => (
+            <div key={r.uid} className={`assign-row${rows[r.uid].action !== 'keep' ? ' removed' : ''}`}>
+              <span className="assign-name">
+                <span className="ellipsis" title={r.name}>{r.name}</span>
+              </span>
+              <label className="assign-units">
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step={1}
+                  value={rows[r.uid].units}
+                  disabled={rows[r.uid].action !== 'keep'}
+                  aria-label={`Capacidad de ${r.name} (%)`}
+                  onChange={(e) => set(r.uid, { units: e.target.value })}
+                />
+                %
+              </label>
+              <select value={rows[r.uid].action} onChange={(e) => set(r.uid, { action: e.target.value as ResAction })} aria-label={`Qué pasa con ${r.name}`}>
+                <option value="keep">Se queda</option>
+                {work.filter((o) => o.uid !== r.uid && rows[o.uid].action === 'keep').map((o) => (
+                  <option key={o.uid} value={`to:${o.uid}`}>Sale: sus tareas pasan a {o.name}</option>
+                ))}
+                <option value="remove">Sale: sus tareas quedan sin recurso</option>
+              </select>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">El plan no tiene recursos de trabajo; el escenario será una copia exacta.</p>
+      )}
+      <label className="check-row">
+        <input type="checkbox" checked={level} onChange={(e) => setLevel(e.target.checked)} />
+        Redistribuir automáticamente para que nadie quede sobreasignado
+      </label>
+      <p className="muted small">
+        {changes.length === 0 ? 'Sin cambios de recursos: una copia para probar cambios a mano.' : `${changes.length} cambio${changes.length > 1 ? 's' : ''} de recursos.`}
+      </p>
+      <Actions onCancel={props.onCancel} submit="Crear escenario" disabled={!name.trim()} />
+    </Modal>
+  );
+}
+
+/** Adopting a scenario replaces the plan it was copied from. */
+export function DiscardScenarioDialog(props: { scenario: string; base: string; onDiscard: () => void; onCancel: () => void }) {
+  return (
+    <Modal title="Descartar escenario" onCancel={props.onCancel} onSubmit={props.onDiscard}>
+      <p>Se cierra «{props.scenario}» sin guardar y vuelves a «{props.base}», que no cambió.</p>
+      <p className="muted small">Los cambios hechos en el escenario se pierden.</p>
+      <Actions onCancel={props.onCancel} submit="Descartar" danger />
+    </Modal>
+  );
+}
+
+export function AdoptDialog(props: { scenario: string; base: string; onAdopt: () => void; onCancel: () => void }) {
+  return (
+    <Modal title="Adoptar escenario" onCancel={props.onCancel} onSubmit={props.onAdopt}>
+      <p>
+        «{props.scenario}» pasa a ser el plan «{props.base}»: toma su nombre y su archivo, y el plan anterior se cierra sin guardar sus cambios.
+      </p>
+      <p className="muted small">El archivo no se escribe hasta que guardes. Si te arrepientes, cierra sin guardar y vuelve a abrir el archivo.</p>
+      <Actions onCancel={props.onCancel} submit="Adoptar como plan" />
     </Modal>
   );
 }
