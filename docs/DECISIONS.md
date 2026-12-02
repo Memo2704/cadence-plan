@@ -66,7 +66,7 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 
 ## D-12 · Seguridad y red
 
-- Por defecto escucha solo en `127.0.0.1`. Sin base de datos, sin telemetría, sin llamadas externas.
+- Por defecto escucha solo en `127.0.0.1`. Sin base de datos, sin telemetría, sin llamadas externas. **Excepción:** las integraciones con Jira (D-26) y el asistente (D-27), que el usuario activa a mano. Mientras no se configuran no hacen ninguna petición.
 - Los nombres de archivo de la API se reducen a su nombre base y se resuelven dentro de `projects/`, para evitar path traversal.
 - Los ejemplos se copian a `projects/` antes de abrirse y nunca se sobrescriben.
 
@@ -155,3 +155,37 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **No mueve:** tareas empezadas, tareas que adelantarían a otras implicadas a través de sus vínculos (incluidos los de sus resúmenes) ni tareas sujetas por una restricción. Un día que retrasar no resuelve (una sola tarea supera la capacidad) se informa y no se fuerza. Hay límites de seguridad: 5000 pasos, 60 s y nunca más de un año más allá del plan.
 - **Resultado visible:** un aviso con cuántas tareas se retrasaron y el fin anterior y el nuevo. Todo es un único paso de deshacer.
 - **Alcance:** es una heurística voraz, no un optimizador. No divide tareas ni cambia unidades ni asignaciones.
+
+## D-25 · Escenarios
+
+- **Qué es:** una copia del plan abierta como un segundo proyecto. Se escribe y se vuelve a leer con el propio importador `.pod` del motor, así que se programa exactamente igual que el original. Como el importador renumera los identificadores únicos, cada tarea y cada recurso de la copia recuerdan su par en el plan base (por orden en el esquema). Eso permite compararlos.
+- **Cambios de recursos al crearlo:** capacidad, reasignar a otro recurso o quitarlo. Reasignar reescribe la columna "Nombres de recursos" de cada tarea, igual que lo haría un usuario. Opcionalmente se redistribuye (D-24).
+- **Comparar:** fin del proyecto, costo, trabajo, tareas nuevas, quitadas o con otro fin y recursos. Las cifras son las que calcula el motor en cada proyecto.
+- **Adoptar** convierte la copia en el plan: toma su nombre y su archivo, y el plan base se cierra. **Descartar** cierra la copia. Ninguna de las dos escribe en disco hasta "Guardar".
+- **Límite:** una tarea movida dentro del escenario aparece como quitada y nueva, porque mover es cortar y pegar (D-20).
+
+## D-26 · Jira, solo lectura
+
+- **Alcance:** Jira Data Center / Server con token de acceso personal (`Authorization: Bearer`, API REST v2). `JiraClient` **solo envía GET**: `/myself` para probar la conexión y `/search` para las consultas JQL, paginadas y con un máximo de 500. Cadence Plan nunca crea ni modifica incidencias. Escribir en Jira exigiría una decisión nueva y explícita.
+- **Correspondencia:** una incidencia es una tarea llamada `CLAVE · resumen`. Importar otra vez actualiza esas tareas en lugar de duplicarlas. La estimación original (o la restante) pasa a duración en horas enteras (mínimo 1). El responsable es el recurso: «Apellido, Nombre» pasa a «Nombre Apellido», y se crea si falta y el usuario lo marca. La fecha de vencimiento pasa a fecha límite (17:00) y "is blocked by" a vínculo Fin → Comienzo. La URL de la incidencia va en las notas. Las tareas nuevas van bajo una tarea resumen (por defecto "Jira").
+- **Vista previa:** antes de importar, cada incidencia dice qué haría en el plan (nueva, actualiza o sin cambios, con el detalle). Toda la importación es **un solo paso de deshacer**.
+- **Red:** `HttpClient` con el proxy del sistema (`java.net.useSystemProxies`) y los certificados raíz de Java más los de Windows, para los certificados corporativos. Los errores (401, 403, 404, TLS, conexión) se explican en español y nunca incluyen el token.
+- **Límites:** no hay jerarquía de épicas ni puntos de historia. Las estimaciones se redondean a horas enteras. Los proxies con PAC no se admiten.
+
+## D-27 · Asistente de planificación
+
+- **Modelo:** cualquier endpoint compatible con OpenAI `/chat/completions` con llamadas a herramientas (por ejemplo los modelos de GitHub Enterprise con un token personal). Se configuran dirección base, token y modelo, con botón "Probar conexión".
+- **Qué puede hacer el modelo:** solo las acciones de la app, como herramientas: leer el plan, crear, cambiar o quitar tareas, crear o cambiar recursos y redistribuir. Escribe lo mismo que escribiría un usuario (duración, recursos, predecesoras, "no empezar antes de", fecha límite) y **el motor calcula todas las fechas**. Tareas y recursos se nombran con referencias estables (`T<uid>`, `N1`…, `R<uid>`, `RN1`…), porque los números de fila cambian con cada inserción. Una llamada que falla se revierte entera y se le explica al modelo para que corrija.
+- **Validación antes de aceptar:** el modelo trabaja sobre un escenario (D-25). El panel lista lo que cambia, y la comparación y el Gantt muestran el resultado. Los mensajes siguientes ajustan la misma propuesta. **Aplicar al plan** repite las mismas llamadas, en orden, sobre el plan, en **un único paso de deshacer** ("Asistente (n cambios)"). No se usa "Adoptar", que cerraría el plan y perdería su historial. Si el plan o la propuesta se editaron a mano entretanto, aplicar se rechaza: lo aplicado no coincidiría con lo que se vio. **Descartar** cierra la copia.
+- **Qué sale del equipo:** al usar el asistente se envían al modelo los nombres, fechas, duraciones, dependencias y recursos del plan abierto, además de lo que escribe el usuario. Nada más, y solo mientras el asistente esté configurado.
+- **Límites:** la calidad depende del modelo. Hay como máximo 16 rondas de herramientas por mensaje y se listan 400 tareas por lectura (más con `from`). La conversación vive en memoria y se pierde al reiniciar el backend. En una propuesta, deshacer y rehacer se desactivan: los ajustes se piden al asistente.
+
+### Tokens
+
+- Se guardan en `~/.cadence-plan/settings.json` (o donde indique `--settings` / `CADENCE_SETTINGS`), **fuera del proyecto y del repositorio**. La escritura es atómica y, donde el sistema lo permite, con permisos solo para el usuario. `.gitignore` excluye además `settings.json`, `.cadence-plan/`, `*.token` y `.env*` por si acaso.
+- El navegador nunca recibe un token: `GET /api/settings` solo dice `hasToken`. Para cambiarlo se escribe uno nuevo, y para borrarlo se usa "Quitar token".
+
+## D-28 · Deshacer en vínculos, asignaciones e inserciones
+
+- **Vínculos y asignaciones escritos en una celda:** el motor registraba su propia edición por cada vínculo o asignación. Deshacer las volvía a escribir con el gestor de deshacer ocupado, lo que rompía el paso (`CannotUndoException`). Cambiar el tipo o la demora de un vínculo no registraba nada. `TextFieldEdit` se publica antes de escribir el texto y absorbe las ediciones del motor, así queda una sola edición. Deshacer y rehacer vuelven a escribir el texto anterior o el nuevo con las pilas silenciadas. Los vínculos y asignaciones los sigue creando el motor a partir del texto.
+- **Insertar al final:** `NodeModel.newNode` registra "añadir al final" (`-1`) cuando la fila va después del último hijo, y el motor añade luego sus filas en blanco sin registrarlas. Al rehacer, la fila iba después de las filas en blanco y el siguiente deshacer no la encontraba (`IndexOutOfBounds -1`). Ahora las filas nuevas se crean en un índice explícito, antes de las filas en blanco, con el `NodeModel.add` público. No se cambia ningún archivo del core.

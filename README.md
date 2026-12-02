@@ -9,7 +9,7 @@ Interfaz web para planificar proyectos sobre el motor de **ProjectLibre / OpenPr
 | Área | Cambio |
 |---|---|
 | `openproj_*`, `projectlibre_*` | `build.xml` y `build.properties`: `source/target=1.8`, `encoding=ISO-8859-1` y JAXB en el classpath, para compilar con JDK actuales. Un único cambio en Java: un observador opcional en `com.projity.util.Alert` para que la web reciba los avisos del motor. Sin observador, el comportamiento del escritorio es idéntico (D-13). Ningún algoritmo modificado. |
-| `backend/` | Nuevo servidor HTTP (Javalin) que expone el motor por REST. Incluye tests de ida y vuelta de `.pod`. |
+| `backend/` | Nuevo servidor HTTP (Javalin) que expone el motor por REST. Incluye tests de ida y vuelta de `.pod`. Integraciones opcionales, apagadas por defecto: Jira en solo lectura y un asistente de planificación (D-26, D-27). |
 | `web/` | Nueva SPA con React, TypeScript y Vite: cartera, tabla WBS, Gantt, recursos e histograma. Tema claro y oscuro. |
 | `tools/` | Wrapper mínimo de Ant y dependencias fijadas con SHA-1 (`tools/deps.txt`). |
 | `dev.*`, `run.*` | Scripts para el modo desarrollo y el modo ejecución. |
@@ -62,7 +62,7 @@ cd web && npm ci && npm run build         # frontend → web/dist/
 
 En Windows, usa `tools\ant.cmd` en lugar de `tools/ant.sh`.
 
-Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por defecto `127.0.0.1`), `--port`/`CADENCE_PORT` (`8080`), `--projects`/`CADENCE_PROJECTS` (`./projects`), `--static`/`CADENCE_STATIC` (carpeta del frontend compilado), `--samples`/`CADENCE_SAMPLES` y `--autosave`/`CADENCE_AUTOSAVE` (segundos entre copias de recuperación, `60`; `0` las desactiva).
+Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por defecto `127.0.0.1`), `--port`/`CADENCE_PORT` (`8080`), `--projects`/`CADENCE_PROJECTS` (`./projects`), `--static`/`CADENCE_STATIC` (carpeta del frontend compilado), `--samples`/`CADENCE_SAMPLES` `--autosave`/`CADENCE_AUTOSAVE` (segundos entre copias de recuperación, `60`; `0` las desactiva) y `--settings`/`CADENCE_SETTINGS` (archivo de ajustes de las integraciones, por defecto `~/.cadence-plan/settings.json`).
 
 ## Dónde se guardan los archivos
 
@@ -70,6 +70,7 @@ Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por 
 - **Descargar .pod** lo baja desde el navegador. **Exportar MS Project XML** genera un MSPDI.
 - **Abrir** acepta archivos de `./projects/`, subidas `.pod`, `.mpp` o `.xml` (MS Project, leídos con el `MicrosoftImporter` del motor) y copias de los ejemplos de `openproj_build/resources/samples/`. Los originales nunca se modifican. Un `.mpp` o `.xml` importado se guarda como `.pod`.
 - **Copias de recuperación:** cada 60 s, los proyectos con cambios nuevos sin guardar se copian en `./projects/.recuperacion/` y nunca sobre tu archivo. Al cerrar el backend con Ctrl+C se hace una última copia. Guardar o cerrar el proyecto borra su copia. Si el backend se cae, la Cartera muestra "Trabajo sin guardar recuperable": **Recuperar** abre la copia como `Nombre (recuperado).pod` y **Descartar** la borra.
+- **Ajustes de las integraciones** (dirección de Jira, endpoint del asistente y sus tokens): en `~/.cadence-plan/settings.json`, fuera del proyecto y del repositorio. El navegador nunca recibe los tokens de vuelta (D-27).
 - El motor no admite dos proyectos abiertos con el mismo nombre. Los proyectos nuevos se numeran ("Nuevo proyecto 2"), y abrir el mismo proyecto desde otro archivo da un aviso.
 
 ## Compatibilidad de .pod
@@ -119,6 +120,9 @@ La comparación es semántica, no byte a byte: el motor reserializa sus objetos 
 - **Gantt:** barras redondeadas, resúmenes, hitos, ruta crítica en rojo, % completado, flechas FS/SS/FF/SF, marcador de hoy, 6 niveles de zoom. Arrastrar una barra mueve la tarea (el motor crea la restricción "Iniciar no antes del"). Arrastrar el borde derecho cambia el fin. **Vincular arrastrando** desde el círculo que aparece a la derecha de una barra hasta otra tarea crea un vínculo Fin → Comienzo. Clic en una flecha abre el vínculo para cambiar el tipo o la demora, o para borrarlo.
 - **Recursos:** tabla editable (nombre, iniciales, grupo, capacidad, tasas) e histograma de carga frente a capacidad del calendario, calculado por el motor. En la vista Proyecto hay un panel inferior con el histograma alineado al Gantt.
 - **Calendarios:** calendario del proyecto, calendarios base (crear como copia, renombrar) y el calendario de cada recurso (basado en un calendario base). Se edita la semana laboral (laborable, no laborable o hasta 5 tramos horarios por día) y las excepciones por rango de fechas desde una vista de mes (vacaciones, festivos, jornadas especiales). Cada cambio reprograma el proyecto al momento y se puede deshacer.
+- **Escenarios** (Archivo > Nuevo escenario…): una copia del plan con cambios de recursos (capacidad, reasignar, quitar) y redistribución opcional. **Comparar** muestra el fin, el costo, el trabajo y las tareas que cambian frente al plan base. El Gantt del escenario marca las tareas nuevas y la posición en el plan base. **Adoptar como plan** o **Descartar** (D-25).
+- **Importar de Jira** (Archivo > Importar de Jira…, Jira Data Center / Server, **solo lectura**): consulta JQL, vista previa de lo que cada incidencia haría en el plan y una importación que es un solo paso de deshacer. Cada tarea lleva la clave de su incidencia, así que importar otra vez actualiza en lugar de duplicar (D-26).
+- **Asistente** (botón ✦ Asistente; requiere un endpoint compatible con OpenAI, por ejemplo GitHub Enterprise): pide cambios con tus palabras. Por ejemplo: "tenemos estas 5 tareas refinadas, asígnalas a Juan entre el 12 y el 30 de enero y adapta el plan". El asistente usa las mismas acciones que la app y el motor calcula las fechas. Lo prepara en una copia: ves la lista de cambios, la comparación y el Gantt, y lo ajustas con más mensajes. **Aplicar al plan** lo trae como un solo paso que Ctrl+Z deshace entero, y **Descartar** no toca el plan (D-27).
 - **Cartera:** proyectos abiertos, carpeta de proyectos, ejemplos y subida de archivos.
 - **Protección del trabajo:** el punto junto al nombre del archivo indica cambios sin guardar (descargar no cuenta como guardar). Cerrar un proyecto con cambios pregunta antes, y cerrar la pestaña del navegador también. Además hay copias de recuperación automáticas (ver arriba).
 - **Deshacer/rehacer** (↶ ↷, Ctrl+Z, Ctrl+Y o Ctrl+Mayús+Z, y el menú Archivo con el nombre de la acción). Cada acción web es un paso, aunque toque tareas y recursos a la vez. Usa los `UndoController` del motor y guarda hasta 100 pasos por proyecto.
@@ -142,6 +146,9 @@ La comparación es semántica, no byte a byte: el motor reserializa sus objetos 
 - Los textos de duración y tasas salen con los formatos del motor según el locale de la JVM (por ejemplo, "5 days" en inglés con locale `es`, igual que en el escritorio).
 - El **escritorio original** compila con JDK 21, pero para ejecutarlo en Java 11+ hay que añadir `.tools/jaxb/*` al classpath (ver el comando de arriba). Su empaquetado nativo (`rpm`, `deb`, `wix`, `mac`) no se ha probado.
 - Edición concurrente: un único usuario local. No hay bloqueo de archivos entre varias pestañas.
+- **Escenarios:** una tarea movida dentro de un escenario aparece en la comparación como quitada y nueva (mover es cortar y pegar, D-20).
+- **Jira:** solo lectura y solo Data Center / Server con token personal. No hay jerarquía de épicas ni puntos de historia, las estimaciones se redondean a horas enteras y no se admiten proxies con PAC (D-26).
+- **Asistente:** envía al modelo los datos del plan abierto (nombres, fechas, recursos). Su calidad depende del modelo configurado, y la conversación se pierde al reiniciar el backend. Si editas a mano el plan o la propuesta mientras está abierta, "Aplicar" se rechaza: descártala y vuelve a pedirla (D-27).
 
 ## Estructura
 
