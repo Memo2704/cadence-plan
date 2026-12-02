@@ -62,7 +62,32 @@ cd web && npm ci && npm run build         # frontend → web/dist/
 
 En Windows, usa `tools\ant.cmd` en lugar de `tools/ant.sh`.
 
-Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por defecto `127.0.0.1`), `--port`/`CADENCE_PORT` (`8080`), `--projects`/`CADENCE_PROJECTS` (`./projects`), `--static`/`CADENCE_STATIC` (carpeta del frontend compilado), `--samples`/`CADENCE_SAMPLES` `--autosave`/`CADENCE_AUTOSAVE` (segundos entre copias de recuperación, `60`; `0` las desactiva) y `--settings`/`CADENCE_SETTINGS` (archivo de ajustes de las integraciones, por defecto `~/.cadence-plan/settings.json`).
+Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por defecto `127.0.0.1`), `--port`/`CADENCE_PORT` (`8080`), `--projects`/`CADENCE_PROJECTS` (`./projects`), `--static`/`CADENCE_STATIC` (carpeta del frontend compilado), `--samples`/`CADENCE_SAMPLES`, `--autosave`/`CADENCE_AUTOSAVE` (segundos entre copias de recuperación, `60`; `0` las desactiva) y `--settings`/`CADENCE_SETTINGS` (archivo de ajustes de las integraciones, por defecto `~/.cadence-plan/settings.json`).
+
+## Configurar Jira y el asistente
+
+Las dos integraciones son opcionales y están apagadas hasta que las configuras. Se configuran desde **Ajustes de integraciones**, el botón con controles deslizantes de la barra superior, a la derecha. "Importar de Jira…" y el panel del asistente también llevan a esos ajustes si aún no están configurados.
+
+**Jira (Data Center / Server, solo lectura)**
+
+1. En Jira, abre tu perfil → **Tokens de acceso personal** → **Crear token** y cópialo.
+2. En Ajustes, escribe la **Dirección de Jira** (por ejemplo `https://jira.empresa.com`) y pega el token.
+3. Pulsa **Probar conexión**: guarda los datos y muestra "Conectado como …" si el token es válido.
+4. Usa **Archivo → Importar de Jira…**, escribe una consulta JQL y pulsa **Buscar**.
+
+**Asistente (endpoint compatible con OpenAI)**
+
+1. Consigue la dirección del servicio de modelos (por ejemplo, la que indique tu empresa para GitHub Enterprise), un token personal con acceso a esos modelos y el nombre del modelo.
+2. En Ajustes, rellena **Dirección base** (hasta la versión de la API, por ejemplo `…/v1`; `/chat/completions` se añade solo), **Token** y **Modelo**.
+3. Pulsa **Probar conexión**: guarda los datos y envía un mensaje mínimo al modelo.
+4. Abre el panel con el botón **Asistente** de la barra superior.
+
+**Sobre los tokens**
+
+- Se escriben una sola vez en Ajustes. El backend los guarda en `~/.cadence-plan/settings.json` (en Windows, `C:\Users\<usuario>\.cadence-plan\settings.json`), fuera del proyecto y del repositorio. Para usar otra ubicación: `--settings`/`CADENCE_SETTINGS`.
+- El navegador nunca los recibe de vuelta: el campo solo dice "Hay un token guardado". Para cambiarlo, escribe otro. Para borrarlo, pulsa **Quitar token**.
+- Nunca los pegues en archivos del proyecto ni los subas al repositorio. Como red de seguridad, `.gitignore` excluye `settings.json`, `.cadence-plan/`, `*.token` y `.env*`.
+- Las peticiones usan el proxy del sistema y los certificados raíz de Windows. Si sale un error de certificado, hay que instalar el certificado raíz de la empresa en Windows.
 
 ## Dónde se guardan los archivos
 
