@@ -22,6 +22,8 @@ public final class OpenProject {
 	private long autosavedAt;
 	/** uids the UI should select after the last action (moved or inserted tasks) */
 	private List<Long> focus;
+	/** set when this project is a scenario copy of another open project (see Scenarios) */
+	private Scenarios.Link scenario;
 
 	OpenProject(String id, Project project, Path file) {
 		this.id = id;
@@ -73,6 +75,14 @@ public final class OpenProject {
 
 	void markAutosaved(long at) {
 		autosavedAt = at;
+	}
+
+	Scenarios.Link scenario() {
+		return scenario;
+	}
+
+	void setScenario(Scenarios.Link link) {
+		scenario = link;
 	}
 
 	void setFocus(List<Long> uids) {

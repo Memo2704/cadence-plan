@@ -22,6 +22,7 @@ import org.cadenceplan.engine.EngineException;
 import org.cadenceplan.engine.OpenProject;
 import org.cadenceplan.engine.Leveling;
 import org.cadenceplan.engine.Ops;
+import org.cadenceplan.engine.Scenarios;
 import org.cadenceplan.engine.Views;
 
 /** REST API under /api. Every mutation answers with the recalculated project snapshot. */
@@ -31,6 +32,7 @@ final class Api {
 	private final Calendars calendars;
 	private final Views views;
 	private final Leveling leveling;
+	private final Scenarios scenarios;
 	private final Path projects;
 	private final Path samples;
 
@@ -40,6 +42,7 @@ final class Api {
 		this.calendars = new Calendars(engine, ops);
 		this.views = new Views(engine);
 		this.leveling = new Leveling(engine, ops);
+		this.scenarios = new Scenarios(engine, ops, leveling);
 		this.projects = projects;
 		this.samples = samples;
 	}
@@ -162,6 +165,14 @@ final class Api {
 		app.post("/api/projects/{id}/leveling/clear", ctx -> ctx.json(leveling.clear(id(ctx))));
 		app.post("/api/projects/{id}/leveling", ctx -> ctx.json(leveling.level(id(ctx), num(body(ctx), "resourceUid"))));
 
+		// scenarios: a copy of the plan with resource changes, compared with it and optionally adopted
+		app.post("/api/projects/{id}/scenarios", ctx -> {
+			ScenarioBody b = ctx.body().isBlank() ? new ScenarioBody(null, null, false) : ctx.bodyAsClass(ScenarioBody.class);
+			ctx.status(201).json(scenarios.create(id(ctx), b.name(), b.changes(), b.level()));
+		});
+		app.get("/api/projects/{id}/comparison", ctx -> ctx.json(scenarios.compare(id(ctx))));
+		app.post("/api/projects/{id}/adopt", ctx -> ctx.json(scenarios.adopt(id(ctx))));
+
 		// filters and groupings defined by the engine (view.xml), evaluated on demand
 		app.get("/api/views", ctx -> ctx.json(views.options()));
 		app.get("/api/projects/{id}/view", ctx -> ctx.json(views.evaluate(id(ctx), ctx.queryParam("filter"), ctx.queryParam("group"))));
@@ -188,6 +199,9 @@ final class Api {
 				ctx.json(calendars.setResourceBase(id(ctx), uid(ctx), str(body(ctx), "base"))));
 
 		app.get("/api/projects/{id}/assignments", ctx -> ctx.json(ops.snapshot(id(ctx)).assignments()));
+	}
+
+	record ScenarioBody(String name, List<Dto.ResourceChange> changes, boolean level) {
 	}
 
 	record WeekBody(List<Integer> days, String mode, List<Dto.TimeRange> hours) {

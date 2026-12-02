@@ -112,10 +112,23 @@ public final class Engine {
 
 	/** Opens a .pod file exactly as the desktop app does (LocalFileImporter). */
 	public OpenProject open(Path file) {
+		return open(file, true);
+	}
+
+	/**
+	 * Opens a .pod as a new unsaved project (no file to "Save" to): used for scenario copies,
+	 * which are written to a temporary file and read back through the same importer.
+	 */
+	OpenProject openDetached(Path file) {
+		return open(file, false);
+	}
+
+	private OpenProject open(Path file, boolean keepFile) {
 		return call(() -> {
 			if (!Files.isRegularFile(file)) throw new EngineException("No existe el archivo: " + file);
-			for (OpenProject o : open.values()) // same file already open: reuse it, keep unsaved edits
-				if (file.toAbsolutePath().equals(o.file())) return o;
+			if (keepFile)
+				for (OpenProject o : open.values()) // same file already open: reuse it, keep unsaved edits
+					if (file.toAbsolutePath().equals(o.file())) return o;
 			LoadOptions opt = new LoadOptions();
 			opt.setFileName(file.toAbsolutePath().toString());
 			opt.setLocal(true);
@@ -131,7 +144,7 @@ public final class Engine {
 					throw new EngineException("Ya está abierto el mismo proyecto desde otro archivo («" + o.project().getName()
 							+ "»). Ciérralo antes de abrir " + file.getFileName() + ".");
 				}
-			return register(project, isPod(file) ? file.toAbsolutePath() : null);
+			return register(project, keepFile && isPod(file) ? file.toAbsolutePath() : null);
 		});
 	}
 
@@ -151,7 +164,7 @@ public final class Engine {
 		});
 	}
 
-	private void write(OpenProject p, Path file) throws Exception {
+	void write(OpenProject p, Path file) throws Exception {
 		Files.createDirectories(file.toAbsolutePath().getParent());
 		SaveOptions opt = new SaveOptions();
 		opt.setLocal(true);

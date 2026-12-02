@@ -24,9 +24,10 @@ public final class Dto {
 	public record Message(String level, String text) {
 	}
 
+	/** scenarioOf / scenarioBaseName: set when this project is a scenario copy of another open project */
 	public record ProjectInfo(String id, String name, String file, long start, long finish,
 			boolean dirty, double hoursPerDay, String manager, String notes, String undoLabel, String redoLabel,
-			Long statusDate) {
+			Long statusDate, String scenarioOf, String scenarioBaseName) {
 	}
 
 	public record Task(long uid, long id, Long parentUid, int level, String wbs, String name,
@@ -108,5 +109,25 @@ public final class Dto {
 	}
 
 	public record FileEntry(String name, long size, long modified) {
+	}
+
+	/** A change to a work resource when creating a scenario (uids of the base project). */
+	public record ResourceChange(long resourceUid, String maxUnits, Long reassignTo, boolean remove) {
+	}
+
+	public record Totals(long start, long finish, double cost, double workHours, int tasks) {
+	}
+
+	/** status: same | changed | added | removed; start/finish are the scenario's, base* the base plan's */
+	public record TaskDelta(Long uid, Long baseUid, long id, String name, boolean summary, Long baseStart, Long baseFinish,
+			Long start, Long finish, String baseResources, String resources, String status) {
+	}
+
+	public record ResourceDelta(String name, double baseWorkHours, double workHours, boolean baseOverallocated,
+			boolean overallocated) {
+	}
+
+	public record Comparison(String baseId, String baseName, String scenarioId, String scenarioName, Totals base,
+			Totals scenario, List<TaskDelta> tasks, List<ResourceDelta> resources) {
 	}
 }

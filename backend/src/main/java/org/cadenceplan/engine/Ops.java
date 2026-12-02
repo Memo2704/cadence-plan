@@ -307,7 +307,7 @@ public final class Ops {
 	 * Dates arrive as epoch millis and are set as typed values; everything else is parsed
 	 * by the engine's own field formats, exactly like text typed into the desktop grid.
 	 */
-	private void setField(NodeModel model, Node node, String fieldId, Object value) throws FieldParseException {
+	void setField(NodeModel model, Node node, String fieldId, Object value) throws FieldParseException {
 		Field field = Configuration.getFieldFromId(fieldId);
 		if (field == null) throw new EngineException("Campo desconocido: " + fieldId);
 		if (field.isReadOnly(node, model, null)) throw new EngineException("Campo de solo lectura: " + fieldId);

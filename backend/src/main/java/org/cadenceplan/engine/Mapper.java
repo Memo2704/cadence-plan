@@ -41,7 +41,8 @@ final class Mapper {
 		Project p = op.project();
 		return new Dto.ProjectInfo(op.id(), p.getName(), op.file() == null ? null : op.file().getFileName().toString(),
 				p.getStart(), p.getEnd(), op.dirty(), CalendarOption.getInstance().getHoursPerDay(),
-				p.getManager(), p.getNotes(), op.journal().undoLabel(), op.journal().redoLabel(), date(p.getStatusDate()));
+				p.getManager(), p.getNotes(), op.journal().undoLabel(), op.journal().redoLabel(), date(p.getStatusDate()),
+				op.scenario() == null ? null : op.scenario().baseId(), op.scenario() == null ? null : op.scenario().baseName());
 	}
 
 	private static void walk(NodeModel model, Node parent, Long parentUid, int level, List<Dto.Task> out,
