@@ -192,6 +192,16 @@ export interface IntegrationSettings {
   file: string;
 }
 
+/** The assistant's answer: its words, what the proposal changes (latest: added by this message) and the proposal itself. */
+export interface AssistantReply {
+  session: string;
+  scenarioId: string;
+  reply: string;
+  changes: string[];
+  latest: string[];
+  scenario: Snapshot;
+}
+
 export interface JiraIssue {
   key: string;
   summary: string;
@@ -312,6 +322,17 @@ export const api = {
   saveJira: (baseUrl: string, token?: string) =>
     request<IntegrationSettings>('PUT', '/settings/jira', token === undefined ? { baseUrl } : { baseUrl, token }),
   jiraTest: () => request<{ user: string }>('POST', '/jira/test'),
+  /** token: undefined keeps the stored one, '' removes it */
+  saveAi: (baseUrl: string, model: string, token?: string) =>
+    request<IntegrationSettings>('PUT', '/settings/ai', token === undefined ? { baseUrl, model } : { baseUrl, model, token }),
+  aiTest: () => request<{ reply: string }>('POST', '/ai/test'),
+  /** a new proposal: the plan is copied into a scenario and the model works there */
+  assistantStart: (id: string, message: string) => request<AssistantReply>('POST', `${p(id)}/assistant`, { message }),
+  assistantSay: (session: string, message: string) =>
+    request<AssistantReply>('POST', `/assistant/${encodeURIComponent(session)}`, { message }),
+  /** replays the proposal on the plan as one undo step; answers with the plan */
+  assistantAccept: (session: string) => request<Snapshot>('POST', `/assistant/${encodeURIComponent(session)}/accept`),
+  assistantDiscard: (session: string) => request<Snapshot>('DELETE', `/assistant/${encodeURIComponent(session)}`),
   /** read only: searches Jira and says what importing each issue would change in the plan */
   jiraSearch: (id: string, jql: string, max: number) => request<JiraPreviewItem[]>('POST', `${p(id)}/jira/search`, { jql, max }),
   jiraImport: (id: string, body: { issues: JiraIssue[]; group: string; createResources: boolean }) =>

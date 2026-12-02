@@ -15,6 +15,7 @@ import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.UploadedFile;
 
+import org.cadenceplan.engine.Assistant;
 import org.cadenceplan.engine.Calendars;
 import org.cadenceplan.engine.Dto;
 import org.cadenceplan.engine.Engine;
@@ -25,6 +26,8 @@ import org.cadenceplan.engine.Ops;
 import org.cadenceplan.engine.Scenarios;
 import org.cadenceplan.engine.Views;
 import org.cadenceplan.engine.JiraSync;
+import org.cadenceplan.integrations.AiClient;
+import org.cadenceplan.integrations.AssistantChat;
 import org.cadenceplan.integrations.JiraClient;
 import org.cadenceplan.integrations.Settings;
 
@@ -39,6 +42,8 @@ final class Api {
 	private final Settings settings;
 	private final JiraClient jira;
 	private final JiraSync jiraSync;
+	private final Assistant assistant;
+	private final AssistantChat chat;
 	private final Path projects;
 	private final Path samples;
 
@@ -52,6 +57,8 @@ final class Api {
 		this.settings = settings;
 		this.jira = new JiraClient(settings);
 		this.jiraSync = new JiraSync(engine, ops);
+		this.assistant = new Assistant(engine, ops, leveling, scenarios);
+		this.chat = new AssistantChat(settings, assistant, ops);
 		this.projects = projects;
 		this.samples = samples;
 	}
@@ -204,6 +211,13 @@ final class Api {
 			ctx.json(jiraSync.preview(id(ctx), jira.search(str(b, "jql"), max == null ? 200 : max.intValue())));
 		});
 		app.post("/api/projects/{id}/jira/import", ctx -> ctx.json(jiraSync.apply(id(ctx), ctx.bodyAsClass(Dto.JiraImport.class))));
+
+		// planning assistant: proposals on a scenario copy, applied to the plan as one undo step
+		app.post("/api/ai/test", ctx -> ctx.json(Map.of("reply", new AiClient(settings).test())));
+		app.post("/api/projects/{id}/assistant", ctx -> ctx.json(chat.start(id(ctx), str(body(ctx), "message"))));
+		app.post("/api/assistant/{session}", ctx -> ctx.json(chat.say(ctx.pathParam("session"), str(body(ctx), "message"))));
+		app.post("/api/assistant/{session}/accept", ctx -> ctx.json(assistant.accept(ctx.pathParam("session"))));
+		app.delete("/api/assistant/{session}", ctx -> ctx.json(assistant.discard(ctx.pathParam("session"))));
 
 		// filters and groupings defined by the engine (view.xml), evaluated on demand
 		app.get("/api/views", ctx -> ctx.json(views.options()));

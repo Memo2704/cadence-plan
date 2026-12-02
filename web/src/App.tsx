@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { api, type IntegrationSettings, type ProjectInfo, type ResourceChanges, type Snapshot, type TaskChanges } from './api';
+import { AssistantPanel, type AssistantState, emptyAssistant } from './components/AssistantPanel';
 import { CalendarsView } from './components/CalendarsView';
 import { CompareView } from './components/CompareView';
 import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
@@ -40,6 +41,9 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [jiraOpen, setJiraOpen] = useState(false);
   const [integrations, setIntegrations] = useState<IntegrationSettings | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistant, setAssistant] = useState<AssistantState>(() => emptyAssistant());
+  const [thinking, setThinking] = useState(false);
   useEffect(() => {
     api.settings().then(setIntegrations, () => setIntegrations(null));
   }, []);
@@ -111,8 +115,60 @@ export function App() {
   const id = snapshot?.project.id ?? '';
   const mutate = (job: () => Promise<Snapshot>) => run(async () => apply(await job()));
 
-  const undo = () => snapshot?.project.undoLabel && mutate(() => api.undo(id));
-  const redo = () => snapshot?.project.redoLabel && mutate(() => api.redo(id));
+  /** the open project is the assistant's proposal: it changes only through the assistant (see Assistant.accept) */
+  const isProposal = !!assistant.session && snapshot?.project.id === assistant.scenarioId;
+  const proposalNote = () =>
+    setToast({ kind: 'warn', text: 'Esto es una propuesta del asistente: pídele los ajustes en el panel, o descártala.' });
+  const undo = () => (isProposal ? proposalNote() : snapshot?.project.undoLabel && mutate(() => api.undo(id)));
+  const redo = () => (isProposal ? proposalNote() : snapshot?.project.redoLabel && mutate(() => api.redo(id)));
+
+  const askAssistant = async (text: string) => {
+    const session = assistant.session;
+    if (!session && !snapshot) return false;
+    const base = snapshot;
+    setThinking(true);
+    setAssistant((a) => ({ ...a, messages: [...(session ? a.messages : []), { role: 'user', text }] }));
+    const ok = await run(async () => {
+      const r = session ? await api.assistantSay(session, text) : await api.assistantStart(id, text);
+      setAssistant((a) => ({
+        session: r.session,
+        scenarioId: r.scenarioId,
+        baseId: session ? a.baseId : base!.project.id,
+        baseName: session ? a.baseName : base!.project.name,
+        changes: r.changes,
+        messages: [...a.messages, { role: 'assistant', text: r.reply, changes: r.latest }],
+      }));
+      await refreshOpen();
+      if (r.changes.length > 0) {
+        apply(r.scenario);
+        if (r.latest.length > 0) setSection('compare');
+      }
+    });
+    if (!ok) setAssistant((a) => ({ ...a, messages: a.messages.slice(0, -1) }));
+    setThinking(false);
+    return ok;
+  };
+
+  const acceptAssistant = () =>
+    assistant.session &&
+    run(async () => {
+      const s = await api.assistantAccept(assistant.session!);
+      setAssistant((a) => emptyAssistant([...a.messages, { role: 'note', text: `Aplicado a «${a.baseName}». Ctrl+Z lo deshace de una vez.` }]));
+      apply(s);
+      await refreshOpen();
+      setSection('project');
+      setToast({ kind: 'ok', text: 'Propuesta aplicada al plan. Ctrl+Z la deshace de una vez.' });
+    });
+
+  const discardAssistant = () =>
+    assistant.session &&
+    run(async () => {
+      const s = await api.assistantDiscard(assistant.session!);
+      setAssistant((a) => emptyAssistant([...a.messages, { role: 'note', text: 'Propuesta descartada: el plan no cambió.' }]));
+      apply(s);
+      await refreshOpen();
+      setSection('project');
+    });
 
   // Ctrl+Z / Ctrl+Y (and Ctrl+Shift+Z) outside text fields, like the desktop app
   const undoRef = useRef({ undo, redo });
@@ -199,7 +255,8 @@ export function App() {
               <ProjectName value={snapshot.project.name} onChange={(name) => mutate(() => api.rename(id, name))} />
               {snapshot.project.scenarioOf && (
                 <button className="scenario-pill" onClick={() => setSection('compare')} title="Ver la comparación con el plan base">
-                  <Icon name="compare" size={13} /> Escenario de «{snapshot.project.scenarioBaseName}»
+                  <Icon name={isProposal ? 'sparkle' : 'compare'} size={13} />{' '}
+                  {isProposal ? 'Propuesta del asistente para' : 'Escenario de'} «{snapshot.project.scenarioBaseName}»
                 </button>
               )}
               <span className="muted meta">
@@ -238,7 +295,15 @@ export function App() {
               </div>
             )}
             {snapshot && <button className="btn primary" onClick={() => save()}>Guardar</button>}
-            <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Ajustes de integraciones" title="Ajustes de integraciones (Jira)">
+            <button
+              className={`btn ${assistantOpen ? 'active' : ''}`}
+              onClick={() => setAssistantOpen(!assistantOpen)}
+              aria-pressed={assistantOpen}
+              title="Asistente de planificación: pide cambios al plan con tus palabras"
+            >
+              <Icon name="sparkle" /> Asistente{assistant.session && assistant.changes.length > 0 && <span className="dot" aria-label="Propuesta pendiente" />}
+            </button>
+            <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Ajustes de integraciones" title="Ajustes de integraciones (Jira, asistente)">
               <Icon name="sliders" />
             </button>
             <button
@@ -301,8 +366,10 @@ export function App() {
               version={version}
               run={run}
               onShowGantt={() => setSection('project')}
-              onAdopt={() => setAdoptOpen(true)}
-              onDiscard={() => setDiscardOpen(true)}
+              onAdopt={isProposal ? acceptAssistant : () => setAdoptOpen(true)}
+              onDiscard={isProposal ? discardAssistant : () => setDiscardOpen(true)}
+              adoptLabel={isProposal ? 'Aplicar al plan' : undefined}
+              discardLabel={isProposal ? 'Descartar propuesta' : undefined}
             />
           )}
           {section === 'compare' && !snapshot?.project.scenarioOf && (
@@ -403,6 +470,22 @@ export function App() {
             setConfirmClose(false);
             if (await save()) doClose();
           }}
+        />
+      )}
+      {assistantOpen && (
+        <AssistantPanel
+          state={assistant}
+          target={snapshot && !isProposal ? snapshot.project.name : null}
+          configured={!!integrations?.ai.configured}
+          model={integrations?.ai.model ?? null}
+          thinking={thinking}
+          onSend={askAssistant}
+          onAccept={acceptAssistant}
+          onDiscard={discardAssistant}
+          onShowCompare={() => run(async () => { if (!isProposal) apply(await api.snapshot(assistant.scenarioId!)); setSection('compare'); })}
+          onShowGantt={() => run(async () => { if (!isProposal) apply(await api.snapshot(assistant.scenarioId!)); setSection('project'); })}
+          onSettings={() => setSettingsOpen(true)}
+          onClose={() => setAssistantOpen(false)}
         />
       )}
       {toast && (

@@ -125,98 +125,101 @@ public final class Leveling {
 	 */
 	public Dto.Snapshot level(String id, Long resourceUid) {
 		List<String> report = new ArrayList<>();
-		Dto.Snapshot result = ops.mutate(id, "Redistribuir recursos", p -> {
-			NodeModel model = p.project().getTaskOutline();
-			Field field = Configuration.getFieldFromId("Field.levelingDelay");
-			long finishBefore = p.project().getEnd();
-
-			Map<Long, Node> nodes = new HashMap<>();
-			for (java.util.Iterator<?> i = model.iterator(); i.hasNext();) {
-				Node n = (Node) i.next();
-				if (n.getImpl() instanceof NormalTask t) nodes.put(t.getUniqueId(), n);
-			}
-			// 1. start from a clean schedule
-			for (Node n : nodes.values())
-				if (Duration.millis(((NormalTask) n.getImpl()).getLevelingDelay()) != 0) setDelay(model, field, n, 0);
-
-			List<ResourceImpl> resources = new ArrayList<>();
-			for (ResourceImpl r : Mapper.resources(p.project()))
-				if (r.isLabor() && (resourceUid == null || r.getUniqueId() == resourceUid)) resources.add(r);
-			if (resourceUid != null && resources.isEmpty()) throw new EngineException("Recurso no encontrado o no es de trabajo");
-
-			Map<Long, Integer> delayDays = new HashMap<>();
-			Set<Long> immovable = new HashSet<>();
-			Set<String> unresolved = new LinkedHashSet<>();
-			long day = Math.floorDiv(p.project().getStart(), DAY) * DAY;
-			int maxDelay = (int) ((p.project().getEnd() - p.project().getStart()) / DAY) + 365;
-			long started = System.currentTimeMillis();
-			int steps = 0;
-			while (true) {
-				Conflict c = firstConflict(resources, day, Math.floorDiv(p.project().getEnd(), DAY) * DAY + DAY, unresolved);
-				if (c == null) break;
-				day = c.day();
-				if (++steps > MAX_STEPS || System.currentTimeMillis() - started > TIME_LIMIT_MS) {
-					report.add("Se alcanzó el límite de pasos; la redistribución quedó a medias. Revisa los conflictos restantes.");
-					break;
-				}
-				// tasks with work for this resource on this day, best precedence first
-				List<NormalTask> involved = new ArrayList<>();
-				for (Object o : c.resource().getAssignments())
-					if (o instanceof Assignment a && a.getTask() instanceof NormalTask t && !t.isWbsParent()
-							&& a.work(day, day + DAY) > 0 && !involved.contains(t))
-						involved.add(t);
-				involved.sort(PRECEDENCE);
-				NormalTask victim = null;
-				// lowest precedence first; even the "first" one may yield when every other task drives it
-				for (int i = involved.size() - 1; i >= 0 && involved.size() > 1; i--) {
-					NormalTask t = involved.get(i);
-					// predecessors keep precedence: delaying one would drag the others along with it
-					if (!fixed(t) && !immovable.contains(t.getUniqueId()) && !drivesAnyOf(t, involved)) {
-						victim = t;
-						break;
-					}
-				}
-				if (TRACE)
-					System.err.println("level " + Mapper.dateText(day) + " " + c.resource().getName() + " involved="
-							+ involved.stream().map(t -> t.getId() + (fixed(t) ? "*" : "")).toList() + " victim=" + (victim == null ? "-" : victim.getId())
-							+ " delays=" + delayDays);
-				if (victim == null) {
-					unresolved.add(c.resource().getUniqueId() + "@" + day);
-					continue;
-				}
-				// push the victim so it starts the day after the conflict
-				long before = victim.getStart();
-				int extra = (int) Math.max(1, Math.ceil((double) (day + DAY - before) / DAY));
-				int previous = delayDays.getOrDefault(victim.getUniqueId(), 0);
-				// an elapsed delay that lands on a non-working day snaps back to the same start,
-				// so keep adding days until the engine actually moves the task
-				int total = previous + extra;
-				if (total > maxDelay) { // safety net: never push a task beyond the plan plus a year
-					immovable.add(victim.getUniqueId());
-					continue;
-				}
-				setDelay(model, field, nodes.get(victim.getUniqueId()), total);
-				while (victim.getStart() <= before && total < Math.min(previous + extra + 31, maxDelay))
-					setDelay(model, field, nodes.get(victim.getUniqueId()), ++total);
-				if (victim.getStart() <= before) { // a constraint holds it in place
-					setDelay(model, field, nodes.get(victim.getUniqueId()), previous);
-					immovable.add(victim.getUniqueId());
-				} else {
-					delayDays.put(victim.getUniqueId(), total);
-				}
-			}
-
-			int moved = (int) delayDays.values().stream().filter(v -> v > 0).count();
-			report.add(0, moved == 0 ? "No hacía falta retrasar ninguna tarea."
-					: "Se retrasaron " + moved + " tarea" + (moved > 1 ? "s" : "") + "; el fin del proyecto pasa de "
-							+ Mapper.dateText(finishBefore) + " a " + Mapper.dateText(p.project().getEnd()) + ".");
-			if (!unresolved.isEmpty())
-				report.add(unresolved.size() + " día" + (unresolved.size() > 1 ? "s" : "") + " con sobreasignación que retrasar no resuelve "
-						+ "(una sola tarea supera la capacidad, o las tareas ya empezaron o tienen restricciones).");
-		});
+		Dto.Snapshot result = ops.mutate(id, "Redistribuir recursos", p -> levelIn(p, resourceUid, report));
 		List<Dto.Message> messages = new ArrayList<>(result.messages());
 		for (String r : report) messages.add(new Dto.Message("info", r));
 		return new Dto.Snapshot(result.project(), result.tasks(), result.resources(), result.assignments(), messages, result.focus());
+	}
+
+	/** The leveling itself, inside an action that is already being recorded (see {@link #level}). */
+	void levelIn(OpenProject p, Long resourceUid, List<String> report) throws Exception {
+		NodeModel model = p.project().getTaskOutline();
+		Field field = Configuration.getFieldFromId("Field.levelingDelay");
+		long finishBefore = p.project().getEnd();
+
+		Map<Long, Node> nodes = new HashMap<>();
+		for (java.util.Iterator<?> i = model.iterator(); i.hasNext();) {
+			Node n = (Node) i.next();
+			if (n.getImpl() instanceof NormalTask t) nodes.put(t.getUniqueId(), n);
+		}
+		// 1. start from a clean schedule
+		for (Node n : nodes.values())
+			if (Duration.millis(((NormalTask) n.getImpl()).getLevelingDelay()) != 0) setDelay(model, field, n, 0);
+
+		List<ResourceImpl> resources = new ArrayList<>();
+		for (ResourceImpl r : Mapper.resources(p.project()))
+			if (r.isLabor() && (resourceUid == null || r.getUniqueId() == resourceUid)) resources.add(r);
+		if (resourceUid != null && resources.isEmpty()) throw new EngineException("Recurso no encontrado o no es de trabajo");
+
+		Map<Long, Integer> delayDays = new HashMap<>();
+		Set<Long> immovable = new HashSet<>();
+		Set<String> unresolved = new LinkedHashSet<>();
+		long day = Math.floorDiv(p.project().getStart(), DAY) * DAY;
+		int maxDelay = (int) ((p.project().getEnd() - p.project().getStart()) / DAY) + 365;
+		long started = System.currentTimeMillis();
+		int steps = 0;
+		while (true) {
+			Conflict c = firstConflict(resources, day, Math.floorDiv(p.project().getEnd(), DAY) * DAY + DAY, unresolved);
+			if (c == null) break;
+			day = c.day();
+			if (++steps > MAX_STEPS || System.currentTimeMillis() - started > TIME_LIMIT_MS) {
+				report.add("Se alcanzó el límite de pasos; la redistribución quedó a medias. Revisa los conflictos restantes.");
+				break;
+			}
+			// tasks with work for this resource on this day, best precedence first
+			List<NormalTask> involved = new ArrayList<>();
+			for (Object o : c.resource().getAssignments())
+				if (o instanceof Assignment a && a.getTask() instanceof NormalTask t && !t.isWbsParent()
+						&& a.work(day, day + DAY) > 0 && !involved.contains(t))
+					involved.add(t);
+			involved.sort(PRECEDENCE);
+			NormalTask victim = null;
+			// lowest precedence first; even the "first" one may yield when every other task drives it
+			for (int i = involved.size() - 1; i >= 0 && involved.size() > 1; i--) {
+				NormalTask t = involved.get(i);
+				// predecessors keep precedence: delaying one would drag the others along with it
+				if (!fixed(t) && !immovable.contains(t.getUniqueId()) && !drivesAnyOf(t, involved)) {
+					victim = t;
+					break;
+				}
+			}
+			if (TRACE)
+				System.err.println("level " + Mapper.dateText(day) + " " + c.resource().getName() + " involved="
+						+ involved.stream().map(t -> t.getId() + (fixed(t) ? "*" : "")).toList() + " victim=" + (victim == null ? "-" : victim.getId())
+						+ " delays=" + delayDays);
+			if (victim == null) {
+				unresolved.add(c.resource().getUniqueId() + "@" + day);
+				continue;
+			}
+			// push the victim so it starts the day after the conflict
+			long before = victim.getStart();
+			int extra = (int) Math.max(1, Math.ceil((double) (day + DAY - before) / DAY));
+			int previous = delayDays.getOrDefault(victim.getUniqueId(), 0);
+			// an elapsed delay that lands on a non-working day snaps back to the same start,
+			// so keep adding days until the engine actually moves the task
+			int total = previous + extra;
+			if (total > maxDelay) { // safety net: never push a task beyond the plan plus a year
+				immovable.add(victim.getUniqueId());
+				continue;
+			}
+			setDelay(model, field, nodes.get(victim.getUniqueId()), total);
+			while (victim.getStart() <= before && total < Math.min(previous + extra + 31, maxDelay))
+				setDelay(model, field, nodes.get(victim.getUniqueId()), ++total);
+			if (victim.getStart() <= before) { // a constraint holds it in place
+				setDelay(model, field, nodes.get(victim.getUniqueId()), previous);
+				immovable.add(victim.getUniqueId());
+			} else {
+				delayDays.put(victim.getUniqueId(), total);
+			}
+		}
+
+		int moved = (int) delayDays.values().stream().filter(v -> v > 0).count();
+		report.add(0, moved == 0 ? "No hacía falta retrasar ninguna tarea."
+				: "Se retrasaron " + moved + " tarea" + (moved > 1 ? "s" : "") + "; el fin del proyecto pasa de "
+						+ Mapper.dateText(finishBefore) + " a " + Mapper.dateText(p.project().getEnd()) + ".");
+		if (!unresolved.isEmpty())
+			report.add(unresolved.size() + " día" + (unresolved.size() > 1 ? "s" : "") + " con sobreasignación que retrasar no resuelve "
+					+ "(una sola tarea supera la capacidad, o las tareas ya empezaron o tienen restricciones).");
 	}
 
 	private record Conflict(ResourceImpl resource, long day) {

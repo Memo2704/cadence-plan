@@ -10,6 +10,9 @@ interface Props {
   onShowGantt: () => void;
   onAdopt: () => void;
   onDiscard: () => void;
+  /** the assistant's proposals are applied and discarded through the assistant */
+  adoptLabel?: string;
+  discardLabel?: string;
 }
 
 const STATUS: Record<TaskDelta['status'], string> = { same: 'Igual', changed: 'Cambia', added: 'Nueva', removed: 'Quitada' };
@@ -22,7 +25,7 @@ function delta(a: number | null, b: number | null) {
 const signed = (d: number | null) => (d == null ? '' : d === 0 ? '0 d' : `${d > 0 ? '+' : '−'}${Math.abs(d)} d`);
 
 /** A scenario side by side with the plan it was copied from. */
-export function CompareView({ snapshot, version, run, onShowGantt, onAdopt, onDiscard }: Props) {
+export function CompareView({ snapshot, version, run, onShowGantt, onAdopt, onDiscard, adoptLabel, discardLabel }: Props) {
   const [cmp, setCmp] = useState<Comparison | null>(null);
   const [onlyChanges, setOnlyChanges] = useState(true);
   const id = snapshot.project.id;
@@ -49,8 +52,8 @@ export function CompareView({ snapshot, version, run, onShowGantt, onAdopt, onDi
         </div>
         <div className="toolbar-group">
           <button className="btn" onClick={onShowGantt}><Icon name="gantt" /> Ver en el Gantt</button>
-          <button className="btn danger" onClick={onDiscard}>Descartar escenario</button>
-          <button className="btn primary" onClick={onAdopt}>Adoptar como plan</button>
+          <button className="btn danger" onClick={onDiscard}>{discardLabel ?? 'Descartar escenario'}</button>
+          <button className="btn primary" onClick={onAdopt}>{adoptLabel ?? 'Adoptar como plan'}</button>
         </div>
       </div>
 

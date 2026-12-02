@@ -146,6 +146,14 @@ public final class Dto {
 	}
 
 	/** group: summary task new issues go under (created if missing; null = end of the plan) */
+	/**
+	 * The assistant's answer: its words, what the proposal changes (all of it, and the latest:
+	 * what this message added) and the proposal itself (a scenario of the plan).
+	 */
+	public record AssistantReply(String session, String scenarioId, String reply, List<String> changes, List<String> latest,
+			Snapshot scenario) {
+	}
+
 	public record JiraImport(List<JiraIssue> issues, String group, boolean createResources) {
 	}
 }

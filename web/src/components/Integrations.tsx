@@ -13,6 +13,10 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
   const [jiraUrl, setJiraUrl] = useState('');
   const [jiraToken, setJiraToken] = useState('');
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [aiUrl, setAiUrl] = useState('');
+  const [aiModel, setAiModel] = useState('');
+  const [aiToken, setAiToken] = useState('');
+  const [aiResult, setAiResult] = useState<{ ok: boolean; text: string } | null>(null);
   const { run } = props;
 
   useEffect(() => {
@@ -20,6 +24,8 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
       const s = await api.settings();
       setSettings(s);
       setJiraUrl(s.jira.baseUrl ?? '');
+      setAiUrl(s.ai.baseUrl ?? '');
+      setAiModel(s.ai.model ?? '');
     });
   }, [run]);
 
@@ -44,9 +50,30 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
     });
   };
 
+  const saveAi = async () => {
+    const s = await api.saveAi(aiUrl.trim(), aiModel.trim(), aiToken ? aiToken : undefined);
+    setAiToken('');
+    setSettings(s);
+    props.onSaved(s);
+    return s;
+  };
+
+  const testAi = () => {
+    setAiResult(null);
+    run(async () => {
+      try {
+        await saveAi();
+        const r = await api.aiTest();
+        setAiResult({ ok: true, text: r.reply });
+      } catch (e) {
+        setAiResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
+      }
+    });
+  };
+
   if (!settings) return null;
   return (
-    <Modal title="Ajustes de integraciones" wide onCancel={props.onCancel} onSubmit={() => run(async () => { await saveJira(); props.onCancel(); })}>
+    <Modal title="Ajustes de integraciones" wide onCancel={props.onCancel} onSubmit={() => run(async () => { await saveJira(); await saveAi(); props.onCancel(); })}>
       <p className="muted small">
         Opcionales y apagadas mientras no las configures. Los tokens se guardan en <code>{settings.file}</code>, fuera del proyecto y del
         repositorio, y el navegador nunca los recibe de vuelta.
@@ -88,6 +115,58 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
           {result && <span className={`pill ${result.ok ? 'good' : 'bad'}`}>{result.text}</span>}
         </div>
         <p className="muted small">Cadence Plan solo consulta Jira (peticiones GET): nunca crea ni modifica incidencias.</p>
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>Asistente de planificación · API compatible con OpenAI</legend>
+        <label>
+          Dirección base
+          <input value={aiUrl} onChange={(e) => setAiUrl(e.target.value)} placeholder="https://…/v1 (se añade /chat/completions)" inputMode="url" />
+        </label>
+        <div className="settings-row">
+          <label>
+            Token
+            <input
+              type="password"
+              autoComplete="off"
+              value={aiToken}
+              onChange={(e) => setAiToken(e.target.value)}
+              placeholder={settings.ai.hasToken ? 'Hay un token guardado; escribe otro para reemplazarlo' : 'Token personal (GitHub Enterprise u otro)'}
+            />
+          </label>
+          <label>
+            Modelo
+            <input value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder="p. ej. gpt-4.1" spellCheck={false} />
+          </label>
+        </div>
+        <div className="settings-actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={testAi}
+            disabled={!aiUrl.trim() || !aiModel.trim() || (!aiToken && !settings.ai.hasToken)}
+          >
+            Probar conexión
+          </button>
+          {settings.ai.hasToken && (
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => run(async () => {
+                const s = await api.saveAi(aiUrl.trim(), aiModel.trim(), '');
+                setSettings(s);
+                props.onSaved(s);
+                setAiResult(null);
+              })}
+            >
+              Quitar token
+            </button>
+          )}
+          {aiResult && <span className={`pill ${aiResult.ok ? 'good' : 'bad'}`}>{aiResult.text}</span>}
+        </div>
+        <p className="muted small">
+          Al usar el asistente se envían al modelo los nombres, fechas, duraciones, dependencias y recursos del plan abierto. Los cambios
+          se proponen en una copia y solo llegan al plan si los aplicas.
+        </p>
       </fieldset>
       <Actions onCancel={props.onCancel} submit="Guardar" />
     </Modal>
