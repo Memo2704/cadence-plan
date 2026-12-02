@@ -56,17 +56,19 @@
 		</javac>
 	</target>
 
+	<property name="test.includes" value="org/**/*Test.class"/>
 	<target name="test" depends="compile-tests" description="Original tests + .pod round-trip tests">
 		<mkdir dir="${build}/test-reports"/>
 		<junit fork="yes" forkmode="once" haltonfailure="no" failureproperty="tests.failed"
 			printsummary="yes" dir="${root}/openproj_exchange">
 			<jvmarg value="-Djava.awt.headless=true"/>
+			<jvmarg value="-XX:-OmitStackTraceInFastThrow"/>
 			<sysproperty key="cadence.root" value="${root}"/>
 			<classpath refid="test.cp"/>
 			<formatter type="plain" usefile="false"/>
 			<formatter type="xml"/>
 			<batchtest todir="${build}/test-reports">
-				<fileset dir="${build}/test-classes" includes="org/**/*Test.class" excludes="**/*$*.class"/>
+				<fileset dir="${build}/test-classes" includes="${test.includes}" excludes="**/*$*.class"/>
 			</batchtest>
 		</junit>
 		<fail if="tests.failed" message="Tests failed (see ${build}/test-reports)"/>
@@ -93,6 +95,7 @@
 		<property name="static" value=""/>
 		<java jar="${dist}/cadence-backend.jar" fork="true" dir="${root}">
 			<jvmarg value="-Djava.awt.headless=true"/>
+			<jvmarg value="-XX:-OmitStackTraceInFastThrow"/>
 			<arg value="--port"/><arg value="${port}"/>
 			<arg value="--projects"/><arg value="${projects}"/>
 			<arg value="--static=${static}"/>
@@ -114,6 +117,7 @@
 		<mkdir dir="${check.out}"/>
 		<java classname="org.cadenceplan.desktopcheck.BuildSample" fork="true" failonerror="true" dir="${root}">
 			<jvmarg value="-Djava.awt.headless=true"/>
+			<jvmarg value="-XX:-OmitStackTraceInFastThrow"/>
 			<classpath><path refid="compile.cp"/><pathelement location="${build}/classes"/><pathelement location="${build}/desktopcheck-classes"/></classpath>
 			<arg file="${check.out}/verificacion-escritorio.pod"/>
 		</java>
@@ -131,6 +135,7 @@
 		</java>
 		<java classname="org.cadenceplan.desktopcheck.Compare" fork="true" failonerror="true" dir="${root}">
 			<jvmarg value="-Djava.awt.headless=true"/>
+			<jvmarg value="-XX:-OmitStackTraceInFastThrow"/>
 			<classpath><path refid="compile.cp"/><pathelement location="${build}/classes"/><pathelement location="${build}/desktopcheck-classes"/></classpath>
 			<sysproperty key="cadence.base" value="${user.dir}"/>
 			<arg value="${pod}"/>

@@ -8,7 +8,9 @@ import com.projity.configuration.Configuration;
 import com.projity.field.Field;
 import com.projity.field.FieldParseException;
 import com.projity.grouping.core.Node;
+import com.projity.grouping.core.NodeFactory;
 import com.projity.grouping.core.model.NodeModel;
+import com.projity.pm.assignment.Assignment;
 import com.projity.pm.resource.ResourceImpl;
 import com.projity.pm.task.NormalTask;
 import com.projity.pm.task.Project;
@@ -148,13 +150,18 @@ public final class Ops {
 				parent = model.getParent(after);
 				position = parent.getIndex(after) + 1;
 			}
-			Node voidNode = position < 0 ? model.newNode(parent, parent.getChildCount(), NodeModel.NORMAL)
-					: model.newNode(parent, position, NodeModel.NORMAL);
-			Field nameField = Configuration.getFieldFromId("Field.name");
-			Node created = model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
-					name == null || name.isBlank() ? "Nueva tarea" : name, null, NodeModel.NORMAL);
+			Node created = newTask(p, parent, position, name);
 			if (created != null && created.getImpl() instanceof NormalTask t) p.setFocus(List.of(t.getUniqueId()));
 		});
+	}
+
+	/** Creates a task under {@code parent} at {@code position} (-1: last), inside a mutation. */
+	Node newTask(OpenProject p, Node parent, int position, String name) throws FieldParseException {
+		NodeModel model = p.project().getTaskOutline();
+		Node voidNode = blankRow(model, parent, position);
+		Field nameField = Configuration.getFieldFromId("Field.name");
+		return model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
+				name == null || name.isBlank() ? "Nueva tarea" : name, null, NodeModel.NORMAL);
 	}
 
 	public Dto.Snapshot updateTask(String id, long uid, Map<String, Object> changes) {
@@ -237,15 +244,45 @@ public final class Ops {
 	}
 
 	public Dto.Snapshot addResource(String id, String name) {
-		return mutate(id, "Añadir recurso", p -> {
-			NodeModel model = p.project().getResourcePool().getResourceOutline();
-			Node root = (Node) model.getRoot();
-			Node voidNode = model.newNode(root, root.getChildCount(), NodeModel.NORMAL);
-			Field nameField = Configuration.getFieldFromId("Field.name");
-			model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
-					name == null || name.isBlank() ? "Nuevo recurso" : name, null, NodeModel.NORMAL);
-			p.project().setGroupDirty(true);
-		});
+		return mutate(id, "Añadir recurso", p -> newResource(p, name));
+	}
+
+	/**
+	 * "At the end" of a parent: after its last real row, before the blank rows the engine keeps
+	 * under the root. Inserting after the blank rows makes the engine move them, and undoing
+	 * several such inserts then removes a row twice (IndexOutOfBounds in NodeCreationEdit).
+	 */
+	private static int endOfRealRows(Node parent) {
+		int position = parent.getChildCount();
+		while (position > 0 && ((Node) parent.getChildAt(position - 1)).isVoid()) position--;
+		return position;
+	}
+
+	/**
+	 * A blank row at {@code position} (-1: after the last real row), ready to be filled in. Like
+	 * NodeModel.newNode, but the undo edit always records the index: newNode records "append"
+	 * for the last position, the engine then adds its blank rows below silently, and redo
+	 * appends the row after them, where the next undo cannot find it (IndexOutOfBounds -1).
+	 */
+	private static Node blankRow(NodeModel model, Node parent, int position) {
+		int count = parent.getChildCount();
+		if (position < 0 || position > count) position = endOfRealRows(parent);
+		while (position < count && ((Node) parent.getChildAt(position)).getImpl() instanceof Assignment) position++;
+		Node row = NodeFactory.getInstance().createVoidNode();
+		model.add(parent, row, position, NodeModel.NORMAL);
+		return row;
+	}
+
+	/** Adds a work resource at the end of the pool, inside a mutation. */
+	Node newResource(OpenProject p, String name) throws FieldParseException {
+		NodeModel model = p.project().getResourcePool().getResourceOutline();
+		Node root = (Node) model.getRoot();
+		Node voidNode = blankRow(model, root, -1);
+		Field nameField = Configuration.getFieldFromId("Field.name");
+		Node created = model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
+				name == null || name.isBlank() ? "Nuevo recurso" : name, null, NodeModel.NORMAL);
+		p.project().setGroupDirty(true);
+		return created;
 	}
 
 	public Dto.Snapshot updateResource(String id, long uid, Map<String, Object> changes) {
@@ -318,6 +355,11 @@ public final class Ops {
 				model.setFieldValue(field, node, this, n.doubleValue(), null, NodeModel.NORMAL);
 			} else {
 				// parse with the engine's formats, then post the same undo edit setFieldValue would
+				if (TEXT_EDIT_FIELDS.contains(fieldId) && node.getImpl() instanceof NormalTask t) {
+					// links and assignments: one edit that replays the text (see TextFieldEdit)
+					TextFieldEdit.type(t.getProject(), model, field, node, value == null ? "" : value.toString());
+					return;
+				}
 				Object old = field.getValue(node, model, null);
 				field.setText(node, model, value == null ? "" : value.toString(), null);
 				if (model.getUndoableEditSupport() != null)
@@ -329,6 +371,9 @@ public final class Ops {
 			throw new EngineException("Valor no válido para " + field.getName() + ": " + value + why, e);
 		}
 	}
+
+	private static final java.util.Set<String> TEXT_EDIT_FIELDS = java.util.Set.of("Field.predecessors", "Field.successors",
+			"Field.resourceNames");
 
 	static Node taskNode(Project project, long uid) {
 		NodeModel model = project.getTaskOutline();
