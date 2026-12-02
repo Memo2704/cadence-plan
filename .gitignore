@@ -20,3 +20,10 @@ web/node_modules/
 web/dist/
 web/tsconfig.tsbuildinfo
 openproj_build/${tmp}/
+
+# Integration tokens live in ~/.cadence-plan/settings.json (outside the repo); never commit them
+.cadence-plan/
+settings.json
+*.token
+.env
+.env.*

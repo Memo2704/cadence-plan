@@ -3,7 +3,7 @@ import type { Link, ProjectChanges, ProjectInfo, Resource, ResourceChange, Snaps
 import { percent, toInputDate, withDay } from '../time';
 
 /** Shared modal frame: Escape and clicking outside cancel. */
-function Modal(props: { title: string; onCancel: () => void; children: React.ReactNode; wide?: boolean; onSubmit: () => void }) {
+export function Modal(props: { title: string; onCancel: () => void; children: React.ReactNode; wide?: boolean; onSubmit: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onCancel();
     window.addEventListener('keydown', onKey);
@@ -26,7 +26,7 @@ function Modal(props: { title: string; onCancel: () => void; children: React.Rea
   );
 }
 
-function Actions(props: { onCancel: () => void; submit: string; disabled?: boolean; danger?: boolean; extra?: React.ReactNode }) {
+export function Actions(props: { onCancel: () => void; submit: string; disabled?: boolean; danger?: boolean; extra?: React.ReactNode }) {
   return (
     <div className="dialog-actions">
       {props.extra}

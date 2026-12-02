@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
-import { api, type ProjectInfo, type ResourceChanges, type Snapshot, type TaskChanges } from './api';
+import { api, type IntegrationSettings, type ProjectInfo, type ResourceChanges, type Snapshot, type TaskChanges } from './api';
 import { CalendarsView } from './components/CalendarsView';
 import { CompareView } from './components/CompareView';
 import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
+import { JiraImportDialog, SettingsDialog } from './components/Integrations';
 import { Portfolio } from './components/Portfolio';
 import { ProjectView } from './components/ProjectView';
 import { ResourcesView } from './components/ResourcesView';
@@ -36,6 +37,12 @@ export function App() {
   const [scenarioOpen, setScenarioOpen] = useState(false);
   const [adoptOpen, setAdoptOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [jiraOpen, setJiraOpen] = useState(false);
+  const [integrations, setIntegrations] = useState<IntegrationSettings | null>(null);
+  useEffect(() => {
+    api.settings().then(setIntegrations, () => setIntegrations(null));
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -184,6 +191,7 @@ export function App() {
             onRecalculate={() => mutate(() => api.recalculate(id))}
             onInfo={() => setInfoOpen(true)}
             onScenario={() => setScenarioOpen(true)}
+            onJira={() => (integrations?.jira.configured ? setJiraOpen(true) : setSettingsOpen(true))}
             onClose={closeProject}
           />
           {snapshot ? (
@@ -230,6 +238,9 @@ export function App() {
               </div>
             )}
             {snapshot && <button className="btn primary" onClick={() => save()}>Guardar</button>}
+            <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Ajustes de integraciones" title="Ajustes de integraciones (Jira)">
+              <Icon name="sliders" />
+            </button>
             <button
               className="btn icon"
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -338,6 +349,21 @@ export function App() {
           }}
         />
       )}
+      {settingsOpen && <SettingsDialog run={run} onSaved={setIntegrations} onCancel={() => setSettingsOpen(false)} />}
+      {jiraOpen && snapshot && (
+        <JiraImportDialog
+          snapshot={snapshot}
+          run={run}
+          onCancel={() => setJiraOpen(false)}
+          onImport={(body) => {
+            setJiraOpen(false);
+            run(async () => {
+              apply(await api.jiraImport(id, body));
+              setToast({ kind: 'ok', text: `${body.issues.length} incidencias de Jira en el plan. Ctrl+Z deshace la importación completa.` });
+            });
+          }}
+        />
+      )}
       {discardOpen && snapshot?.project.scenarioOf && (
         <DiscardScenarioDialog
           scenario={snapshot.project.name}
@@ -415,6 +441,7 @@ function FileMenu(props: {
   onRecalculate: () => void;
   onInfo: () => void;
   onScenario: () => void;
+  onJira: () => void;
   onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -449,6 +476,7 @@ function FileMenu(props: {
           <hr />
           {item('Información del proyecto…', props.onInfo)}
           {item('Nuevo escenario…', props.onScenario)}
+          {item('Importar de Jira…', props.onJira)}
           <hr />
           {item('Guardar', props.onSave, true, '.pod')}
           {item('Guardar como…', props.onSaveAs)}

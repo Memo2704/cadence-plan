@@ -606,3 +606,21 @@ select { padding: .25rem .55rem; min-height: 30px; max-width: 100%; cursor: poin
 .pill.added { background: color-mix(in srgb, var(--milestone) 16%, var(--surface)); color: var(--milestone); }
 .pill.bad { background: color-mix(in srgb, var(--critical) 14%, var(--surface)); color: var(--critical); }
 .pill.good { background: var(--accent-soft); color: var(--accent-strong); }
+
+/* ---------- integrations (settings, Jira import) ---------- */
+.settings-group { border: 1px solid var(--border); border-radius: 10px; padding: .75rem 1rem 1rem; margin: 0 0 1rem; display: grid; gap: .6rem; }
+.settings-group legend { padding: 0 .4rem; font-weight: 600; font-size: .85rem; }
+.settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.dialog code { font-size: .78rem; background: var(--surface-3); padding: .05rem .3rem; border-radius: 4px; word-break: break-all; }
+.jira-query { display: flex; align-items: flex-end; gap: .6rem; margin-bottom: .75rem; }
+.jira-query .grow { flex: 1; }
+.jira-query .narrow { width: 6.5rem; }
+.jira-results { max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; margin-bottom: .75rem; }
+.jira-results .data-table { table-layout: auto; }
+.jira-results .data-table td { vertical-align: top; }
+.jira-results .data-table td.jira-issue { width: 100%; max-width: 0; }
+.jira-results .nowrap { white-space: nowrap; }
+.jira-results .data-table th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.jira-results tr.unchecked td { opacity: .55; }
+.jira-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem; margin-bottom: .5rem; }
+.jira-options label:first-child { min-width: 16rem; }

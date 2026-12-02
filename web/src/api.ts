@@ -184,6 +184,33 @@ export interface Comparison {
   resources: ResourceDelta[];
 }
 
+/** Integration settings as the browser sees them: never the tokens, only whether one is stored. */
+export interface IntegrationSettings {
+  jira: { baseUrl: string | null; hasToken: boolean; configured: boolean };
+  ai: { baseUrl: string | null; model: string | null; hasToken: boolean; configured: boolean };
+  /** where the server keeps them (outside the project and the repository) */
+  file: string;
+}
+
+export interface JiraIssue {
+  key: string;
+  summary: string;
+  type: string | null;
+  status: string | null;
+  assignee: string | null;
+  estimateHours: number | null;
+  dueDate: number | null;
+  blockedBy: string[];
+  url: string;
+}
+
+export interface JiraPreviewItem {
+  issue: JiraIssue;
+  taskUid: number | null;
+  action: 'new' | 'update' | 'same';
+  changes: string[];
+}
+
 export type MoveWhere = 'before' | 'after' | 'into';
 
 /** Project information (desktop "Project Information" dialog); dates are epoch millis. */
@@ -280,6 +307,15 @@ export const api = {
     request<Snapshot>('POST', `${p(id)}/scenarios`, body),
   comparison: (id: string) => request<Comparison>('GET', `${p(id)}/comparison`),
   adopt: (id: string) => request<Snapshot>('POST', `${p(id)}/adopt`),
+  settings: () => request<IntegrationSettings>('GET', '/settings'),
+  /** token: undefined keeps the stored one, '' removes it */
+  saveJira: (baseUrl: string, token?: string) =>
+    request<IntegrationSettings>('PUT', '/settings/jira', token === undefined ? { baseUrl } : { baseUrl, token }),
+  jiraTest: () => request<{ user: string }>('POST', '/jira/test'),
+  /** read only: searches Jira and says what importing each issue would change in the plan */
+  jiraSearch: (id: string, jql: string, max: number) => request<JiraPreviewItem[]>('POST', `${p(id)}/jira/search`, { jql, max }),
+  jiraImport: (id: string, body: { issues: JiraIssue[]; group: string; createResources: boolean }) =>
+    request<Snapshot>('POST', `${p(id)}/jira/import`, body),
   clearLeveling: (id: string) => request<Snapshot>('POST', `${p(id)}/leveling/clear`),
   /** automatic leveling: delays tasks until no labor resource (or only resourceUid) is overallocated */
   level: (id: string, resourceUid: number | null) =>

@@ -14,16 +14,20 @@ import io.javalin.Javalin;
 import io.javalin.http.staticfiles.Location;
 
 import org.cadenceplan.engine.Engine;
+import org.cadenceplan.integrations.Settings;
 
 /**
  * Entry point. Options (flag or environment variable):
  * --host / CADENCE_HOST (default 127.0.0.1), --port / CADENCE_PORT (8080),
  * --projects / CADENCE_PROJECTS (./projects), --static / CADENCE_STATIC (built web UI, optional),
  * --samples / CADENCE_SAMPLES (./openproj_build/resources/samples, read-only),
- * --autosave / CADENCE_AUTOSAVE (seconds between recovery copies in projects/.recuperacion; 0 = off; 60).
+ * --autosave / CADENCE_AUTOSAVE (seconds between recovery copies in projects/.recuperacion; 0 = off; 60),
+ * --settings / CADENCE_SETTINGS (integration settings and tokens; ~/.cadence-plan/settings.json, outside the repo).
  */
 public final class App {
 	public static void main(String[] args) throws Exception {
+		// integrations go through the system proxy (must be set before the first network use)
+		if (System.getProperty("java.net.useSystemProxies") == null) System.setProperty("java.net.useSystemProxies", "true");
 		Map<String, String> opt = parse(args);
 		String host = opt.getOrDefault("host", env("CADENCE_HOST", "127.0.0.1"));
 		int port = Integer.parseInt(opt.getOrDefault("port", env("CADENCE_PORT", "8080")));
@@ -33,6 +37,8 @@ public final class App {
 		Path samples = Paths.get(opt.getOrDefault("samples", env("CADENCE_SAMPLES", "openproj_build/resources/samples"))).toAbsolutePath().normalize();
 		Files.createDirectories(projects);
 		int autosave = Integer.parseInt(opt.getOrDefault("autosave", env("CADENCE_AUTOSAVE", "60")));
+		String settingsFile = opt.getOrDefault("settings", env("CADENCE_SETTINGS", null));
+		Settings settings = new Settings(settingsFile == null ? Settings.defaultFile() : Paths.get(settingsFile).toAbsolutePath());
 
 		Engine engine = Engine.get();
 		if (autosave > 0) {
@@ -55,15 +61,17 @@ public final class App {
 				}
 			}, "shutdown"));
 		}
-		Javalin app = create(engine, projects, Files.isDirectory(samples) ? samples : null,
+		Javalin app = create(engine, settings, projects, Files.isDirectory(samples) ? samples : null,
 				staticDir == null ? null : Paths.get(staticDir).toAbsolutePath());
 		app.start(host, port);
 		System.out.println("Cadence Plan API on http://" + host + ":" + port + "  (projects: " + projects + ")");
 		if (staticDir != null) System.out.println("Serving web UI from " + staticDir);
 		if (autosave > 0) System.out.println("Recovery copies every " + autosave + " s in " + engine.recoveryDir());
+		System.out.println("Integration settings: " + settings.file()
+				+ (settings.jira().configured() ? " (Jira on)" : "") + (settings.ai().configured() ? " (AI on)" : ""));
 	}
 
-	public static Javalin create(Engine engine, Path projects, Path samples, Path staticDir) {
+	public static Javalin create(Engine engine, Settings settings, Path projects, Path samples, Path staticDir) {
 		Javalin app = Javalin.create(cfg -> {
 			cfg.showJavalinBanner = false;
 			cfg.http.maxRequestSize = 64L * 1024 * 1024;
@@ -75,7 +83,7 @@ public final class App {
 				cfg.spaRoot.addFile("/", staticDir.resolve("index.html").toString(), Location.EXTERNAL);
 			}
 		});
-		new Api(engine, projects, samples).register(app);
+		new Api(engine, settings, projects, samples).register(app);
 		return app;
 	}
 

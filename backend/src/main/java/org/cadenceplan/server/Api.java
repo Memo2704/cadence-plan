@@ -24,6 +24,9 @@ import org.cadenceplan.engine.Leveling;
 import org.cadenceplan.engine.Ops;
 import org.cadenceplan.engine.Scenarios;
 import org.cadenceplan.engine.Views;
+import org.cadenceplan.engine.JiraSync;
+import org.cadenceplan.integrations.JiraClient;
+import org.cadenceplan.integrations.Settings;
 
 /** REST API under /api. Every mutation answers with the recalculated project snapshot. */
 final class Api {
@@ -33,16 +36,22 @@ final class Api {
 	private final Views views;
 	private final Leveling leveling;
 	private final Scenarios scenarios;
+	private final Settings settings;
+	private final JiraClient jira;
+	private final JiraSync jiraSync;
 	private final Path projects;
 	private final Path samples;
 
-	Api(Engine engine, Path projects, Path samples) {
+	Api(Engine engine, Settings settings, Path projects, Path samples) {
 		this.engine = engine;
 		this.ops = new Ops(engine);
 		this.calendars = new Calendars(engine, ops);
 		this.views = new Views(engine);
 		this.leveling = new Leveling(engine, ops);
 		this.scenarios = new Scenarios(engine, ops, leveling);
+		this.settings = settings;
+		this.jira = new JiraClient(settings);
+		this.jiraSync = new JiraSync(engine, ops);
 		this.projects = projects;
 		this.samples = samples;
 	}
@@ -172,6 +181,29 @@ final class Api {
 		});
 		app.get("/api/projects/{id}/comparison", ctx -> ctx.json(scenarios.compare(id(ctx))));
 		app.post("/api/projects/{id}/adopt", ctx -> ctx.json(scenarios.adopt(id(ctx))));
+
+		// integration settings: tokens are stored by the server and never sent back (only hasToken)
+		app.get("/api/settings", ctx -> ctx.json(settings.publicView()));
+		app.put("/api/settings/jira", ctx -> {
+			Map<?, ?> b = body(ctx);
+			settings.setJira(str(b, "baseUrl"), b.containsKey("token") ? String.valueOf(b.get("token") == null ? "" : b.get("token")) : null);
+			ctx.json(settings.publicView());
+		});
+		app.put("/api/settings/ai", ctx -> {
+			Map<?, ?> b = body(ctx);
+			settings.setAi(str(b, "baseUrl"), b.containsKey("token") ? String.valueOf(b.get("token") == null ? "" : b.get("token")) : null,
+					str(b, "model"));
+			ctx.json(settings.publicView());
+		});
+
+		// Jira (read only): search with JQL and preview against a plan, then import as one undo step
+		app.post("/api/jira/test", ctx -> ctx.json(Map.of("user", jira.test())));
+		app.post("/api/projects/{id}/jira/search", ctx -> {
+			Map<?, ?> b = body(ctx);
+			Long max = num(b, "max");
+			ctx.json(jiraSync.preview(id(ctx), jira.search(str(b, "jql"), max == null ? 200 : max.intValue())));
+		});
+		app.post("/api/projects/{id}/jira/import", ctx -> ctx.json(jiraSync.apply(id(ctx), ctx.bodyAsClass(Dto.JiraImport.class))));
 
 		// filters and groupings defined by the engine (view.xml), evaluated on demand
 		app.get("/api/views", ctx -> ctx.json(views.options()));

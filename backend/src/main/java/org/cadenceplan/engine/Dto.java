@@ -131,4 +131,21 @@ public final class Dto {
 	public record Comparison(String baseId, String baseName, String scenarioId, String scenarioName, Totals base,
 			Totals scenario, List<TaskDelta> tasks, List<ResourceDelta> resources) {
 	}
+
+	/**
+	 * A Jira issue as Cadence Plan uses it. estimateHours: original estimate (or remaining when
+	 * there is none); dueDate: epoch millis at the end of that day; blockedBy: keys of the issues
+	 * linked as "is blocked by".
+	 */
+	public record JiraIssue(String key, String summary, String type, String status, String assignee,
+			Double estimateHours, Long dueDate, List<String> blockedBy, String url) {
+	}
+
+	/** action: new | update | same; changes: what an update would change, in words */
+	public record JiraPreviewItem(JiraIssue issue, Long taskUid, String action, List<String> changes) {
+	}
+
+	/** group: summary task new issues go under (created if missing; null = end of the plan) */
+	public record JiraImport(List<JiraIssue> issues, String group, boolean createResources) {
+	}
 }
