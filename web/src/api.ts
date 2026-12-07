@@ -57,6 +57,9 @@ export interface Task {
   /** working-time millis the engine adds before the task starts (manual leveling) */
   levelingDelay: number;
   levelingDelayText: string | null;
+  /** 0 fixed units, 1 fixed duration, 2 fixed work (SchedulingType) */
+  taskType: number;
+  effortDriven: boolean;
 }
 
 export interface Resource {
@@ -129,6 +132,10 @@ export type TaskChanges = Partial<{
   notes: string;
   calendar: string;
   levelingDelay: string;
+  /** "120h", "15d": the engine spreads it over the assignments */
+  work: string;
+  taskType: number;
+  effortDriven: boolean;
 }>;
 
 /** A change to a work resource when creating a scenario (uids of the base plan). */

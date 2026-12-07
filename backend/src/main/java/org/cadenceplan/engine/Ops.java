@@ -33,7 +33,10 @@ public final class Ops {
 			Map.entry("resourceNames", "Field.resourceNames"),
 			Map.entry("notes", "Field.notes"),
 			Map.entry("calendar", "Field.taskCalendar"),
-			Map.entry("levelingDelay", "Field.levelingDelay"));
+			Map.entry("levelingDelay", "Field.levelingDelay"),
+			Map.entry("work", "Field.work"),
+			Map.entry("taskType", "Field.taskType"),
+			Map.entry("effortDriven", "Field.effortDriven"));
 
 	public static final Map<String, String> RESOURCE_FIELDS = Map.ofEntries(
 			Map.entry("name", "Field.name"),
@@ -353,6 +356,12 @@ public final class Ops {
 				model.setFieldValue(field, node, this, Long.valueOf(n.longValue()), null, NodeModel.NORMAL);
 			} else if ("Field.percentComplete".equals(fieldId) && value instanceof Number n) {
 				model.setFieldValue(field, node, this, n.doubleValue(), null, NodeModel.NORMAL);
+			} else if ("Field.taskType".equals(fieldId)) {
+				int type = value instanceof Number n ? n.intValue() : -1;
+				if (type < 0 || type > 2) throw new EngineException("Tipo de tarea no válido: " + value + " (0 unidades fijas, 1 duración fija, 2 trabajo fijo)");
+				model.setFieldValue(field, node, this, Integer.valueOf(type), null, NodeModel.NORMAL);
+			} else if (value instanceof Boolean b) {
+				model.setFieldValue(field, node, this, b, null, NodeModel.NORMAL);
 			} else {
 				// parse with the engine's formats, then post the same undo edit setFieldValue would
 				if (TEXT_EDIT_FIELDS.contains(fieldId) && node.getImpl() instanceof NormalTask t) {

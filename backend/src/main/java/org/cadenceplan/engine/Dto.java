@@ -35,7 +35,8 @@ public final class Dto {
 			boolean milestone, boolean summary, boolean critical, String predecessorsText,
 			List<Link> predecessors, String resourceNames, double cost, double workHours,
 			Long baselineStart, Long baselineFinish, Long actualStart, Long actualFinish,
-			String constraintText, String notes, String calendarName, long levelingDelay, String levelingDelayText) {
+			String constraintText, String notes, String calendarName, long levelingDelay, String levelingDelayText,
+			int taskType, boolean effortDriven) {
 	}
 
 	/** lag: the engine's encoded duration; lagText: its formatted value ("2 days"), null when 0 */

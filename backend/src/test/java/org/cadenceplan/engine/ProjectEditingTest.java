@@ -193,4 +193,38 @@ public class ProjectEditingTest {
 	private static Dto.Task task(Dto.Snapshot s, String name) {
 		return byName(s, name);
 	}
+
+	/** Effort next to duration: work follows the task type, like the desktop task form. */
+	@Test
+	public void workIsEditableAndFollowsTheTaskType() {
+		String id = engine.open(SAMPLE).id();
+		Dto.Task plan = byName(ops.snapshot(id), "Create business plan"); // John Melville at 100%, 15 days
+		assertEquals(120.0, plan.workHours(), 0.01);
+		assertEquals(0, plan.taskType()); // fixed units
+
+		Dto.Task more = byName(ops.updateTask(id, plan.uid(), Map.of("work", "160h")), "Create business plan");
+		assertEquals(160.0, more.workHours(), 0.01);
+		assertEquals("fixed units: more work takes longer", 20 * 8 * 3_600_000L, more.duration());
+
+		Dto.Task fixed = byName(ops.updateTask(id, plan.uid(), Map.of("taskType", 1)), "Create business plan");
+		assertEquals(1, fixed.taskType());
+		Dto.Task less = byName(ops.updateTask(id, plan.uid(), Map.of("work", "80h")), "Create business plan");
+		assertEquals(80.0, less.workHours(), 0.01);
+		assertEquals("fixed duration: the length stays", more.duration(), less.duration());
+
+		Dto.Task notDriven = byName(ops.updateTask(id, plan.uid(), Map.of("effortDriven", false)), "Create business plan");
+		assertFalse(notDriven.effortDriven());
+		try {
+			ops.updateTask(id, plan.uid(), Map.of("taskType", 7));
+			fail("no such task type");
+		} catch (EngineException expected) {
+		}
+		ops.undo(id);
+		ops.undo(id);
+		ops.undo(id);
+		Dto.Task back = byName(ops.undo(id), "Create business plan");
+		assertEquals(120.0, back.workHours(), 0.01);
+		assertEquals(plan.duration(), back.duration());
+		assertEquals(0, back.taskType());
+	}
 }

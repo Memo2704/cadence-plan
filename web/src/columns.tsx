@@ -1,10 +1,11 @@
 import type { Task, TaskChanges } from './api';
 import { DAY, formatDate, hours, money, percent, toInputDate, withDay } from './time';
 
-export type ViewChip = 'entry' | 'tracking' | 'baseline' | 'cost' | 'usage' | 'leveling';
+export type ViewChip = 'entry' | 'effort' | 'tracking' | 'baseline' | 'cost' | 'usage' | 'leveling';
 
 export const CHIPS: { id: ViewChip; label: string }[] = [
   { id: 'entry', label: 'Entrada' },
+  { id: 'effort', label: 'Esfuerzo' },
   { id: 'tracking', label: 'Seguimiento' },
   { id: 'baseline', label: 'Línea base' },
   { id: 'cost', label: 'Costo' },
@@ -15,7 +16,8 @@ export const CHIPS: { id: ViewChip; label: string }[] = [
 export type Editor =
   | { type: 'text'; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges }
   | { type: 'date'; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges }
-  | { type: 'number'; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges };
+  | { type: 'number'; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges }
+  | { type: 'select'; options: { value: string; label: string }[]; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges };
 
 export interface Column {
   id: string;
@@ -29,6 +31,8 @@ export interface Column {
   leafOnly?: boolean;
   /** long text: edited in a wide, wrapping box over the cell instead of the cell's own width */
   long?: boolean;
+  /** extra condition to edit this cell, with the reason shown when it does not hold */
+  canEdit?: (t: Task) => true | string;
 }
 
 const name: Column = {
@@ -121,8 +125,56 @@ const levelingDelay: Column = {
 const cost: Column = { id: 'cost', label: 'Costo', width: 7.5, align: 'right', render: (t) => money(t.cost) };
 const work: Column = { id: 'work', label: 'Trabajo', width: 6.5, align: 'right', render: (t) => hours(t.workHours) };
 
+const TASK_TYPES = [
+  { value: '0', label: 'Unidades fijas' },
+  { value: '1', label: 'Duración fija' },
+  { value: '2', label: 'Trabajo fijo' },
+];
+/** what changes when work changes: the engine follows the task type, like the desktop task form */
+const taskType: Column = {
+  id: 'type',
+  label: 'Tipo de tarea',
+  width: 8,
+  render: (t) => (t.summary ? '' : TASK_TYPES[t.taskType]?.label ?? ''),
+  leafOnly: true,
+  editor: { type: 'select', options: TASK_TYPES, get: (t) => String(t.taskType), set: (v) => ({ taskType: Number(v) }) },
+};
+const effortDriven: Column = {
+  id: 'driven',
+  label: 'Condicionada por el esfuerzo',
+  width: 7,
+  align: 'center',
+  render: (t) => (t.summary ? '' : t.effortDriven ? 'Sí' : 'No'),
+  leafOnly: true,
+  editor: {
+    type: 'select',
+    options: [
+      { value: 'true', label: 'Sí' },
+      { value: 'false', label: 'No' },
+    ],
+    get: (t) => String(t.effortDriven),
+    set: (v) => ({ effortDriven: v === 'true' }),
+  },
+};
+/** effort in hours; the engine spreads it over the task's assignments */
+const workEdit: Column = {
+  ...work,
+  leafOnly: true,
+  canEdit: (t) => (t.resourceNames ? true : 'Asigna un recurso para indicar el trabajo: sin recursos, la tarea solo tiene duración'),
+  editor: { type: 'text', get: (t) => `${Math.round(t.workHours * 100) / 100}h`, set: (v) => ({ work: /^\s*\d+([.,]\d+)?\s*$/.test(v) ? `${v.trim().replace(',', '.')}h` : v }) },
+};
+/** work over working time: 100% = one full-time person for the whole task */
+const allocation: Column = {
+  id: 'load',
+  label: 'Dedicación',
+  width: 6,
+  align: 'right',
+  render: (t) => (t.summary || t.duration <= 0 || t.workHours <= 0 ? '' : percent(t.workHours / (t.duration / 3_600_000))),
+};
+
 export const COLUMNS: Record<ViewChip, Column[]> = {
   entry: [name, duration, start, finish, predecessors, resources],
+  effort: [name, workEdit, duration, allocation, taskType, effortDriven, resources],
   tracking: [name, pct, date('as', 'Comienzo real', (t) => t.actualStart), date('af', 'Fin real', (t) => t.actualFinish), duration, finish],
   baseline: [name, date('bs', 'Inicio LB', (t) => t.baselineStart), date('bf', 'Fin LB', (t) => t.baselineFinish), start, finish, variance],
   cost: [name, cost, work, resources],

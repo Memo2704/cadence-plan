@@ -67,7 +67,7 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
   };
 
   const startEdit = (t: Task, c: Column) => {
-    if (!c.editor || (c.leafOnly && t.summary)) return;
+    if (!c.editor || (c.leafOnly && t.summary) || (c.canEdit && c.canEdit(t) !== true)) return;
     props.onSelect(t.uid, 'single');
     if (c.id === 'res') return props.onPickResources(t);
     setEditing({ uid: t.uid, col: c.id, value: c.editor.get(t) });
@@ -210,17 +210,20 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
               </div>
               {columns.map((c, ci) => {
                 const isEditing = editing?.uid === t.uid && editing.col === c.id;
-                const editable = !!c.editor && !(c.leafOnly && t.summary);
+                const blocked = c.canEdit && !(c.leafOnly && t.summary) ? c.canEdit(t) : true;
+                const editable = !!c.editor && !(c.leafOnly && t.summary) && blocked === true;
                 return (
                   <div
                     key={c.id}
                     className={`cell ${c.align ?? ''}${editable ? ' editable' : ''}`}
                     style={{ width: `${width(c)}rem` }}
                     onDoubleClick={() => startEdit(t, c)}
+                    title={blocked !== true ? blocked : undefined}
                   >
                     {isEditing ? (
                       <CellEditor
                         long={c.long}
+                        options={c.editor!.type === 'select' ? c.editor!.options : undefined}
                         type={c.editor!.type}
                         value={editing.value}
                         onChange={(value) => setEditing({ ...editing, value })}
@@ -282,7 +285,8 @@ function saveWidths(w: Record<string, number>) {
 
 function CellEditor(props: {
   long?: boolean;
-  type: 'text' | 'date' | 'number';
+  options?: { value: string; label: string }[];
+  type: 'text' | 'date' | 'number' | 'select';
   value: string;
   onChange: (v: string) => void;
   onCommit: (v: string) => void;
@@ -301,6 +305,29 @@ function CellEditor(props: {
     else props.onCancel();
   };
   if (props.long) return <LongTextEditor value={props.value} onChange={props.onChange} finish={finish} />;
+  if (props.type === 'select')
+    return (
+      <select
+        autoFocus
+        className="cell-input"
+        value={props.value}
+        onChange={(e) => {
+          if (done.current) return;
+          done.current = true;
+          props.onCommit(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') finish(false);
+          if (e.key === 'Enter') finish(true);
+        }}
+        onBlur={() => finish(false)}
+      >
+        {props.options?.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    );
   return (
     <input
       ref={input}
