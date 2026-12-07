@@ -2,16 +2,16 @@ import { Icon, type IconName } from '../icons';
 
 export type Section = 'portfolio' | 'project' | 'tracking' | 'resources' | 'calendars' | 'compare' | 'risk' | 'mywork' | 'team';
 
-const ITEMS: { id: Section; label: string; icon: IconName }[] = [
-  { id: 'portfolio', label: 'Cartera', icon: 'folder' },
-  { id: 'project', label: 'Proyecto', icon: 'gantt' },
-  { id: 'tracking', label: 'Seguimiento', icon: 'target' },
-  { id: 'resources', label: 'Recursos', icon: 'user' },
-  { id: 'calendars', label: 'Calendarios', icon: 'calendar' },
-  { id: 'compare', label: 'Comparar', icon: 'compare' },
-  { id: 'risk', label: 'Riesgo', icon: 'alert' },
-  { id: 'mywork', label: 'Mi trabajo', icon: 'check' },
-  { id: 'team', label: 'Mi equipo', icon: 'users' },
+const ITEMS: { id: Section; label: string; icon: IconName; help: string }[] = [
+  { id: 'portfolio', label: 'Cartera', icon: 'folder', help: 'Abrir, crear o subir proyectos (.pod, .mpp, .xml) y recuperar trabajo sin guardar.' },
+  { id: 'project', label: 'Proyecto', icon: 'gantt', help: 'Las tareas del plan: tabla editable y diagrama de Gantt.' },
+  { id: 'tracking', label: 'Seguimiento', icon: 'target', help: 'Panel de estado: avance real frente al previsto, curva S, fases retrasadas y tareas que requieren atención.' },
+  { id: 'resources', label: 'Recursos', icon: 'user', help: 'Personas, equipos y materiales del plan: capacidad, tarifas y carga de trabajo.' },
+  { id: 'calendars', label: 'Calendarios', icon: 'calendar', help: 'Días y horas laborables del proyecto y de cada recurso: festivos, vacaciones, jornadas.' },
+  { id: 'compare', label: 'Comparar', icon: 'compare', help: 'Diferencias entre un escenario y su plan base: fin, costo, trabajo y tareas que cambian.' },
+  { id: 'risk', label: 'Riesgo', icon: 'alert', help: 'Todavía no disponible.' },
+  { id: 'mywork', label: 'Mi trabajo', icon: 'check', help: 'Todavía no disponible.' },
+  { id: 'team', label: 'Mi equipo', icon: 'users', help: 'Todavía no disponible.' },
 ];
 
 interface Props {
@@ -44,7 +44,13 @@ export function Sidebar({ section, hasProject, isScenario, onSelect }: Props) {
                 aria-current={section === it.id ? 'page' : undefined}
                 disabled={disabled}
                 onClick={() => onSelect(it.id)}
-                title={it.id === 'compare' && !isScenario ? 'Crea un escenario (Archivo → Nuevo escenario…) para compararlo con el plan' : it.label}
+                title={
+                  it.id === 'compare' && !isScenario
+                    ? `${it.help}\nPrimero crea un escenario: Archivo → Nuevo escenario…`
+                    : disabled
+                      ? `${it.help}\nAbre o crea un proyecto para usarlo.`
+                      : it.help
+                }
               >
                 <Icon name={it.icon} size={17} />
                 <span className="nav-label">{it.label}</span>

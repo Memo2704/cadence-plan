@@ -102,8 +102,8 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
       <div className="wbs-head" style={{ width: totalWidth }} role="row">
         <div className="cell num" role="columnheader">#</div>
         {columns.map((c) => (
-          <div key={c.id} className={`cell ${c.align ?? ''}`} style={{ width: `${width(c)}rem` }} role="columnheader" title={c.label}>
-            <span>{c.label}</span>
+          <div key={c.id} className={`cell ${c.align ?? ''}`} style={{ width: `${width(c)}rem` }} role="columnheader" title={c.help ? `${c.label}: ${c.help}` : c.label}>
+            <span className={c.help ? 'help-label' : undefined}>{c.label}</span>
             <span
               className="col-resize"
               role="separator"

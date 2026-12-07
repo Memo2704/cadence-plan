@@ -36,8 +36,14 @@ export function Portfolio(props: Props) {
   return (
     <div className="portfolio scroll">
       <div className="toolbar">
-        <button className="btn primary" onClick={props.onCreate}><Icon name="plus" /> Nuevo proyecto</button>
-        <button className="btn" onClick={() => upload.current?.click()}><Icon name="upload" /> Subir .pod, .mpp o .xml…</button>
+        <button className="btn primary" onClick={props.onCreate} title="Crea un proyecto vacío. Se guarda en la carpeta de proyectos al usar Archivo → Guardar."><Icon name="plus" /> Nuevo proyecto</button>
+        <button
+          className="btn"
+          onClick={() => upload.current?.click()}
+          title={'Abre un archivo de tu equipo.\n.pod: ProjectLibre / OpenProj · .mpp: Microsoft Project · .xml: Microsoft Project XML.\nSe copia a la carpeta de proyectos; el archivo original no se modifica.'}
+        >
+          <Icon name="upload" /> Subir .pod, .mpp o .xml…
+        </button>
         <input
           ref={upload}
           type="file"
@@ -66,6 +72,7 @@ export function Portfolio(props: Props) {
                   <td>
                     <button
                       className="btn"
+                      title="Borra esta copia de recuperación. No afecta a tus archivos guardados."
                       onClick={() =>
                         props.run(async () => {
                           await api.discardRecovery(f.name);
@@ -76,7 +83,7 @@ export function Portfolio(props: Props) {
                       Descartar
                     </button>
                   </td>
-                  <td><button className="btn primary" onClick={() => props.onOpenRecovery(f.name)}>Recuperar</button></td>
+                  <td><button className="btn primary" onClick={() => props.onOpenRecovery(f.name)} title="Abre la copia con los cambios que no se habían guardado.">Recuperar</button></td>
                 </tr>
               ))}
             </tbody>
@@ -126,7 +133,7 @@ export function Portfolio(props: Props) {
                   <td className="ellipsis" title={f.name}>{f.name}</td>
                   <td className="muted">{(f.size / 1024).toFixed(0)} KB</td>
                   <td />
-                  <td><button className="btn" onClick={() => props.onOpenSample(f.name)}>Abrir copia</button></td>
+                  <td><button className="btn" onClick={() => props.onOpenSample(f.name)} title="Abre una copia del ejemplo para explorarlo o practicar; el ejemplo original queda intacto.">Abrir copia</button></td>
                 </tr>
               ))}
             </tbody>

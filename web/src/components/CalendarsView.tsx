@@ -41,7 +41,7 @@ export function CalendarsView({ snapshot, version, run, mutate }: Props) {
   return (
     <div className="calendars-view">
       <div className="toolbar">
-        <label className="inline-field">
+        <label className="inline-field" title="Calendario que siguen las tareas sin recursos y los recursos basados en él: qué días y horas son laborables.">
           <span>Calendario del proyecto</span>
           <select value={list.projectCalendarKey ?? ''} onChange={(e) => mutate(() => api.setProjectCalendar(id, e.target.value))}>
             {bases.map((c) => (
@@ -49,7 +49,7 @@ export function CalendarsView({ snapshot, version, run, mutate }: Props) {
             ))}
           </select>
         </label>
-        <button className="btn" onClick={() => setCreating(true)}>+ Nuevo calendario base</button>
+        <button className="btn" onClick={() => setCreating(true)} title="Crea un calendario (p. ej. «Turno noche» o «Media jornada») copiando otro, para asignarlo al proyecto o a recursos.">+ Nuevo calendario base</button>
         <span className="muted hint">
           Los calendarios base se comparten entre los proyectos abiertos, como en la versión de escritorio. Los cambios reprograman las tareas al momento y se pueden deshacer.
         </span>
@@ -141,14 +141,14 @@ function CalendarEditor(props: {
           <h2>
             {cal.kind === 'resource' ? `Calendario de ${cal.resourceName}` : cal.name}
             {cal.kind === 'base' && (
-              <button className="btn icon small-btn" title="Renombrar" aria-label="Renombrar calendario" onClick={() => setRenaming(cal.name)}>
+              <button className="btn icon small-btn" title="Renombrar calendario" aria-label="Renombrar calendario" onClick={() => setRenaming(cal.name)}>
                 <Icon name="pencil" size={14} />
               </button>
             )}
           </h2>
         )}
         {cal.kind === 'resource' && (
-          <label className="inline-field">
+          <label className="inline-field" title="El calendario de este recurso copia la semana y los festivos de este calendario base; aquí solo se añaden sus propias excepciones (vacaciones, horario distinto).">
             <span>Basado en</span>
             <select value={baseKey} onChange={(e) => e.target.value && mutate(() => api.setResourceBaseCalendar(id, cal.resourceUid!, e.target.value))}>
               {!baseKey && <option value="">{cal.baseName === BUILT_IN ? 'Semana interna del motor (no editable)' : cal.baseName ?? '—'}</option>}
@@ -177,7 +177,7 @@ function CalendarEditor(props: {
                 <th scope="row">{d.name}</th>
                 <td>
                   <span className={`chip-state ${d.working ? 'on' : 'off'}`}>{d.working ? 'Laborable' : 'No laborable'}</span>
-                  {d.inherited && <span className="muted small"> · heredado</span>}
+                  {d.inherited && <span className="muted small help-label" title="Este día no se ha cambiado aquí: toma su horario del calendario base."> · heredado</span>}
                 </td>
                 <td className="hours-cell">{d.working ? d.hours.map((h) => `${h.start}–${h.end}`).join(', ') : '—'}</td>
                 <td>
@@ -207,7 +207,7 @@ function CalendarEditor(props: {
       <MonthView {...props} />
 
       <section className="cal-section">
-        <h3>Excepciones</h3>
+        <h3 className="help-label" title="Días concretos que no siguen la semana laboral: festivos, vacaciones o jornadas con otro horario. Tienen prioridad sobre la semana.">Excepciones</h3>
         {cal.exceptions.length === 0 && <p className="muted">Sin excepciones. Selecciona días en el mes para crear una (vacaciones, festivos, jornadas especiales).</p>}
         <ul className="exception-list">
           {cal.exceptions.map((x) => (
@@ -217,7 +217,7 @@ function CalendarEditor(props: {
                 {x.end > x.start ? ` → ${formatDate(x.end)}` : ''}
               </span>
               <span className={`chip-state ${x.working ? 'on' : 'off'}`}>{x.working ? x.hours.map((h) => `${h.start}–${h.end}`).join(', ') : 'No laborable'}</span>
-              <button className="btn" onClick={() => mutate(() => api.setDays(id, cal.key, x.start, x.end, 'default'))}>Quitar</button>
+              <button className="btn" onClick={() => mutate(() => api.setDays(id, cal.key, x.start, x.end, 'default'))} title="Elimina la excepción: esos días vuelven a seguir la semana laboral.">Quitar</button>
             </li>
           ))}
         </ul>
@@ -299,10 +299,10 @@ function MonthView({ cal, projectId: id, version, run, mutate }: Parameters<type
     <section className="cal-section">
       <div className="month-head">
         <h3>Mes</h3>
-        <button className="btn icon" aria-label="Mes anterior" onClick={() => shift(-1)}>‹</button>
+        <button className="btn icon" aria-label="Mes anterior" title="Mes anterior" onClick={() => shift(-1)}>‹</button>
         <span className="month-title">{monthFmt.format(month)}</span>
-        <button className="btn icon" aria-label="Mes siguiente" onClick={() => shift(1)}>›</button>
-        <button className="btn" onClick={() => setMonth(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1))}>Hoy</button>
+        <button className="btn icon" aria-label="Mes siguiente" title="Mes siguiente" onClick={() => shift(1)}>›</button>
+        <button className="btn" onClick={() => setMonth(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1))} title="Volver al mes actual.">Hoy</button>
         <span className="muted small">Clic para elegir un día; clic en otro día (o Mayús+clic) para un rango.</span>
       </div>
       <div className="month-grid" role="grid" aria-label={`Días de ${monthFmt.format(month)}`}>

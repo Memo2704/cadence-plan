@@ -88,7 +88,7 @@ export function PrintReport({ snapshot, onClose }: { snapshot: Snapshot; onClose
             <Icon name="close" />
           </button>
         </header>
-        <label className="field">
+        <label className="field" title="Cuántos niveles de la estructura entran en el Gantt simplificado. Con muchas tareas, «Solo fases» da una página fácil de leer.">
           <span>Detalle del cronograma</span>
           <select value={opt.depth} onChange={(e) => set({ depth: Number(e.target.value) })}>
             <option value={1}>Solo fases (primer nivel)</option>
@@ -108,7 +108,7 @@ export function PrintReport({ snapshot, onClose }: { snapshot: Snapshot; onClose
             <input type="checkbox" checked={opt.baseline} onChange={(e) => set({ baseline: e.target.checked })} /> Mostrar la línea base
           </label>
         )}
-        <label className="field">
+        <label className="field" title="Tabla con las tareas (fechas, duración, avance, recursos) que va después del cronograma.">
           <span>Plan detallado</span>
           <select value={opt.detail} onChange={(e) => set({ detail: e.target.value as Options['detail'] })}>
             <option value="all">Todas las tareas</option>

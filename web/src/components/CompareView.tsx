@@ -51,9 +51,13 @@ export function CompareView({ snapshot, version, run, onShowGantt, onAdopt, onDi
           <span className="muted">comparado con «{cmp.baseName}»</span>
         </div>
         <div className="toolbar-group">
-          <button className="btn" onClick={onShowGantt}><Icon name="gantt" /> Ver en el Gantt</button>
-          <button className="btn danger" onClick={onDiscard}>{discardLabel ?? 'Descartar escenario'}</button>
-          <button className="btn primary" onClick={onAdopt}>{adoptLabel ?? 'Adoptar como plan'}</button>
+          <button className="btn" onClick={onShowGantt} title="Abre el escenario en el Gantt con las fechas del plan original dibujadas como contorno, para ver qué se mueve."><Icon name="gantt" /> Ver en el Gantt</button>
+          <button className="btn danger" onClick={onDiscard} title="Cierra el escenario sin tocar el plan original.">{discardLabel ?? 'Descartar escenario'}</button>
+          <button className="btn primary" onClick={onAdopt} title={
+              adoptLabel
+                ? 'Aplica estos cambios al plan en un solo paso, que se puede deshacer con Ctrl+Z.'
+                : 'El escenario pasa a ser el plan: toma su nombre y su archivo, y el plan anterior se cierra. Nada se escribe en disco hasta que guardes.'
+            }>{adoptLabel ?? 'Adoptar como plan'}</button>
         </div>
       </div>
 

@@ -73,7 +73,7 @@ export function TrackingView({ snapshot, version, run, mutate, onOpenTask }: Pro
   return (
     <div className="tracking scroll">
       <div className="toolbar tracking-bar">
-        <label className="inline-field">
+        <label className="inline-field" title="El día al que se refiere el seguimiento («a fecha de…»). Lo que debería estar hecho y lo que está vencido se mide hasta esta fecha. Normalmente es hoy o el último día con avance registrado.">
           <span>Fecha de estado</span>
           <input
             type="date"
@@ -91,15 +91,20 @@ export function TrackingView({ snapshot, version, run, mutate, onOpenTask }: Pro
       </div>
 
       <section className="tiles" aria-label="Indicadores">
-        <Tile label="Avance real" value={pct(actual)} sub={`Esperado a la fecha: ${pct(plannedToDate)}${hasBaseline ? ' (línea base)' : ''}`} />
+        <Tile
+          label="Avance real"
+          help="Cuánto del proyecto está hecho, según el % completado de cada tarea, pesado por sus horas. «Esperado» es cuánto debería estar hecho a la fecha de estado según el plan."
+          value={pct(actual)} sub={`Esperado a la fecha: ${pct(plannedToDate)}${hasBaseline ? ' (línea base)' : ''}`} />
         <Tile
           label="Índice de plazo"
+          help={'Avance real dividido por el esperado a la fecha.\n1,00 = al día · menos de 1 = atrasado (0,80 = se hizo el 80 % de lo previsto) · más de 1 = adelantado.'}
           value={index == null ? '—' : index.toFixed(2)}
           status={indexStatus}
           sub={index == null ? 'Aún no debería haber avance' : `Real ÷ esperado${data?.spi != null ? ` · SPI por costo ${data.spi.toFixed(2)}` : ''}`}
         />
         <Tile
           label="Fin previsto"
+          help="Fecha en que terminará el proyecto según el plan actual, comparada con la de la línea base (el plan aprobado)."
           value={formatDate(p.finish)}
           status={finishSlip == null ? 'neutral' : finishSlip <= 0 ? 'good' : finishSlip <= 5 ? 'warning' : 'critical'}
           statusText={finishSlip == null ? undefined : finishSlip <= 0 ? 'En fecha' : `${finishSlip} d tarde`}
@@ -107,13 +112,14 @@ export function TrackingView({ snapshot, version, run, mutate, onOpenTask }: Pro
         />
         <Tile
           label="Vencidas sin terminar"
+          help="Tareas cuyo fin ya pasó (antes de la fecha de estado) y que no están al 100 %. Pueden estar atrasadas o tener el avance sin actualizar."
           value={String(overdue.length)}
           status={overdue.length ? 'critical' : 'good'}
           statusText={overdue.length ? 'Revisar' : 'Ninguna'}
           sub={`${lateStart.length} deberían haber empezado`}
         />
-        <Tile label="Trabajo" value={data ? hours(data.actualWork) : '—'} sub={data ? `de ${hours(data.totalWork)} planificadas` : ''} />
-        {data?.cpi != null && <Tile label="Índice de costo (CPI)" value={data.cpi.toFixed(2)} sub="Valor ganado ÷ costo real" />}
+        <Tile label="Trabajo" help="Horas ya trabajadas (según el avance registrado) frente al total de horas del plan." value={data ? hours(data.actualWork) : '—'} sub={data ? `de ${hours(data.totalWork)} planificadas` : ''} />
+        {data?.cpi != null && <Tile label="Índice de costo (CPI)" help={'Valor del trabajo hecho dividido por lo que costó.\n1,00 = según presupuesto · menos de 1 = gastando más de lo previsto.'} value={data.cpi.toFixed(2)} sub="Valor ganado ÷ costo real" />}
       </section>
 
       {data && useWork && <SCurve data={data} />}
@@ -130,12 +136,12 @@ export function TrackingView({ snapshot, version, run, mutate, onOpenTask }: Pro
   );
 }
 
-function Tile(props: { label: string; value: string; sub?: string; status?: Status; statusText?: string }) {
+function Tile(props: { label: string; help?: string; value: string; sub?: string; status?: Status; statusText?: string }) {
   const status = props.status ?? 'neutral';
   const icon = STATUS_ICON[status];
   return (
     <div className="tile">
-      <span className="tile-label">{props.label}</span>
+      <span className={`tile-label${props.help ? ' help-label' : ''}`} title={props.help} tabIndex={props.help ? 0 : undefined}>{props.label}</span>
       <span className="tile-value">{props.value}</span>
       {status !== 'neutral' && (
         <span className={`status-chip ${status}`}>
@@ -215,7 +221,9 @@ function SCurve({ data }: { data: Tracking }) {
   return (
     <section className="tracking-card">
       <header className="card-head">
-        <h3>Curva S · trabajo acumulado</h3>
+        <h3 className="help-label" title={'Horas de trabajo acumuladas a lo largo del tiempo: cómo debería avanzar el proyecto y cómo avanza.\nSi la línea «Real» queda por debajo de la del plan en la fecha de estado, el proyecto va atrasado.'}>
+          Curva S · trabajo acumulado
+        </h3>
         <div className="legend" aria-label="Leyenda">
           {SERIES.filter((s) => s.key !== 'baseline' || hasBaseline).map((s) => (
             <span key={s.key}>
@@ -313,7 +321,7 @@ function Phases({ snapshot, status, weight, onOpenTask }: { snapshot: Snapshot; 
   return (
     <section className="tracking-card">
       <header className="card-head">
-        <h3>Avance por fase</h3>
+        <h3 className="help-label" title="Cada fase (tarea resumen de primer nivel) con su avance real y una marca en lo que debería llevar hecho a la fecha de estado. Desvío: días que su fin se aparta de la línea base.">Avance por fase</h3>
         <div className="legend">
           <span><i className="key s3" /> Real</span>
           <span><i className="key tick-key" /> Esperado a la fecha</span>
@@ -395,7 +403,7 @@ function TaskList(props: {
             const late = !props.milestones && props.date(t) < props.status ? days(props.status - props.date(t)) : null;
             return (
               <li key={t.uid}>
-                <button className="task-link" onClick={() => props.onOpen(t.uid)} title="Abrir en el proyecto">
+                <button className="task-link" onClick={() => props.onOpen(t.uid)} title="Abrir esta tarea en la vista Proyecto">
                   <span className="task-id">{t.id}</span>
                   <span className="task-name">{t.name}</span>
                   <span className="task-meta">

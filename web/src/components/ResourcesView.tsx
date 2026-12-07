@@ -20,18 +20,19 @@ interface Col {
   get: (r: Resource) => string;
   editable?: boolean;
   align?: 'right';
+  help?: string;
 }
 
 const COLS: Col[] = [
-  { id: 'name', label: 'Nombre', width: 12, get: (r) => r.name, editable: true },
-  { id: 'initials', label: 'Iniciales', width: 5, get: (r) => r.initials ?? '', editable: true },
-  { id: 'type', label: 'Tipo', width: 6, get: (r) => (r.type === 'material' ? 'Material' : 'Trabajo') },
-  { id: 'group', label: 'Grupo', width: 8, get: (r) => r.group ?? '', editable: true },
-  { id: 'maxUnits', label: 'Capacidad máx.', width: 7, get: (r) => percent(r.maxUnits), editable: true, align: 'right' },
-  { id: 'standardRate', label: 'Tasa estándar', width: 8, get: (r) => r.standardRateText ?? '', editable: true, align: 'right' },
-  { id: 'costPerUse', label: 'Costo/uso', width: 7, get: (r) => r.costPerUseText ?? '', editable: true, align: 'right' },
-  { id: 'work', label: 'Trabajo', width: 6.5, get: (r) => hours(r.workHours), align: 'right' },
-  { id: 'cost', label: 'Costo', width: 7.5, get: (r) => money(r.cost), align: 'right' },
+  { id: 'name', label: 'Nombre', width: 12, get: (r) => r.name, editable: true, help: 'Nombre de la persona, equipo o material. Es el que se usa en la columna Recursos de las tareas.' },
+  { id: 'initials', label: 'Iniciales', width: 5, get: (r) => r.initials ?? '', editable: true, help: 'Abreviatura opcional del nombre.' },
+  { id: 'type', label: 'Tipo', width: 6, get: (r) => (r.type === 'material' ? 'Material' : 'Trabajo'), help: 'Trabajo: personas o equipos que aportan horas y tienen calendario. Material: consumibles que se cuentan por cantidad (no se sobreasignan).' },
+  { id: 'group', label: 'Grupo', width: 8, get: (r) => r.group ?? '', editable: true, help: 'Equipo o departamento, libre. Sirve para agrupar y filtrar.' },
+  { id: 'maxUnits', label: 'Capacidad máx.', width: 7, get: (r) => percent(r.maxUnits), editable: true, align: 'right', help: 'Cuánto puede trabajar a la vez: 100 % = una persona a jornada completa, 50 % = media jornada, 300 % = un equipo de tres. Por encima de esto el recurso queda sobreasignado.' },
+  { id: 'standardRate', label: 'Tasa estándar', width: 8, get: (r) => r.standardRateText ?? '', editable: true, align: 'right', help: 'Precio por hora de trabajo, p. ej. «$25/hora». Con él se calcula el costo de las tareas.' },
+  { id: 'costPerUse', label: 'Costo/uso', width: 7, get: (r) => r.costPerUseText ?? '', editable: true, align: 'right', help: 'Costo fijo que se suma cada vez que el recurso se asigna a una tarea, además de las horas (p. ej. un traslado).' },
+  { id: 'work', label: 'Trabajo', width: 6.5, get: (r) => hours(r.workHours), align: 'right', help: 'Horas asignadas en total, sumando todas sus tareas.' },
+  { id: 'cost', label: 'Costo', width: 7.5, get: (r) => money(r.cost), align: 'right', help: 'Costo total del recurso en el proyecto: horas por tasa, más los costos por uso.' },
 ];
 
 export function ResourcesView({ snapshot, version, onAdd, onDelete, onEdit }: Props) {
@@ -56,8 +57,8 @@ export function ResourcesView({ snapshot, version, onAdd, onDelete, onEdit }: Pr
   return (
     <div className="resources-view">
       <div className="toolbar">
-        <button className="btn" onClick={onAdd}><Icon name="plus" /> Recurso</button>
-        <button className="btn" disabled={selected == null} onClick={() => selected != null && onDelete(selected)}>
+        <button className="btn" onClick={onAdd} title="Añade un recurso nuevo (persona, equipo o material) al proyecto."><Icon name="plus" /> Recurso</button>
+        <button className="btn" disabled={selected == null} onClick={() => selected != null && onDelete(selected)} title="Elimina el recurso seleccionado y lo quita de sus tareas. Se puede deshacer con Ctrl+Z.">
           <Icon name="trash" /> Eliminar
         </button>
         <span className="muted hint">Doble clic para editar. Las tasas y capacidades usan el formato del motor (p. ej. «50 %», «$25/hora»).</span>
@@ -66,7 +67,9 @@ export function ResourcesView({ snapshot, version, onAdd, onDelete, onEdit }: Pr
         <div className="wbs-head static" style={{ width }} role="row">
           <div className="cell num">#</div>
           {COLS.map((c) => (
-            <div key={c.id} className={`cell ${c.align ?? ''}`} style={{ width: `${c.width}rem` }} role="columnheader">{c.label}</div>
+            <div key={c.id} className={`cell ${c.align ?? ''}`} style={{ width: `${c.width}rem` }} role="columnheader" title={c.help ? `${c.label}: ${c.help}` : undefined}>
+              <span className={c.help ? 'help-label' : undefined}>{c.label}</span>
+            </div>
           ))}
         </div>
         {snapshot.resources.length === 0 && <div className="empty">Sin recursos. Usa «Recurso» para crear uno.</div>}

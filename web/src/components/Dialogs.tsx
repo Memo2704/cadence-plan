@@ -65,8 +65,8 @@ export function ProjectInfoDialog(props: { project: ProjectInfo; onSave: (change
           Inicio
           <input type="date" value={start} onChange={(e) => setStart(e.target.value)} required />
         </label>
-        <label>
-          Fecha de estado
+        <label title="El día al que se refiere el seguimiento: el avance esperado y las tareas vencidas se miden hasta esta fecha. Vacío = hoy.">
+          <span className="help-label">Fecha de estado</span>
           <input type="date" value={statusDate} onChange={(e) => setStatusDate(e.target.value)} />
         </label>
       </div>
@@ -155,6 +155,8 @@ export function AssignDialog(props: {
                   value={picks[r.uid]?.units ?? '100'}
                   disabled={!picks[r.uid]?.checked}
                   aria-label={`Unidades de ${r.name} (%)`}
+                  title="Dedicación a esta tarea: 100 % = jornada completa, 50 % = media jornada."
+
                   onChange={(e) => set(r, { units: e.target.value })}
                 />
                 %
@@ -301,6 +303,8 @@ export function ScenarioDialog(props: {
                   value={rows[r.uid].units}
                   disabled={rows[r.uid].action !== 'keep'}
                   aria-label={`Capacidad de ${r.name} (%)`}
+                  title="Capacidad del recurso en el escenario: 100 % = una persona a jornada completa, 200 % = dos personas."
+
                   onChange={(e) => set(r.uid, { units: e.target.value })}
                 />
                 %
@@ -318,7 +322,7 @@ export function ScenarioDialog(props: {
       ) : (
         <p className="muted">El plan no tiene recursos de trabajo; el escenario será una copia exacta.</p>
       )}
-      <label className="check-row">
+      <label className="check-row" title="Retrasa las tareas que hagan falta para que ningún recurso tenga más trabajo que horas disponibles. Así ves el fin realista del escenario.">
         <input type="checkbox" checked={level} onChange={(e) => setLevel(e.target.checked)} />
         Redistribuir automáticamente para que nadie quede sobreasignado
       </label>

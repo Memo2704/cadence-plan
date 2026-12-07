@@ -45,6 +45,13 @@ interface Drag {
 const HEAD = 52;
 const BAR_H = 14;
 
+const LINK_TYPE: Record<string, string> = {
+  FS: 'Fin → Comienzo: la segunda empieza cuando termina la primera',
+  SS: 'Comienzo → Comienzo: empiezan a la vez',
+  FF: 'Fin → Fin: terminan a la vez',
+  SF: 'Comienzo → Fin: la segunda termina cuando empieza la primera',
+};
+
 export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref) {
   const { rows, scale, scrollTop, viewportHeight, selected } = props;
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -93,9 +100,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
     return (
       <g key={`${p.uid}-${s.uid}`} className="link-group" onClick={() => props.onLinkClick(p.uid, s.uid)}>
         <path className="link" d={d} markerEnd="url(#arrow)" />
-        <path className="link-hit" d={d}>
-          <title>{`${p.id} → ${s.id} (${type}). Clic para editar`}</title>
-        </path>
+        <path className="link-hit" d={d} data-tip={`${p.id}. ${p.name} → ${s.id}. ${s.name}\n${LINK_TYPE[type] ?? type}\nClic para cambiar el tipo, añadir una demora o eliminar el vínculo`} />
       </g>
     );
   }
@@ -185,10 +190,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
           return r.kind === 'task' && selected.has(r.task.uid) ? <rect key={`sel${r.key}`} x={0} y={y} width={scale.width} height={ROW_H} className="row-selected" /> : null;
         })}
         {today > scale.t0 && today < scale.t1 && (
-          <g>
-            <line x1={scale.x(today)} x2={scale.x(today)} y1={0} y2={height} className="today" />
-            <title>Hoy · {formatDate(today)}</title>
-          </g>
+          <line x1={scale.x(today)} x2={scale.x(today)} y1={0} y2={height} className="today" data-tip={`Hoy · ${formatDate(today)}`} />
         )}
         <g>{links}</g>
         {rows.slice(first, last).map((r, i) => {
@@ -215,45 +217,65 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
           const w = Math.max(3, x2 - x1);
           const by = y + (ROW_H - BAR_H) / 2;
           const label = props.showBaseline ? '' : t.resourceNames ?? '';
-          const tip = `${t.name}\n${formatDate(t.start)} → ${formatDate(t.finish)}${t.durationText ? ` (${t.durationText})` : ''}`;
+          const tip = [
+            `${t.id}. ${t.name}`,
+            `${formatDate(t.start)} → ${formatDate(t.finish)}${t.durationText ? ` (${t.durationText})` : ''}`,
+            t.summary ? 'Fase: sus fechas salen de las tareas que contiene' : t.milestone ? 'Hito' : `${Math.round(t.percentComplete * 100)} % completado`,
+            t.resourceNames ? `Recursos: ${t.resourceNames}` : '',
+            t.critical ? 'En la ruta crítica: si se retrasa, se retrasa el fin del proyecto' : '',
+            t.summary ? '' : 'Arrastra la barra para moverla o su extremo derecho para cambiar la duración',
+          ]
+            .filter(Boolean)
+            .join('\n');
           const g = props.ghost?.get(t.uid);
           return (
             <g key={r.key} className={`task${t.critical ? ' critical' : ''}${selected.has(t.uid) ? ' selected' : ''}${r.context ? ' context' : ''}${g === 'added' ? ' added' : ''}`}>
               {g && g !== 'added' && (
-                <rect x={scale.x(g.start)} y={by - 3} width={Math.max(3, scale.x(g.finish) - scale.x(g.start))} height={BAR_H + 6} rx={5} className="bar-ghost">
-                  <title>{`Plan base: ${formatDate(g.start)} → ${formatDate(g.finish)}`}</title>
-                </rect>
+                <rect
+                  x={scale.x(g.start)}
+                  y={by - 3}
+                  width={Math.max(3, scale.x(g.finish) - scale.x(g.start))}
+                  height={BAR_H + 6}
+                  rx={5}
+                  className="bar-ghost"
+                  data-tip={`Fechas en el plan original: ${formatDate(g.start)} → ${formatDate(g.finish)}`}
+                />
               )}
               {g === 'added' && <rect x={x1 - 3} y={by - 3} width={w + 6} height={BAR_H + 6} rx={6} className="bar-added" />}
               {props.showBaseline && t.baselineStart && t.baselineFinish && (
-                <rect x={scale.x(t.baselineStart)} y={by + BAR_H + 1} width={Math.max(2, scale.x(t.baselineFinish) - scale.x(t.baselineStart))} height={4} rx={2} className="bar-baseline" />
+                <rect
+                  x={scale.x(t.baselineStart)}
+                  y={by + BAR_H + 1}
+                  width={Math.max(2, scale.x(t.baselineFinish) - scale.x(t.baselineStart))}
+                  height={4}
+                  rx={2}
+                  className="bar-baseline"
+                  data-tip={`Línea base: ${formatDate(t.baselineStart)} → ${formatDate(t.baselineFinish)}`}
+                />
               )}
               {t.milestone ? (
                 <path
                   d={`M${x1},${by - 1} l8,8 l-8,8 l-8,-8 z`}
                   className="milestone"
+                  data-tip={tip}
                   onPointerDown={(e) => onPointerDown(e, t)}
                   onPointerMove={onPointerMove}
                   onPointerUp={() => onPointerUp(t)}
-                >
-                  <title>{tip}</title>
-                </path>
+                />
               ) : t.summary ? (
                 <path
                   d={`M${x1},${by + 2} H${x1 + w} V${by + 12} l-5,-5 H${x1 + 5} l-5,5 z`}
                   className="summary-bar"
+                  data-tip={tip}
                   onPointerDown={(e) => onPointerDown(e, t)}
-                >
-                  <title>{tip}</title>
-                </path>
+                />
               ) : (
-                <g onPointerDown={(e) => onPointerDown(e, t)} onPointerMove={onPointerMove} onPointerUp={() => onPointerUp(t)} className="bar-group">
+                <g onPointerDown={(e) => onPointerDown(e, t)} onPointerMove={onPointerMove} onPointerUp={() => onPointerUp(t)} className="bar-group" data-tip={tip}>
                   <rect x={x1} y={by} width={w} height={BAR_H} rx={BAR_H / 2} className="bar" />
                   {t.percentComplete > 0 && (
                     <rect x={x1} y={by} width={w * Math.min(1, t.percentComplete)} height={BAR_H} rx={BAR_H / 2} className="bar-progress" />
                   )}
                   <rect x={x1 + w - 6} y={by} width={8} height={BAR_H} className="bar-handle" />
-                  <title>{tip}</title>
                 </g>
               )}
               {!t.summary && (
@@ -262,12 +284,11 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
                   cy={y + ROW_H / 2}
                   r={5}
                   className="link-handle"
+                  data-tip="Arrastra este punto hasta otra tarea para vincularlas: la otra empezará cuando esta termine."
                   onPointerDown={(e) => startLink(e, t)}
                   onPointerMove={moveLink}
                   onPointerUp={endLink}
-                >
-                  <title>Arrastra hasta otra tarea para vincularlas (fin → comienzo)</title>
-                </circle>
+                />
               )}
               {label && scale.pxPerDay >= 4 && (
                 <text x={x2 + (t.milestone ? 24 : 17)} y={y + ROW_H / 2 + 4} className="bar-label">{label}</text>

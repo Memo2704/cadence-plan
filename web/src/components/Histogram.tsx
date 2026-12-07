@@ -43,11 +43,10 @@ export function Histogram({ projectId, resourceUid, scale, version, height, axis
         const over = b.workHours > b.capacityHours + 1e-6;
         const okH = Math.min(b.workHours, b.capacityHours);
         return (
-          <g key={i}>
+          <g key={i} data-tip={`${formatDate(b.start)}: ${hours(b.workHours)} de trabajo, ${hours(b.capacityHours)} disponibles${over ? '\nSobreasignado: más trabajo que horas disponibles' : ''}`}>
             {b.capacityHours > 0 && <line x1={x1} x2={x1 + w} y1={y(b.capacityHours)} y2={y(b.capacityHours)} className="capacity" />}
             {okH > 0 && <rect x={x1} y={y(okH)} width={w} height={y(0) - y(okH)} className="load" />}
             {over && <rect x={x1} y={y(b.workHours)} width={w} height={y(okH) - y(b.workHours)} className="overload" />}
-            <title>{`${formatDate(b.start)}: ${hours(b.workHours)} de ${hours(b.capacityHours)} disponibles${over ? ' — sobreasignado' : ''}`}</title>
           </g>
         );
       })}

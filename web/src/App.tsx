@@ -5,6 +5,7 @@ import { AssistantPanel, type AssistantState, emptyAssistant } from './component
 import { CalendarsView } from './components/CalendarsView';
 import { PrintReport } from './components/PrintReport';
 import { TrackingView } from './components/TrackingView';
+import { Tooltips } from './components/Tooltips';
 import { CompareView } from './components/CompareView';
 import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
 import { JiraImportDialog, SettingsDialog } from './components/Integrations';
@@ -232,6 +233,7 @@ export function App() {
 
   return (
     <div className="app">
+      <Tooltips />
       <Sidebar section={section} hasProject={!!snapshot} isScenario={!!snapshot?.project.scenarioOf} onSelect={setSection} />
       <div className="main">
         <header className="topbar">
@@ -264,11 +266,13 @@ export function App() {
                 </button>
               )}
               <span className="muted meta">
-                <button className="link-btn" onClick={() => setInfoOpen(true)} title="Información del proyecto (inicio, responsable, notas)">
+                <button className="link-btn" onClick={() => setInfoOpen(true)} title="Inicio y fin del proyecto. Clic para ver o cambiar la información del proyecto: fecha de inicio, fecha de estado, responsable y notas.">
                   {formatDate(snapshot.project.start)} → {formatDate(snapshot.project.finish)}
                 </button>{' '}
                 · {snapshot.tasks.length} tareas · {snapshot.project.file ?? 'sin guardar'}
-                {snapshot.project.dirty && <span className="dot" title="Cambios sin guardar" aria-label="Cambios sin guardar" />}
+                {snapshot.project.dirty && (
+                  <span className="dot" title="Hay cambios sin guardar en el archivo. Se guardan copias de recuperación cada minuto, pero para conservarlos usa Guardar." aria-label="Cambios sin guardar" />
+                )}
               </span>
             </div>
           ) : (
@@ -298,23 +302,31 @@ export function App() {
                 </button>
               </div>
             )}
-            {snapshot && <button className="btn primary" onClick={() => save()}>Guardar</button>}
+            {snapshot && (
+              <button
+                className="btn primary"
+                onClick={() => save()}
+                title={snapshot.project.file ? `Guarda los cambios en ${snapshot.project.file} (carpeta de proyectos)` : 'Guarda el proyecto como .pod en la carpeta de proyectos'}
+              >
+                Guardar
+              </button>
+            )}
             <button
               className={`btn ${assistantOpen ? 'active' : ''}`}
               onClick={() => setAssistantOpen(!assistantOpen)}
               aria-pressed={assistantOpen}
-              title="Asistente de planificación: pide cambios al plan con tus palabras"
+              title={'Asistente de planificación: pide cambios al plan con tus palabras (por ejemplo, «asigna estas tareas a Ana en enero»).\nPrepara una propuesta en una copia; nada cambia hasta que la apliques.'}
             >
               <Icon name="sparkle" /> Asistente{assistant.session && assistant.changes.length > 0 && <span className="dot" aria-label="Propuesta pendiente" />}
             </button>
-            <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Ajustes de integraciones" title="Ajustes de integraciones (Jira, asistente)">
+            <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Ajustes de integraciones" title="Ajustes: conexión con Jira (solo lectura) y con el modelo del asistente. Los tokens se guardan solo en este equipo.">
               <Icon name="sliders" />
             </button>
             <button
               className="btn icon"
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
               aria-label={theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}
-              title={theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}
+              title={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
             >
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
             </button>
@@ -554,10 +566,11 @@ function FileMenu(props: {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
-  const item = (label: string, action: () => void, needsProject = true, hint?: string, enabled = true) => (
+  const item = (label: string, action: () => void, needsProject = true, hint?: string, enabled = true, help?: string) => (
     <button
       role="menuitem"
       className="menu-item"
+      title={help}
       disabled={(needsProject && !props.hasProject) || !enabled}
       onClick={() => {
         setOpen(false);
@@ -573,24 +586,24 @@ function FileMenu(props: {
       <button className="btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>Archivo <Icon name="chevronDown" size={14} /></button>
       {open && (
         <div className="menu" role="menu">
-          {item('Nuevo proyecto', props.onNew, false)}
-          {item('Abrir…', props.onOpen, false)}
+          {item('Nuevo proyecto', props.onNew, false, undefined, true, 'Crea un proyecto vacío que empieza hoy.')}
+          {item('Abrir…', props.onOpen, false, undefined, true, 'Va a la Cartera: proyectos de la carpeta, ejemplos y subir un archivo .pod, .mpp o .xml.')}
           <hr />
-          {item('Información del proyecto…', props.onInfo)}
-          {item('Nuevo escenario…', props.onScenario)}
-          {item('Importar de Jira…', props.onJira)}
+          {item('Información del proyecto…', props.onInfo, true, undefined, true, 'Nombre, fecha de inicio, fecha de estado (la fecha a la que se mide el avance), responsable y notas.')}
+          {item('Nuevo escenario…', props.onScenario, true, undefined, true, 'Una copia del plan para probar cambios de recursos («¿y si Ana no está en marzo?») sin tocar el original, y compararla con él.')}
+          {item('Importar de Jira…', props.onJira, true, undefined, true, 'Trae incidencias de Jira como tareas, con vista previa. Solo lee de Jira: nunca crea ni cambia nada allí.')}
           <hr />
-          {item('Guardar', props.onSave, true, '.pod')}
-          {item('Guardar como…', props.onSaveAs)}
-          {item('Descargar .pod', props.onDownload)}
-          {item('Exportar a PDF…', props.onReport, true, 'informe')}
-          {item('Exportar MS Project XML', props.onExport)}
+          {item('Guardar', props.onSave, true, '.pod', true, 'Guarda en la carpeta de proyectos, en formato .pod (el de ProjectLibre).')}
+          {item('Guardar como…', props.onSaveAs, true, undefined, true, 'Guarda una copia con otro nombre en la carpeta de proyectos.')}
+          {item('Descargar .pod', props.onDownload, true, undefined, true, 'Descarga el archivo a tu equipo, por ejemplo para enviarlo. No cuenta como guardar.')}
+          {item('Exportar a PDF…', props.onReport, true, 'informe', true, 'Informe imprimible con cifras clave, cronograma simplificado, hitos y plan detallado.')}
+          {item('Exportar MS Project XML', props.onExport, true, undefined, true, 'Descarga el plan en el formato XML de Microsoft Project, para abrirlo en MS Project u otras herramientas.')}
           <hr />
           {item(props.undoLabel ? `Deshacer: ${props.undoLabel}` : 'Deshacer', props.onUndo, true, 'Ctrl+Z', !!props.undoLabel)}
           {item(props.redoLabel ? `Rehacer: ${props.redoLabel}` : 'Rehacer', props.onRedo, true, 'Ctrl+Y', !!props.redoLabel)}
           <hr />
-          {item('Recalcular', props.onRecalculate)}
-          {item('Cerrar proyecto', props.onClose)}
+          {item('Recalcular', props.onRecalculate, true, undefined, true, 'Vuelve a calcular todas las fechas del plan. Normalmente no hace falta: el plan se recalcula con cada cambio.')}
+          {item('Cerrar proyecto', props.onClose, true, undefined, true, 'Cierra el proyecto. Si hay cambios sin guardar, pregunta antes.')}
         </div>
       )}
     </div>

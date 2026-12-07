@@ -118,7 +118,7 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
       </fieldset>
       <fieldset className="settings-group">
         <legend>Asistente de planificación · API compatible con OpenAI</legend>
-        <label>
+        <label title="Dirección de una API compatible con OpenAI (por ejemplo la de GitHub Models o la de tu empresa). Se le añade /chat/completions.">
           Dirección base
           <input value={aiUrl} onChange={(e) => setAiUrl(e.target.value)} placeholder="https://…/v1 (se añade /chat/completions)" inputMode="url" />
         </label>
@@ -237,7 +237,7 @@ export function JiraImportDialog(props: {
         así que importar de nuevo actualiza en lugar de duplicar. Todo se deshace con un solo Ctrl+Z.
       </p>
       <div className="jira-query">
-        <label className="grow">
+        <label className="grow" title="Consulta en el lenguaje de búsqueda de Jira (JQL), la misma que en su buscador avanzado. Ejemplo: project = WEB AND sprint in openSprints()">
           Consulta JQL
           <input
             autoFocus
@@ -251,7 +251,7 @@ export function JiraImportDialog(props: {
             }}
           />
         </label>
-        <label className="narrow">
+        <label className="narrow" title="Número máximo de incidencias que se traen (hasta 500).">
           Máximo
           <input type="number" min={1} max={500} value={max} onChange={(e) => setMax(Number(e.target.value) || 200)} />
         </label>
@@ -311,11 +311,11 @@ export function JiraImportDialog(props: {
 
       {items && items.length > 0 && (
         <div className="jira-options">
-          <label>
+          <label title="Nombre de una fase del plan donde colocar las tareas nuevas. Si no existe, se crea. Vacío: se añaden al final del plan.">
             Tareas nuevas bajo la tarea resumen
             <input value={group} onChange={(e) => setGroup(e.target.value)} placeholder="(vacío: al final del plan)" />
           </label>
-          <label className="check-row">
+          <label className="check-row" title="Si el responsable de una incidencia no existe como recurso en el plan, se crea con su nombre y se le asigna la tarea.">
             <input type="checkbox" checked={createResources} onChange={(e) => setCreateResources(e.target.checked)} />
             Crear los responsables que no existan como recursos
           </label>
