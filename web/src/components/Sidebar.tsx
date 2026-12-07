@@ -1,10 +1,11 @@
 import { Icon, type IconName } from '../icons';
 
-export type Section = 'portfolio' | 'project' | 'resources' | 'calendars' | 'compare' | 'risk' | 'mywork' | 'team';
+export type Section = 'portfolio' | 'project' | 'tracking' | 'resources' | 'calendars' | 'compare' | 'risk' | 'mywork' | 'team';
 
 const ITEMS: { id: Section; label: string; icon: IconName }[] = [
   { id: 'portfolio', label: 'Cartera', icon: 'folder' },
   { id: 'project', label: 'Proyecto', icon: 'gantt' },
+  { id: 'tracking', label: 'Seguimiento', icon: 'target' },
   { id: 'resources', label: 'Recursos', icon: 'user' },
   { id: 'calendars', label: 'Calendarios', icon: 'calendar' },
   { id: 'compare', label: 'Comparar', icon: 'compare' },
@@ -35,7 +36,7 @@ export function Sidebar({ section, hasProject, isScenario, onSelect }: Props) {
       <ul>
         {ITEMS.map((it) => {
           const disabled =
-            (!hasProject && (it.id === 'project' || it.id === 'resources' || it.id === 'calendars')) || (it.id === 'compare' && !isScenario);
+            (!hasProject && (it.id === 'project' || it.id === 'tracking' || it.id === 'resources' || it.id === 'calendars')) || (it.id === 'compare' && !isScenario);
           return (
             <li key={it.id}>
               <button

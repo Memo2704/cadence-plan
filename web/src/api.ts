@@ -102,6 +102,32 @@ export interface Snapshot {
   focus: number[] | null;
 }
 
+/** Cumulative work in hours at date; actual is null after the status date. */
+export interface TrackingPoint {
+  date: number;
+  planned: number;
+  baseline: number;
+  actual: number | null;
+}
+
+/** Tracking dashboard figures from the engine (work in hours; earned value is cost based). */
+export interface Tracking {
+  statusDate: number;
+  totalWork: number;
+  baselineWork: number;
+  actualWork: number;
+  plannedToDate: number;
+  baselineToDate: number;
+  bcws: number;
+  bcwp: number;
+  acwp: number;
+  spi: number | null;
+  cpi: number | null;
+  /** the file's baseline has dates but no work per period: its curve is estimated from the dates */
+  baselineEstimated: boolean;
+  curve: TrackingPoint[];
+}
+
 export interface Bucket {
   start: number;
   end: number;
@@ -353,6 +379,7 @@ export const api = {
   view: (id: string, filter: string, group: string) =>
     request<ViewResult>('GET', `${p(id)}/view?filter=${encodeURIComponent(filter)}&group=${encodeURIComponent(group)}`),
 
+  tracking: (id: string) => request<Tracking>('GET', `${p(id)}/tracking`),
   calendars: (id: string) => request<CalendarList>('GET', `${p(id)}/calendars`),
   calendarDays: (id: string, key: string, start: number, end: number) =>
     request<CalendarDay[]>('GET', `${p(id)}/calendars/${encodeURIComponent(key)}/days?start=${start}&end=${end}`),

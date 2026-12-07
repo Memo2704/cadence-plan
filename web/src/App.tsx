@@ -4,6 +4,7 @@ import { api, type IntegrationSettings, type ProjectInfo, type ResourceChanges, 
 import { AssistantPanel, type AssistantState, emptyAssistant } from './components/AssistantPanel';
 import { CalendarsView } from './components/CalendarsView';
 import { PrintReport } from './components/PrintReport';
+import { TrackingView } from './components/TrackingView';
 import { CompareView } from './components/CompareView';
 import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
 import { JiraImportDialog, SettingsDialog } from './components/Integrations';
@@ -347,6 +348,19 @@ export function App() {
               onAddResource={(name) => mutate(() => api.addResource(id, name))}
               onClearLeveling={() => mutate(() => api.clearLeveling(id))}
               onLevel={(resourceUid) => mutate(() => api.level(id, resourceUid))}
+            />
+          )}
+          {section === 'tracking' && snapshot && (
+            <TrackingView
+              key={snapshot.project.id}
+              snapshot={snapshot}
+              version={version}
+              run={run}
+              mutate={mutate}
+              onOpenTask={(uid) => {
+                setSnapshot({ ...snapshot, focus: [uid] });
+                setSection('project');
+              }}
             />
           )}
           {section === 'resources' && snapshot && (

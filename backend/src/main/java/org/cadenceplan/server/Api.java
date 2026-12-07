@@ -24,6 +24,7 @@ import org.cadenceplan.engine.OpenProject;
 import org.cadenceplan.engine.Leveling;
 import org.cadenceplan.engine.Ops;
 import org.cadenceplan.engine.Scenarios;
+import org.cadenceplan.engine.Tracking;
 import org.cadenceplan.engine.Views;
 import org.cadenceplan.engine.JiraSync;
 import org.cadenceplan.integrations.AiClient;
@@ -38,6 +39,7 @@ final class Api {
 	private final Calendars calendars;
 	private final Views views;
 	private final Leveling leveling;
+	private final Tracking tracking;
 	private final Scenarios scenarios;
 	private final Settings settings;
 	private final JiraClient jira;
@@ -53,6 +55,7 @@ final class Api {
 		this.calendars = new Calendars(engine, ops);
 		this.views = new Views(engine);
 		this.leveling = new Leveling(engine, ops);
+		this.tracking = new Tracking(engine);
 		this.scenarios = new Scenarios(engine, ops, leveling);
 		this.settings = settings;
 		this.jira = new JiraClient(settings);
@@ -221,6 +224,7 @@ final class Api {
 
 		// filters and groupings defined by the engine (view.xml), evaluated on demand
 		app.get("/api/views", ctx -> ctx.json(views.options()));
+		app.get("/api/projects/{id}/tracking", ctx -> ctx.json(tracking.compute(id(ctx))));
 		app.get("/api/projects/{id}/view", ctx -> ctx.json(views.evaluate(id(ctx), ctx.queryParam("filter"), ctx.queryParam("group"))));
 
 		// calendars (keys: c<n> base, r<resourceUid> resource)

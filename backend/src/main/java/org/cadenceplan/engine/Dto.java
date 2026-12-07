@@ -58,6 +58,19 @@ public final class Dto {
 	public record Histogram(long resourceUid, String name, List<Bucket> buckets) {
 	}
 
+	/** Cumulative work in hours at {@code date}; actual is null after the status date. */
+	public record TrackingPoint(long date, double planned, double baseline, Double actual) {
+	}
+
+	/**
+	 * Tracking dashboard figures. Work in hours (planned = current schedule). bcws/bcwp/acwp are the
+	 * engine's cost-based earned value at the status date; spi/cpi are null when it has no data.
+	 */
+	public record Tracking(long statusDate, double totalWork, double baselineWork, double actualWork,
+			double plannedToDate, double baselineToDate, double bcws, double bcwp, double acwp, Double spi, Double cpi,
+			boolean baselineEstimated, List<TrackingPoint> curve) {
+	}
+
 	/** key: "c<n>" base calendar (shared by all open projects) or "r<resourceUid>" resource calendar. */
 	public record Calendar(String key, String name, String kind, Long resourceUid, String resourceName, String baseName,
 			boolean projectCalendar, int usedBy, List<WeekDay> week, List<CalendarException> exceptions) {
