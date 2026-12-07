@@ -199,3 +199,16 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **Solución a la causa 2:** `Calendars.refresh` vacía esas cachés (`WorkingCalendar.notifyChanged`, un método público) antes del recálculo completo. No se cambia ningún archivo del core.
 - **Deshacer el calendario base de un recurso:** la edición de campo del motor lee «default base» como "sin base", así que deshacer dejaba puesta la base nueva. Ahora cambiar la base registra su propio paso de deshacer con el calendario real.
 - **Lista de calendarios:** el motor registra los calendarios de los recursos en la lista global de calendarios base. Por eso los recursos de otros proyectos abiertos, o ya cerrados, aparecían como calendarios base para elegir. Ahora se excluyen de la lista y de la elección de base, y al cerrar un proyecto se quitan de la lista global si ningún otro proyecto abierto los usa. "Usado por" cuenta el proyecto, los recursos basados en el calendario y las tareas que lo tienen como calendario propio.
+
+## D-30 · Esfuerzo junto a la duración
+
+- **Qué:** un chip "Esfuerzo" en la tabla con trabajo, duración, dedicación (trabajo dividido entre el tiempo laborable de la tarea), tipo de tarea y "condicionada por el esfuerzo". La API acepta `work` (texto del motor, por ejemplo `120h`; un número solo se toma como horas), `taskType` (0 unidades fijas, 1 duración fija, 2 trabajo fijo) y `effortDriven`.
+- **Cálculo:** lo hace el motor con sus campos (`Field.work`, `Field.taskType`, `Field.effortDriven`), igual que el formulario de tarea del escritorio. Por ejemplo, con unidades fijas, más trabajo alarga la tarea, y con duración fija cambian las unidades. Cada cambio es un paso que se puede deshacer.
+- **Tareas sin recursos:** no tienen trabajo que repartir, así que la celda no se edita y explica por qué. El trabajo por recurso se ve en el chip "Uso".
+
+## D-31 · Exportar a PDF con la impresora del navegador
+
+- **Qué:** Archivo > Exportar a PDF… abre una vista previa del informe con opciones a la izquierda. El informe tiene cabecera con atribución, cifras clave, cronograma simplificado, hitos y plan detallado. "Guardar como PDF" llama a `window.print()`. La hoja se fija con `@page` (A4, A3 o Carta, apaisado) y solo se imprime el informe.
+- **Por qué así:** el PDF sale vectorial, con las fuentes y los acentos bien, la cabecera de las tablas se repite en cada página y no hay que añadir dependencias (Java o npm) ni enviar datos fuera del equipo. Generar el PDF a mano exigiría paginar y medir texto por nuestra cuenta. La librería iText del repositorio original es la 1.3, demasiado antigua para añadirla al backend.
+- **Coste:** no es una descarga directa. Hay que elegir «Guardar como PDF» (o «Microsoft Print to PDF») en el diálogo de impresión, y el navegador lo recuerda. El nombre sugerido es "<proyecto> - plan <fecha>".
+- **Cronograma simplificado:** "Solo fases" muestra el primer nivel. Si el plan entero cuelga de una única tarea resumen, como en muchos archivos de MS Project, muestra el nivel siguiente. Los hitos se incluyen siempre, salvo que se desmarque la opción. La escala es por semanas, meses o trimestres según la duración.

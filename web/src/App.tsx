@@ -3,6 +3,7 @@ import { Icon } from './icons';
 import { api, type IntegrationSettings, type ProjectInfo, type ResourceChanges, type Snapshot, type TaskChanges } from './api';
 import { AssistantPanel, type AssistantState, emptyAssistant } from './components/AssistantPanel';
 import { CalendarsView } from './components/CalendarsView';
+import { PrintReport } from './components/PrintReport';
 import { CompareView } from './components/CompareView';
 import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
 import { JiraImportDialog, SettingsDialog } from './components/Integrations';
@@ -34,6 +35,7 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [saveAs, setSaveAs] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [scenarioOpen, setScenarioOpen] = useState(false);
   const [adoptOpen, setAdoptOpen] = useState(false);
@@ -240,6 +242,7 @@ export function App() {
             onSaveAs={() => setSaveAs(true)}
             onDownload={() => download(api.downloadUrl(id))}
             onExport={() => download(api.exportUrl(id))}
+            onReport={() => setReportOpen(true)}
             onUndo={undo}
             onRedo={redo}
             undoLabel={snapshot?.project.undoLabel ?? null}
@@ -392,6 +395,7 @@ export function App() {
           }}
         />
       )}
+      {reportOpen && snapshot && <PrintReport snapshot={snapshot} onClose={() => setReportOpen(false)} />}
       {infoOpen && snapshot && (
         <ProjectInfoDialog
           project={snapshot.project}
@@ -525,6 +529,7 @@ function FileMenu(props: {
   onInfo: () => void;
   onScenario: () => void;
   onJira: () => void;
+  onReport: () => void;
   onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -564,6 +569,7 @@ function FileMenu(props: {
           {item('Guardar', props.onSave, true, '.pod')}
           {item('Guardar como…', props.onSaveAs)}
           {item('Descargar .pod', props.onDownload)}
+          {item('Exportar a PDF…', props.onReport, true, 'informe')}
           {item('Exportar MS Project XML', props.onExport)}
           <hr />
           {item(props.undoLabel ? `Deshacer: ${props.undoLabel}` : 'Deshacer', props.onUndo, true, 'Ctrl+Z', !!props.undoLabel)}
