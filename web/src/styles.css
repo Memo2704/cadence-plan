@@ -800,3 +800,10 @@ select { padding: .25rem .55rem; min-height: 30px; max-width: 100%; cursor: poin
 .task-id { color: var(--muted); font-variant-numeric: tabular-nums; grid-row: span 2; }
 .task-name { font-weight: 500; overflow-wrap: anywhere; }
 .task-meta { color: var(--muted); font-size: .78rem; }
+
+/* ---------- tooltips (D-33) ---------- */
+.tooltip { position: fixed; z-index: 1000; width: max-content; max-width: min(22rem, calc(100vw - 16px)); padding: .4rem .6rem; border-radius: 6px; background: #262624; color: #f4f3ef; font-size: .8rem; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: 0 6px 18px rgb(0 0 0 / .22); animation: tip-in .12s var(--ease, ease-out); }
+:root[data-theme='dark'] .tooltip { background: #f1f0ec; color: #1d1d1b; }
+@keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tooltip { animation: none; } }
+.help-label { text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; cursor: help; }
