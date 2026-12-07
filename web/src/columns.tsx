@@ -27,12 +27,15 @@ export interface Column {
   editor?: Editor;
   /** leaf-only edits (summaries are calculated by the engine) */
   leafOnly?: boolean;
+  /** long text: edited in a wide, wrapping box over the cell instead of the cell's own width */
+  long?: boolean;
 }
 
 const name: Column = {
   id: 'name',
   label: 'Nombre de la tarea',
   width: 17,
+  long: true,
   render: (t) => t.name,
   editor: { type: 'text', get: (t) => t.name, set: (v) => ({ name: v }) },
 };

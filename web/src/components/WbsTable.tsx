@@ -42,7 +42,29 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
   const [dragUid, setDragUid] = useState<number | null>(null);
   const [drop, setDrop] = useState<{ uid: number; where: MoveWhere } | null>(null);
   const { first, last } = windowOf(rows.length, scrollTop, viewportHeight);
-  const totalWidth = `calc(3.2rem + ${columns.reduce((s, c) => s + c.width, 0)}rem)`;
+  const [widths, setWidths] = useState<Record<string, number>>(loadWidths);
+  const width = (c: Column) => widths[c.id] ?? c.width;
+  const totalWidth = `calc(3.2rem + ${columns.reduce((s, c) => s + width(c), 0)}rem)`;
+  const resize = (c: Column, e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const x0 = e.clientX;
+    const w0 = width(c);
+    let latest = widths;
+    const move = (ev: PointerEvent) => {
+      const w = Math.round(Math.min(60, Math.max(3, w0 + (ev.clientX - x0) / rem)) * 4) / 4;
+      latest = { ...latest, [c.id]: w };
+      setWidths(latest);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      saveWidths(latest);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
 
   const startEdit = (t: Task, c: Column) => {
     if (!c.editor || (c.leafOnly && t.summary)) return;
@@ -80,8 +102,21 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
       <div className="wbs-head" style={{ width: totalWidth }} role="row">
         <div className="cell num" role="columnheader">#</div>
         {columns.map((c) => (
-          <div key={c.id} className={`cell ${c.align ?? ''}`} style={{ width: `${c.width}rem` }} role="columnheader" title={c.label}>
-            {c.label}
+          <div key={c.id} className={`cell ${c.align ?? ''}`} style={{ width: `${width(c)}rem` }} role="columnheader" title={c.label}>
+            <span>{c.label}</span>
+            <span
+              className="col-resize"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={`Ancho de «${c.label}»`}
+              title="Arrastra para cambiar el ancho (doble clic: ancho inicial)"
+              onPointerDown={(e) => resize(c, e)}
+              onDoubleClick={() => {
+                const { [c.id]: _, ...rest } = widths;
+                setWidths(rest);
+                saveWidths(rest);
+              }}
+            />
           </div>
         ))}
       </div>
@@ -109,7 +144,7 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
               <div key={r.key} className="wbs-row assignment" style={{ top, height: ROW_H }} role="row">
                 <div className="cell num" />
                 {columns.map((c, ci) => (
-                  <div key={c.id} className={`cell ${c.align ?? ''}`} style={{ width: `${c.width}rem` }}>
+                  <div key={c.id} className={`cell ${c.align ?? ''}`} style={{ width: `${width(c)}rem` }}>
                     {ci === 0 ? (
                       <span style={{ paddingLeft: `${(r.task.level + 1) * 1.1 + 1.3}rem` }} className="ellipsis" title={r.resource?.name}>
                         {r.resource?.name ?? '—'} <span className="muted">· {percent(r.assignment.units)}</span>
@@ -180,11 +215,12 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
                   <div
                     key={c.id}
                     className={`cell ${c.align ?? ''}${editable ? ' editable' : ''}`}
-                    style={{ width: `${c.width}rem` }}
+                    style={{ width: `${width(c)}rem` }}
                     onDoubleClick={() => startEdit(t, c)}
                   >
                     {isEditing ? (
                       <CellEditor
+                        long={c.long}
                         type={c.editor!.type}
                         value={editing.value}
                         onChange={(value) => setEditing({ ...editing, value })}
@@ -225,7 +261,27 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
   );
 });
 
+const WIDTHS_KEY = 'cadence.columnWidths';
+
+function loadWidths(): Record<string, number> {
+  try {
+    const v = JSON.parse(localStorage.getItem(WIDTHS_KEY) ?? '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveWidths(w: Record<string, number>) {
+  try {
+    localStorage.setItem(WIDTHS_KEY, JSON.stringify(w));
+  } catch {
+    /* private mode: widths last for this session */
+  }
+}
+
 function CellEditor(props: {
+  long?: boolean;
   type: 'text' | 'date' | 'number';
   value: string;
   onChange: (v: string) => void;
@@ -244,6 +300,7 @@ function CellEditor(props: {
     if (commit) props.onCommit(props.value);
     else props.onCancel();
   };
+  if (props.long) return <LongTextEditor value={props.value} onChange={props.onChange} finish={finish} />;
   return (
     <input
       ref={input}
@@ -259,6 +316,55 @@ function CellEditor(props: {
         if (e.key === 'Escape') finish(false);
       }}
       onBlur={() => finish(true)}
+    />
+  );
+}
+
+/**
+ * A long name in a 17rem cell was edited blind: a one-line input scrolled sideways, with all
+ * the text selected. This box sits over the cell (fixed, so the table's scroll does not clip it),
+ * is as wide as the screen allows, wraps and grows, and starts with the caret at the end.
+ * Enter saves, Esc cancels; line breaks are not part of a task name.
+ */
+function LongTextEditor(props: { value: string; onChange: (v: string) => void; finish: (commit: boolean) => void }) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [place, setPlace] = useState<React.CSSProperties | null>(null);
+  useEffect(() => {
+    const cell = box.current?.parentElement?.getBoundingClientRect();
+    if (!cell) return;
+    const width = Math.max(cell.width, Math.min(44 * 16, window.innerWidth - cell.left - 16));
+    setPlace({ left: cell.left, top: cell.top, width });
+  }, []);
+  useEffect(() => {
+    const t = box.current;
+    if (!t || !place) return;
+    t.focus();
+    t.setSelectionRange(t.value.length, t.value.length);
+  }, [place]);
+  useEffect(() => {
+    const t = box.current;
+    if (!t) return;
+    t.style.height = 'auto';
+    t.style.height = `${t.scrollHeight + 2}px`;
+  }, [props.value, place]);
+  return (
+    <textarea
+      ref={box}
+      className="cell-input long-editor"
+      style={place ?? { visibility: 'hidden' }}
+      rows={1}
+      value={props.value}
+      aria-label="Nombre de la tarea"
+      onChange={(e) => props.onChange(e.target.value.replace(/[\r\n]+/g, ' '))}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          props.finish(true);
+        }
+        if (e.key === 'Escape') props.finish(false);
+      }}
+      onBlur={() => props.finish(true)}
     />
   );
 }
