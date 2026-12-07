@@ -201,6 +201,7 @@ public final class Engine {
 				job.waitResult();
 			}
 			open.remove(p.id());
+			Calendars.forget(p, new ArrayList<>(open.values()));
 			deleteRecovery(p); // closing is the user's decision about unsaved changes
 			drainMessages(); // "save changes?" is answered by the caller, not the engine
 			return null;

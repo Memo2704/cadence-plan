@@ -241,6 +241,7 @@ final class Api {
 			DaysBody b = ctx.bodyAsClass(DaysBody.class);
 			ctx.json(calendars.setDays(id(ctx), ctx.pathParam("key"), b.start(), b.end(), b.mode(), b.hours()));
 		});
+		app.put("/api/projects/{id}/resources/calendar", ctx -> ctx.json(calendars.setResourcesBase(id(ctx), uids(ctx), str(body(ctx), "base"))));
 		app.put("/api/projects/{id}/resources/{uid}/calendar", ctx ->
 				ctx.json(calendars.setResourceBase(id(ctx), uid(ctx), str(body(ctx), "base"))));
 

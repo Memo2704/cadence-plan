@@ -10,8 +10,6 @@ import java.util.Set;
 
 import com.projity.configuration.Configuration;
 import com.projity.field.Field;
-import com.projity.grouping.core.Node;
-import com.projity.grouping.core.model.NodeModel;
 import com.projity.pm.calendar.CalendarService;
 import com.projity.pm.calendar.DayDescriptor;
 import com.projity.pm.calendar.InvalidCalendarException;
@@ -56,21 +54,20 @@ public final class Calendars {
 			OpenProject p = engine.find(id);
 			WorkingCalendar projectCal = p.project().getWorkCalendar() instanceof WorkingCalendar wc ? wc : null;
 			List<ResourceImpl> resources = Mapper.resources(p.project());
-			Set<WorkingCalendar> resourceCals = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-			for (ResourceImpl r : resources) if (r.getWorkCalendar() instanceof WorkingCalendar wc) resourceCals.add(wc);
+			Set<WorkingCalendar> resourceCals = resourceCalendars(engine.list());
 
 			List<Dto.Calendar> out = new ArrayList<>();
-			if (projectCal != null) out.add(describe(projectCal, keyOf(projectCal), null, true));
+			if (projectCal != null) out.add(describe(projectCal, keyOf(projectCal), null, true, usedBy(p, projectCal)));
 			for (WorkingCalendar c : baseCalendars()) {
 				if (c == projectCal || resourceCals.contains(c)) continue;
 				// loading a .pod can leave a same-named twin of the project calendar in the base list (the desktop
 				// dialog shows that quirk too); the project's own instance is the one scheduling uses
 				if (projectCal != null && c.getName() != null && c.getName().equals(projectCal.getName())) continue;
-				out.add(describe(c, keyOf(c), null, false));
+				out.add(describe(c, keyOf(c), null, false, usedBy(p, c)));
 			}
 			for (ResourceImpl r : resources)
 				if (r.getWorkCalendar() instanceof WorkingCalendar wc && wc != projectCal)
-					out.add(describe(wc, "r" + r.getUniqueId(), r, false));
+					out.add(describe(wc, "r" + r.getUniqueId(), r, false, 1));
 			return new Dto.CalendarList(projectCal == null ? null : keyOf(projectCal), out);
 		});
 	}
@@ -88,6 +85,48 @@ public final class Calendars {
 			BY_KEY.put(k, c);
 			return k;
 		});
+	}
+
+	/**
+	 * Resources' own calendars. A .pod registers them in the engine's process-wide list of base
+	 * calendars, so without this filter the resources of every other open project (and, before
+	 * {@link #forget}, of closed ones) showed up as base calendars to pick.
+	 */
+	static Set<WorkingCalendar> resourceCalendars(Iterable<OpenProject> projects) {
+		Set<WorkingCalendar> out = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+		for (OpenProject o : projects)
+			for (ResourceImpl r : Mapper.resources(o.project()))
+				// a resource's own calendar is derived, or a base-like copy named after it (samples from MS Project);
+				// never count a shared base calendar a resource might point at directly
+				if (r.getWorkCalendar() instanceof WorkingCalendar wc && (!wc.isBaseCalendar() || java.util.Objects.equals(wc.getName(), r.getName())))
+					out.add(wc);
+		return out;
+	}
+
+	/**
+	 * Called when {@code closed} is closed: drops its resources' calendars from the process-wide
+	 * base list, unless an open project still uses them.
+	 */
+	static void forget(OpenProject closed, List<OpenProject> stillOpen) {
+		Set<WorkingCalendar> mine = resourceCalendars(List.of(closed));
+		Set<WorkingCalendar> used = resourceCalendars(stillOpen);
+		for (OpenProject o : stillOpen) {
+			if (o.project().getWorkCalendar() instanceof WorkingCalendar wc) used.add(wc);
+			for (WorkingCalendar wc : resourceCalendars(List.of(o))) if (wc.getBaseCalendar() instanceof WorkingCalendar b) used.add(b);
+			for (java.util.Iterator<?> i = o.project().getTaskOutlineIterator(); i.hasNext();)
+				if (i.next() instanceof com.projity.pm.task.NormalTask t && t.getWorkCalendar() instanceof WorkingCalendar wc) used.add(wc);
+		}
+		CalendarService.getInstance().getBaseCalendars().removeIf(c -> mine.contains(c) && !used.contains(c));
+	}
+
+	/** The project (if it is its calendar), the resources based on it and the tasks with it as their own calendar. */
+	private static int usedBy(OpenProject p, WorkingCalendar cal) {
+		int n = p.project().getWorkCalendar() == cal ? 1 : 0;
+		for (ResourceImpl r : Mapper.resources(p.project()))
+			if (r.getWorkCalendar() == cal || (r.getWorkCalendar() instanceof WorkingCalendar wc && wc.getBaseCalendar() == cal)) n++;
+		for (java.util.Iterator<?> i = p.project().getTaskOutlineIterator(); i.hasNext();)
+			if (i.next() instanceof com.projity.pm.task.NormalTask t && t.getWorkCalendar() == cal) n++;
+		return n;
 	}
 
 	@SuppressWarnings("unchecked")
@@ -110,7 +149,7 @@ public final class Calendars {
 		});
 	}
 
-	private Dto.Calendar describe(WorkingCalendar cal, String key, ResourceImpl owner, boolean projectCalendar) {
+	private Dto.Calendar describe(WorkingCalendar cal, String key, ResourceImpl owner, boolean projectCalendar, int usedBy) {
 		CalendarService service = CalendarService.getInstance();
 		List<Dto.WeekDay> week = new ArrayList<>();
 		for (int dayNum = 1; dayNum <= 7; dayNum++) {
@@ -143,7 +182,7 @@ public final class Calendars {
 		return new Dto.Calendar(key, cal.getName() == null ? "(sin nombre)" : cal.getName(),
 				owner == null ? "base" : "resource", owner == null ? null : owner.getUniqueId(),
 				owner == null ? null : owner.getName(), baseName, projectCalendar,
-				cal.getObjectsUsing().size(), week, exceptions);
+				usedBy, week, exceptions);
 	}
 
 	private static List<Dto.TimeRange> ranges(WorkingHours h) {
@@ -279,14 +318,69 @@ public final class Calendars {
 	}
 
 	public Dto.Snapshot setResourceBase(String id, long resourceUid, String baseKey) {
-		return ops.mutate(id, "Cambiar calendario base del recurso", p -> {
+		return rebase(id, "Cambiar calendario base del recurso", List.of(resourceUid), baseKey);
+	}
+
+	/**
+	 * Several resources based on one calendar, as one undo step: after importing a .pod whose
+	 * resources follow the engine's built-in "default base" week (not editable), this makes them
+	 * follow the project calendar, so editing it reschedules their work too.
+	 */
+	public Dto.Snapshot setResourcesBase(String id, List<Long> resourceUids, String baseKey) {
+		if (resourceUids == null || resourceUids.isEmpty()) throw new EngineException("No hay recursos que cambiar");
+		String label = "Basar " + resourceUids.size() + (resourceUids.size() == 1 ? " recurso" : " recursos") + " en otro calendario";
+		return rebase(id, label, resourceUids, baseKey);
+	}
+
+	/**
+	 * Sets the resources' base calendar with its own undo step: the engine's field edit reads the
+	 * built-in "default base" as no base, so undoing it left the new base in place.
+	 */
+	private Dto.Snapshot rebase(String id, String label, List<Long> resourceUids, String baseKey) {
+		return ops.mutate(id, label, p -> {
 			WorkingCalendar base = resolveBase(p, baseKey);
-			Node n = Ops.resourceNode(p.project(), resourceUid);
-			p.project().getResourcePool().getResourceOutline()
-					.setFieldValue(Configuration.getFieldFromId("Field.baseCalendar"), n, this, base, null, NodeModel.NORMAL);
+			List<ResourceImpl> resources = new ArrayList<>();
+			List<WorkCalendar> old = new ArrayList<>();
+			for (Long uid : resourceUids) {
+				ResourceImpl r = (ResourceImpl) Ops.resourceNode(p.project(), uid).getImpl();
+				if (!(r.getWorkCalendar() instanceof WorkingCalendar wc)) throw new EngineException("«" + r.getName() + "» no tiene calendario propio");
+				resources.add(r);
+				old.add(wc.getBaseCalendar());
+			}
+			setBases(resources, java.util.Collections.nCopies(resources.size(), base));
+			UndoController undo = p.project().getResourcePool().getUndoController();
+			if (undo != null && undo.getEditSupport() != null)
+				undo.getEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+					private static final long serialVersionUID = 1L;
+
+					@Override
+					public void undo() {
+						super.undo();
+						setBases(resources, old);
+					}
+
+					@Override
+					public void redo() {
+						super.redo();
+						setBases(resources, java.util.Collections.nCopies(resources.size(), base));
+					}
+
+					@Override
+					public String getPresentationName() {
+						return label;
+					}
+				});
 			refresh(p);
 			p.project().setGroupDirty(true);
 		});
+	}
+
+	private static void setBases(List<ResourceImpl> resources, List<? extends WorkCalendar> bases) {
+		try {
+			for (int i = 0; i < resources.size(); i++) resources.get(i).setBaseCalendar(bases.get(i));
+		} catch (com.projity.configuration.CircularDependencyException e) {
+			throw new EngineException("Ese calendario depende del calendario del recurso");
+		}
 	}
 
 	private Dto.Snapshot edit(String id, String key, String label, CalendarChange change) {
@@ -319,6 +413,12 @@ public final class Calendars {
 	 * the file does.
 	 */
 	static void refresh(OpenProject p) {
+		// A resource calendar caches its base calendar's merged week the first time it is used, and the engine's
+		// code to drop that cache when the base changes is commented out (CalendarService.invalidate). Without
+		// this, editing the project calendar rescheduled only the tasks without resources (D-29).
+		for (ResourceImpl r : Mapper.resources(p.project())) if (r.getWorkCalendar() instanceof WorkingCalendar wc) wc.notifyChanged();
+		for (Object o : CalendarService.getInstance().getDerivedCalendars()) if (o instanceof WorkingCalendar wc) wc.notifyChanged();
+		for (Object o : CalendarService.getInstance().getBaseCalendars()) if (o instanceof WorkingCalendar wc) wc.notifyChanged();
 		for (ResourceImpl r : Mapper.resources(p.project())) r.invalidateCalendar();
 		for (java.util.Iterator<?> i = p.project().getTaskOutlineIterator(); i.hasNext();)
 			if (i.next() instanceof com.projity.pm.task.NormalTask t) t.invalidateCalendar();
@@ -344,7 +444,9 @@ public final class Calendars {
 
 	private static WorkingCalendar resolveBase(OpenProject p, String key) {
 		if (key == null || key.startsWith("r")) throw new EngineException("Elige un calendario base");
-		return resolve(p, key);
+		WorkingCalendar cal = resolve(p, key);
+		if (resourceCalendars(Engine.get().list()).contains(cal)) throw new EngineException("Ese es el calendario de un recurso: elige un calendario base");
+		return cal;
 	}
 
 	@FunctionalInterface

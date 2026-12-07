@@ -152,6 +152,77 @@ public class CalendarTest {
 		}
 	}
 
+	/**
+	 * The report: after importing a .pod, editing its calendar changed nothing. Its resources
+	 * follow the engine's hidden "default base" week; once based on the project calendar, an edit
+	 * to it must reach their tasks (a derived calendar used to keep its base's old week cached).
+	 */
+	@Test
+	public void projectCalendarEditsReachResourcesBasedOnIt() {
+		String id = engine.open(SAMPLE).id();
+		Dto.CalendarList l = calendars.list(id);
+		String projectKey = l.projectCalendarKey();
+		List<Dto.Calendar> res = l.calendars().stream().filter(c -> c.kind().equals("resource")).toList();
+		assertTrue(res.size() > 1);
+		assertTrue(res.stream().allMatch(c -> "default base".equals(c.baseName())));
+		assertEquals("only the project uses it", 1, byKey(l, projectKey).usedBy());
+		Dto.Task plan = task(ops.snapshot(id), "Create business plan"); // John Melville, 15 days
+
+		Dto.Snapshot rebased = calendars.setResourcesBase(id, res.stream().map(Dto.Calendar::resourceUid).toList(), projectKey);
+		assertEquals("Basar " + res.size() + " recursos en otro calendario", rebased.project().undoLabel());
+		assertEquals("nothing moves while the weeks are the same", plan.finish(), task(rebased, "Create business plan").finish());
+		l = calendars.list(id);
+		assertEquals(1 + res.size(), byKey(l, projectKey).usedBy());
+		assertTrue(l.calendars().stream().filter(c -> c.kind().equals("resource")).allMatch(c -> byKey(calendars.list(id), projectKey).name().equals(c.baseName())));
+
+		Dto.Snapshot edited = calendars.setWeekDays(id, projectKey, List.of(2, 3), "nonworking", List.of());
+		Dto.Task moved = task(edited, "Create business plan");
+		assertEquals("15 days at 3 a week end two weeks later", plan.finish() + 14 * DAY, moved.finish());
+		for (Dto.CalendarDay d : calendars.days(id, res.get(0).key(), plan.start(), plan.start() + 6 * DAY))
+			assertEquals(java.time.Instant.ofEpochMilli(d.date()).toString(), !isMonOrTue(d.date()) && !isWeekend(d.date()), d.working());
+
+		// undo restores the week and the resources' base
+		Dto.Snapshot u1 = ops.undo(id);
+		assertEquals("undo the week: " + u1.project().undoLabel(), plan.finish(), task(u1, "Create business plan").finish());
+		Dto.Snapshot u2 = ops.undo(id);
+		assertEquals("undo the rebase: " + u2.project().undoLabel(), plan.finish(), task(u2, "Create business plan").finish());
+		List<String> after = calendars.list(id).calendars().stream().filter(c -> c.kind().equals("resource")).map(Dto.Calendar::baseName).toList();
+		assertTrue(after.toString(), after.stream().allMatch("default base"::equals));
+	}
+
+	@Test
+	public void resourceCalendarsOfOtherProjectsAreNotBaseCalendars() {
+		OpenProject first = engine.open(SAMPLE);
+		engine.close(first);
+		String id = engine.open(SAMPLE).id();
+		String second = engine.open(SAMPLE).id();
+		for (String p : List.of(id, second)) {
+			Dto.CalendarList l = calendars.list(p);
+			List<String> resourceNames = l.calendars().stream().filter(c -> c.kind().equals("resource")).map(Dto.Calendar::resourceName).toList();
+			List<String> bases = l.calendars().stream().filter(c -> c.kind().equals("base")).map(Dto.Calendar::name).toList();
+			assertFalse(bases.toString(), bases.stream().anyMatch(resourceNames::contains));
+		}
+		try {
+			calendars.setResourcesBase(id, List.of(calendars.list(id).calendars().stream().filter(c -> c.kind().equals("resource")).findFirst().get().resourceUid()), "r1");
+			fail("a resource calendar is not a base");
+		} catch (EngineException expected) {
+		}
+	}
+
+	private static boolean isMonOrTue(long day) {
+		java.time.DayOfWeek d = java.time.Instant.ofEpochMilli(day).atZone(java.time.ZoneOffset.UTC).getDayOfWeek();
+		return d == java.time.DayOfWeek.MONDAY || d == java.time.DayOfWeek.TUESDAY;
+	}
+
+	private static boolean isWeekend(long day) {
+		java.time.DayOfWeek d = java.time.Instant.ofEpochMilli(day).atZone(java.time.ZoneOffset.UTC).getDayOfWeek();
+		return d == java.time.DayOfWeek.SATURDAY || d == java.time.DayOfWeek.SUNDAY;
+	}
+
+	private static Dto.Task task(Dto.Snapshot s, String name) {
+		return s.tasks().stream().filter(t -> t.name().equals(name)).findFirst().orElseThrow(() -> new AssertionError("no task " + name));
+	}
+
 	private static JsonNode probe(Path file) throws Exception {
 		String java = Paths.get(System.getProperty("java.home"), "bin", "java").toString();
 		Process proc = new ProcessBuilder(java, "-Djava.awt.headless=true", "-cp", System.getProperty("java.class.path"),

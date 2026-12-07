@@ -81,7 +81,7 @@ export function CalendarsView({ snapshot, version, run, mutate }: Props) {
           </ul>
         </nav>
         {cal ? (
-          <CalendarEditor key={cal.key} cal={cal} bases={bases} projectId={id} version={version} run={run} mutate={mutate} />
+          <CalendarEditor key={cal.key} cal={cal} bases={bases} resources={resources} projectId={id} version={version} run={run} mutate={mutate} />
         ) : (
           <div className="empty">Selecciona un calendario.</div>
         )}
@@ -100,9 +100,13 @@ export function CalendarsView({ snapshot, version, run, mutate }: Props) {
   );
 }
 
+/** the engine's built-in week (Mon–Fri 8–12, 13–17): not a calendar you can edit or pick */
+const BUILT_IN = 'default base';
+
 function CalendarEditor(props: {
   cal: Calendar;
   bases: Calendar[];
+  resources: Calendar[];
   projectId: string;
   version: number;
   run: Props['run'];
@@ -147,7 +151,7 @@ function CalendarEditor(props: {
           <label className="inline-field">
             <span>Basado en</span>
             <select value={baseKey} onChange={(e) => e.target.value && mutate(() => api.setResourceBaseCalendar(id, cal.resourceUid!, e.target.value))}>
-              {!baseKey && <option value="">{cal.baseName ?? '—'}</option>}
+              {!baseKey && <option value="">{cal.baseName === BUILT_IN ? 'Semana interna del motor (no editable)' : cal.baseName ?? '—'}</option>}
               {props.bases.map((b) => (
                 <option key={b.key} value={b.key}>{b.name}</option>
               ))}
@@ -155,6 +159,14 @@ function CalendarEditor(props: {
           </label>
         )}
       </header>
+
+      {cal.kind === 'base' && <Followers cal={cal} resources={props.resources} onRebase={(uids) => mutate(() => api.setResourcesBaseCalendar(id, uids, cal.key))} />}
+      {cal.kind === 'resource' && cal.baseName === BUILT_IN && (
+        <p className="cal-note">
+          Este recurso sigue la semana interna del motor (lunes a viernes, 8–12 y 13–17), que no se puede editar: los cambios en el calendario del proyecto no le
+          afectan. Elige un calendario en «Basado en» para que los siga.
+        </p>
+      )}
 
       <section className="cal-section">
         <h3>Semana laboral</h3>
@@ -211,6 +223,50 @@ function CalendarEditor(props: {
         </ul>
       </section>
     </div>
+  );
+}
+
+/**
+ * Who follows a base calendar. Imported .pod files often base their resources on the engine's
+ * built-in week: tasks with resources follow the resource's calendar, so editing the project
+ * calendar then seems to do nothing. Say so, and offer to fix it in one undoable step.
+ */
+function Followers({ cal, resources, onRebase }: { cal: Calendar; resources: Calendar[]; onRebase: (uids: number[]) => void }) {
+  const following = resources.filter((r) => r.baseName === cal.name);
+  const builtIn = resources.filter((r) => r.baseName === BUILT_IN);
+  const others = resources.filter((r) => r.baseName !== cal.name && r.baseName !== BUILT_IN);
+  const names = (list: Calendar[]) => {
+    const n = list.map((r) => r.resourceName ?? r.name);
+    return n.length > 4 ? `${n.slice(0, 4).join(', ')} y ${n.length - 4} más` : n.join(', ');
+  };
+  if (resources.length === 0) return null;
+  return (
+    <section className="cal-followers">
+      <p className="muted small">
+        {following.length === 0
+          ? 'Ningún recurso se basa en este calendario.'
+          : `${following.length === resources.length ? 'Todos los recursos' : `${following.length} de ${resources.length} recursos`} se basan en este calendario: sus tareas cambian al editarlo.`}
+        {cal.projectCalendar && ' Las tareas sin recursos siguen siempre el calendario del proyecto.'}
+      </p>
+      {cal.projectCalendar && builtIn.length > 0 && (
+        <div className="cal-note warn" role="note">
+          <p>
+            <strong>
+              {builtIn.length === 1 ? '1 recurso no sigue' : `${builtIn.length} recursos no siguen`} este calendario
+            </strong>{' '}
+            ({names(builtIn)}): usan la semana interna del motor, que no se puede editar. Las tareas con recursos se programan con el calendario del recurso,
+            así que lo que cambies aquí no las mueve.
+          </p>
+          <button className="btn primary" onClick={() => onRebase(builtIn.map((r) => r.resourceUid!))}>
+            Basar {builtIn.length === 1 ? 'ese recurso' : `esos ${builtIn.length} recursos`} en «{cal.name}»
+          </button>
+          <span className="muted small"> Se puede deshacer. Sus excepciones (vacaciones) se conservan.</span>
+        </div>
+      )}
+      {cal.projectCalendar && others.length > 0 && (
+        <p className="muted small">Otros recursos usan su propio calendario base: {names(others)}.</p>
+      )}
+    </section>
   );
 }
 

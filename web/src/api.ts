@@ -358,6 +358,9 @@ export const api = {
   renameCalendar: (id: string, key: string, name: string) =>
     request<Snapshot>('PATCH', `${p(id)}/calendars/${encodeURIComponent(key)}`, { name }),
   setProjectCalendar: (id: string, key: string) => request<Snapshot>('PUT', `${p(id)}/calendar`, { key }),
+  /** several resources based on one calendar, one undo step */
+  setResourcesBaseCalendar: (id: string, uids: number[], base: string) =>
+    request<Snapshot>('PUT', `${p(id)}/resources/calendar`, { uids, base }),
   setResourceBaseCalendar: (id: string, uid: number, base: string) =>
     request<Snapshot>('PUT', `${p(id)}/resources/${uid}/calendar`, { base }),
 };
