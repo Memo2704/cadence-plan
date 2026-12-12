@@ -229,4 +229,13 @@ public class AssistantTest {
 		for (ObjectNode c : calls) list.add(c);
 		return root.toString();
 	}
+
+	/** GitHub addresses that cannot answer get a clear reason instead of an HTTP error. */
+	@Test
+	public void explainsWhyGitHubAddressesCannotWork() {
+		org.junit.Assert.assertTrue(AiClient.retired("https://models.github.ai/inference").contains("30 de julio de 2026"));
+		org.junit.Assert.assertTrue(AiClient.retired("https://api.githubcopilot.com").contains("Copilot"));
+		org.junit.Assert.assertNull(AiClient.retired("https://empresa.openai.azure.com/openai/v1"));
+		org.junit.Assert.assertNull(AiClient.retired("http://localhost:11434/v1"));
+	}
 }

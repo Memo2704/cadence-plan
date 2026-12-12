@@ -230,3 +230,23 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **SVG:** los navegadores ignoran `title` en elementos SVG y un hijo `<title>` añade un tooltip nativo propio, así que barras, vínculos e histograma usan `data-tip`.
 - **Pistas visuales:** las cabeceras de columna, indicadores y títulos con explicación llevan un subrayado punteado (`.help-label`, cursor de ayuda). Los indicadores del seguimiento se pueden enfocar con el teclado para leerla.
 - **Contenido:** en español llano, sin jerga sin explicar. Las columnas guardan su ayuda en `columns.tsx` (`help`), junto a su definición. Los textos describen el comportamiento real, verificado en el código (p. ej. qué es deshacible y qué no).
+
+## D-34 · Actualizar desde Jira: estado y horas cargadas
+
+- **Qué:** un botón (Archivo → Actualizar desde Jira…, y en Seguimiento) consulta las incidencias que ya están en el plan (tareas «CLAVE · …», D-26) y pasa su estado al avance de cada tarea. Siempre con vista previa, casillas por tarea y un solo paso de deshacer. Jira sigue siendo de solo lectura: una o más peticiones GET `search` con `key in (…)`, de 50 en 50, y `validateQuery=false`, para que una clave borrada o movida no haga fallar la consulta entera. Esas claves salen como «No encontrada» y no se tocan.
+- **Del estado al % completado:**
+  - Categoría «done»: 100 %.
+  - Con horas cargadas: cargado ÷ (cargado + restante), como la barra de progreso de Jira. Si no hay estimación restante, se usa la original menos lo cargado. Sin terminar, el máximo es 99 % y el mínimo 1 %.
+  - «new» (por hacer) sin horas: 0 %.
+  - En curso sin horas: no cambia, porque Jira no dice cuánto falta y un número inventado engañaría al seguimiento.
+  - Se usa la categoría del estado, no su nombre, porque cada Jira nombra sus estados a su manera.
+- **Trabajo (opcional, apagado por defecto):** pone el trabajo de la tarea en cargado + restante, antes del %, así el trabajo real del plan coincide con las horas cargadas. Solo en tareas con recursos. En unidades fijas cambia la duración: lo calcula el motor, como si se escribiera en la columna Trabajo. Está apagado por defecto porque mueve fechas.
+- **Fecha de estado:** casilla para ponerla en hoy, marcada cuando no lo es, porque el avance traído es el de hoy.
+- **Fases:** una tarea resumen con clave no se cambia: su avance sale de sus tareas.
+- **Decimales:** al probar esto apareció un fallo de la pestaña Esfuerzo (D-30). Con el sistema en español, el motor lee «1.5h» como 15 h, porque el punto agrupa miles. Ahora Trabajo y Duración aceptan «1.5» y «1,5» (uno o dos decimales) y se pasan al separador del sistema. Tres cifras tras el separador se tratan como miles.
+
+## D-35 · El asistente y GitHub Copilot
+
+- **Hecho:** GitHub Models, la API compatible con OpenAI que funcionaba con un token de GitHub, se retiró el 30 de julio de 2026. La licencia de Copilot no ofrece un endpoint `/chat/completions` para otras apps. El único camino oficial es el Copilot SDK: un runtime de agente con SDK para Java (`com.microsoft:copilot-sdk`, Java 17+). Requiere suscripción a Copilot y cada mensaje consume peticiones premium.
+- **Decisión por ahora:** el asistente sigue hablando con cualquier endpoint compatible con OpenAI: Azure OpenAI o Foundry, OpenAI, u Ollama local. Los textos de ayuda ya no sugieren GitHub. Una dirección de GitHub Models o de Copilot da un error que explica por qué no funciona, en lugar de un error HTTP sin contexto.
+- **Pendiente de decidir:** integrar el Copilot SDK como segundo proveedor. Es trabajo aparte: otra dependencia con un runtime nativo por plataforma, y las herramientas del asistente pasarían por el SDK. Además, la política de Copilot de la empresa tendría que permitirlo.
