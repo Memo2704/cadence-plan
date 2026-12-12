@@ -34,6 +34,7 @@ const PATHS = {
   sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4',
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4Z',
   close: 'M18 6 6 18M6 6l12 12',
+  refresh: 'M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5',
 } as const;
 
 export type IconName = keyof typeof PATHS | 'diamond';

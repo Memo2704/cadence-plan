@@ -15,6 +15,8 @@ interface Props {
   run: (job: () => Promise<unknown>) => Promise<boolean>;
   mutate: (job: () => Promise<Snapshot>) => Promise<boolean>;
   onOpenTask: (uid: number) => void;
+  /** shown when the plan has tasks from Jira */
+  onJiraRefresh?: () => void;
 }
 
 type Status = 'good' | 'warning' | 'critical' | 'neutral';
@@ -36,7 +38,7 @@ function expected(t: Task, at: number) {
 /** weight: work when the plan has it, duration otherwise (plans without resources) */
 const weightOf = (useWork: boolean) => (t: Task) => (useWork ? t.workHours : Math.max(t.duration, 0));
 
-export function TrackingView({ snapshot, version, run, mutate, onOpenTask }: Props) {
+export function TrackingView({ snapshot, version, run, mutate, onOpenTask, onJiraRefresh }: Props) {
   const p = snapshot.project;
   const [data, setData] = useState<Tracking | null>(null);
   useEffect(() => {
@@ -88,6 +90,15 @@ export function TrackingView({ snapshot, version, run, mutate, onOpenTask }: Pro
         <span className="muted small">
           Todo se calcula a esta fecha. {useWork ? 'El avance se pondera por trabajo (horas).' : 'El plan no tiene trabajo asignado: el avance se pondera por duración.'}
         </span>
+        {onJiraRefresh && (
+          <button
+            className="btn tracking-jira"
+            onClick={onJiraRefresh}
+            title="Trae de Jira el estado y las horas cargadas de las incidencias que están en el plan y actualiza el avance de sus tareas. Muestra antes lo que va a cambiar. Solo lee de Jira."
+          >
+            <Icon name="refresh" size={14} /> Actualizar desde Jira…
+          </button>
+        )}
       </div>
 
       <section className="tiles" aria-label="Indicadores">

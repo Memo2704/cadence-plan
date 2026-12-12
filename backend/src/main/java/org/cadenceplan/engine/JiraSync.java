@@ -148,6 +148,131 @@ public final class JiraSync {
 		});
 	}
 
+	/** Keys of the issues the plan already has a task for. */
+	public List<String> keys(String id) {
+		return engine.call(() -> new ArrayList<>(new java.util.TreeSet<>(tasksByKey(engine.find(id)).keySet())));
+	}
+
+	/**
+	 * What refreshing the plan's Jira tasks would change (nothing is changed). Jira says where
+	 * each issue stands; the plan gets it as % complete, and optionally as work: done is 100 %,
+	 * time logged gives logged ÷ (logged + remaining), like Jira's own progress bar, and an issue
+	 * not started with nothing logged is 0 %.
+	 */
+	public List<Dto.JiraProgressItem> progressPreview(String id, List<Dto.JiraIssue> issues) {
+		return engine.call(() -> {
+			OpenProject p = engine.find(id);
+			Map<String, Dto.JiraIssue> found = new HashMap<>();
+			for (Dto.JiraIssue i : issues) found.put(i.key(), i);
+			Map<Long, Dto.Task> tasks = new HashMap<>();
+			for (Dto.Task t : Mapper.snapshot(p).tasks()) tasks.put(t.uid(), t);
+			List<Dto.JiraProgressItem> out = new ArrayList<>();
+			Map<String, NormalTask> byKey = new java.util.TreeMap<>(tasksByKey(p));
+			for (Map.Entry<String, NormalTask> e : byKey.entrySet()) {
+				Dto.Task t = tasks.get(e.getValue().getUniqueId());
+				if (t != null) out.add(progressItem(e.getKey(), t, found.get(e.getKey())));
+			}
+			// plan order
+			out.sort(java.util.Comparator.comparingLong(i -> tasks.get(i.taskUid()).id()));
+			return out;
+		});
+	}
+
+	/** Applies what {@link #progressPreview} shows for these issues, in one undoable step. */
+	public Dto.Snapshot applyProgress(String id, Dto.JiraProgressRequest req) {
+		if (req.issues() == null || req.issues().isEmpty()) throw new EngineException("No hay tareas seleccionadas");
+		return ops.mutate(id, "Actualizar desde Jira (" + req.issues().size() + ")", p -> {
+			NodeModel model = p.project().getTaskOutline();
+			Map<String, NormalTask> byKey = tasksByKey(p);
+			Map<Long, Dto.Task> tasks = new HashMap<>();
+			for (Dto.Task t : Mapper.snapshot(p).tasks()) tasks.put(t.uid(), t);
+			List<Long> touched = new ArrayList<>();
+			for (Dto.JiraIssue i : req.issues()) {
+				NormalTask nt = byKey.get(i.key());
+				if (nt == null) continue;
+				Dto.JiraProgressItem item = progressItem(i.key(), tasks.get(nt.getUniqueId()), i);
+				if (!"update".equals(item.action())) continue;
+				Node n = Ops.taskNode(p.project(), nt.getUniqueId());
+				boolean changed = false;
+				// work first: the % then applies to the new work, so actual work equals the time logged
+				if (req.updateWork() && item.workAfter() != null && Math.abs(item.workAfter() - item.workBefore()) > 0.05) {
+					ops.setField(model, n, "Field.work", hoursText(item.workAfter()));
+					changed = true;
+				}
+				if (item.percentAfter() != null && Math.abs(item.percentAfter() - item.percentBefore()) > 0.005) {
+					ops.setField(model, n, "Field.percentComplete", item.percentAfter());
+					changed = true;
+				}
+				if (changed) touched.add(nt.getUniqueId());
+			}
+			if (req.statusDate() != null) ops.setProjectField(p, "statusDate", req.statusDate());
+			p.setFocus(touched);
+			p.project().setGroupDirty(true);
+		});
+	}
+
+	private static Dto.JiraProgressItem progressItem(String key, Dto.Task t, Dto.JiraIssue i) {
+		double pct = t.percentComplete(), work = t.workHours();
+		if (i == null)
+			return new Dto.JiraProgressItem(key, t.uid(), t.name(), null, pct, null, work, null, "missing",
+					List.of("no está en Jira (borrada, movida o sin permiso para verla)"));
+		if (t.summary())
+			return new Dto.JiraProgressItem(key, t.uid(), t.name(), i, pct, null, work, null, "skip",
+					List.of("es una fase: su avance sale de las tareas que contiene"));
+		Double after = percentFrom(i);
+		boolean hasWork = work > 0 && t.resourceNames() != null && !t.resourceNames().isBlank();
+		Double workAfter = hasWork ? workFrom(i) : null;
+		List<String> changes = new ArrayList<>();
+		if (after != null && Math.abs(after - pct) > 0.005) changes.add("avance " + percent(pct) + " → " + percent(after));
+		if (workAfter != null && Math.abs(workAfter - work) > 0.05) changes.add("trabajo " + fmt(work) + " → " + fmt(workAfter) + " h");
+		String action = changes.isEmpty() ? (after == null && workAfter == null ? "skip" : "same") : "update";
+		if (after == null) {
+			boolean logged = i.spentHours() != null && i.spentHours() > 0;
+			changes.add(logged ? "tiempo cargado sin estimación restante: el avance no se puede calcular"
+					: "en curso sin tiempo cargado: el avance no cambia");
+		}
+		return new Dto.JiraProgressItem(key, t.uid(), t.name(), i, pct, after, work, workAfter, action, changes);
+	}
+
+	/** % complete from Jira (0..1), or null when Jira does not say */
+	public static Double percentFrom(Dto.JiraIssue i) {
+		boolean done = "done".equals(i.statusCategory());
+		if (done) return 1.0;
+		double spent = i.spentHours() == null ? 0 : i.spentHours();
+		if (spent > 0) {
+			Double remaining = remaining(i);
+			if (remaining == null || spent + remaining <= 0) return null;
+			// not done yet: never 100 %, and logged time always shows
+			return Math.max(0.01, Math.min(0.99, spent / (spent + remaining)));
+		}
+		return "new".equals(i.statusCategory()) ? 0.0 : null;
+	}
+
+	/** work in hours from Jira: logged + remaining, or null when Jira does not say */
+	static Double workFrom(Dto.JiraIssue i) {
+		double spent = i.spentHours() == null ? 0 : i.spentHours();
+		Double remaining = "done".equals(i.statusCategory()) ? Double.valueOf(0) : remaining(i);
+		if (remaining == null || spent + remaining <= 0) return null;
+		return Math.round((spent + remaining) * 10) / 10.0;
+	}
+
+	/** Jira's remaining estimate, or what is left of the original one */
+	private static Double remaining(Dto.JiraIssue i) {
+		if (i.remainingHours() != null) return i.remainingHours();
+		if (i.estimateHours() == null) return null;
+		return Math.max(0, i.estimateHours() - (i.spentHours() == null ? 0 : i.spentHours()));
+	}
+
+	/** hours as the engine parses them: its number format follows the system language (1,5 in Spanish) */
+	static String hoursText(double h) {
+		double r = Math.round(h * 10) / 10.0;
+		return (r == Math.rint(r) ? String.valueOf((long) r) : java.text.NumberFormat.getNumberInstance().format(r)) + "h";
+	}
+
+	private static String percent(double v) {
+		return Math.round(v * 100) + " %";
+	}
+
 	/** "PROJ-12 · Summary" */
 	static String taskName(Dto.JiraIssue i) {
 		return i.key() + SEP + (i.summary() == null ? "" : i.summary().trim());

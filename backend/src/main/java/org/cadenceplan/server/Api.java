@@ -214,6 +214,13 @@ final class Api {
 			ctx.json(jiraSync.preview(id(ctx), jira.search(str(b, "jql"), max == null ? 200 : max.intValue())));
 		});
 		app.post("/api/projects/{id}/jira/import", ctx -> ctx.json(jiraSync.apply(id(ctx), ctx.bodyAsClass(Dto.JiraImport.class))));
+		// refresh the plan's Jira tasks: read their issues (GET only), preview, then apply
+		app.post("/api/projects/{id}/jira/progress", ctx -> {
+			List<String> keys = jiraSync.keys(id(ctx));
+			if (keys.isEmpty()) throw new EngineException("El plan no tiene tareas de Jira (las que empiezan por su clave, «WEB-12 · …»). Usa Importar de Jira primero.");
+			ctx.json(jiraSync.progressPreview(id(ctx), jira.byKeys(keys)));
+		});
+		app.post("/api/projects/{id}/jira/progress/apply", ctx -> ctx.json(jiraSync.applyProgress(id(ctx), ctx.bodyAsClass(Dto.JiraProgressRequest.class))));
 
 		// planning assistant: proposals on a scenario copy, applied to the plan as one undo step
 		app.post("/api/ai/test", ctx -> ctx.json(Map.of("reply", new AiClient(settings).test())));

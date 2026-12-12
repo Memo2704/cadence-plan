@@ -149,10 +149,25 @@ public final class Dto {
 	/**
 	 * A Jira issue as Cadence Plan uses it. estimateHours: original estimate (or remaining when
 	 * there is none); dueDate: epoch millis at the end of that day; blockedBy: keys of the issues
-	 * linked as "is blocked by".
+	 * linked as "is blocked by"; statusCategory: Jira's new | indeterminate | done; spentHours: time
+	 * logged; remainingHours: Jira's remaining estimate.
 	 */
 	public record JiraIssue(String key, String summary, String type, String status, String assignee,
-			Double estimateHours, Long dueDate, List<String> blockedBy, String url) {
+			Double estimateHours, Long dueDate, List<String> blockedBy, String url, String statusCategory, Double spentHours,
+			Double remainingHours) {
+	}
+
+	/**
+	 * What refreshing one task from its Jira issue would change. action: update | same | skip (a
+	 * phase, or nothing to derive) | missing (the key is not in Jira); the "after" values are null
+	 * when Jira gives nothing to set them from.
+	 */
+	public record JiraProgressItem(String key, long taskUid, String taskName, JiraIssue issue, double percentBefore,
+			Double percentAfter, double workBefore, Double workAfter, String action, List<String> changes) {
+	}
+
+	/** updateWork: also set each task's work to logged + remaining; statusDate: set it too (null = keep) */
+	public record JiraProgressRequest(List<JiraIssue> issues, boolean updateWork, Long statusDate) {
 	}
 
 	/** action: new | update | same; changes: what an update would change, in words */

@@ -245,6 +245,24 @@ export interface JiraIssue {
   dueDate: number | null;
   blockedBy: string[];
   url: string;
+  /** Jira's status category: new | indeterminate | done */
+  statusCategory?: string | null;
+  spentHours?: number | null;
+  remainingHours?: number | null;
+}
+
+/** What refreshing one plan task from its Jira issue would change; "after" is null when Jira says nothing */
+export interface JiraProgressItem {
+  key: string;
+  taskUid: number;
+  taskName: string;
+  issue: JiraIssue | null;
+  percentBefore: number;
+  percentAfter: number | null;
+  workBefore: number;
+  workAfter: number | null;
+  action: 'update' | 'same' | 'skip' | 'missing';
+  changes: string[];
 }
 
 export interface JiraPreviewItem {
@@ -370,6 +388,10 @@ export const api = {
   jiraSearch: (id: string, jql: string, max: number) => request<JiraPreviewItem[]>('POST', `${p(id)}/jira/search`, { jql, max }),
   jiraImport: (id: string, body: { issues: JiraIssue[]; group: string; createResources: boolean }) =>
     request<Snapshot>('POST', `${p(id)}/jira/import`, body),
+  /** read only: the current state in Jira of the plan's Jira tasks, and what refreshing them would change */
+  jiraProgress: (id: string) => request<JiraProgressItem[]>('POST', `${p(id)}/jira/progress`),
+  jiraProgressApply: (id: string, body: { issues: JiraIssue[]; updateWork: boolean; statusDate: number | null }) =>
+    request<Snapshot>('POST', `${p(id)}/jira/progress/apply`, body),
   clearLeveling: (id: string) => request<Snapshot>('POST', `${p(id)}/leveling/clear`),
   /** automatic leveling: delays tasks until no labor resource (or only resourceUid) is overallocated */
   level: (id: string, resourceUid: number | null) =>

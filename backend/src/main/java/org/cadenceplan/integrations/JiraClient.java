@@ -22,7 +22,9 @@ import org.cadenceplan.engine.EngineException;
  * (DECISIONS D-26). Writing would need a new, explicit decision.
  */
 public final class JiraClient {
-	static final String FIELDS = "summary,issuetype,status,assignee,timeoriginalestimate,timeestimate,duedate,issuelinks";
+	static final String FIELDS = "summary,issuetype,status,assignee,timeoriginalestimate,timeestimate,timespent,duedate,issuelinks";
+	/** keys per query: keeps the URL short */
+	private static final int KEYS_PER_QUERY = 50;
 	private static final int PAGE = 100;
 	public static final int MAX = 500;
 
@@ -58,6 +60,27 @@ public final class JiraClient {
 		return out;
 	}
 
+	/**
+	 * The current state of these issues (GET /rest/api/2/search with {@code key in (...)}). Keys that
+	 * no longer exist are skipped instead of failing the whole query (validateQuery=false), so they
+	 * are simply missing from the answer.
+	 */
+	public List<Dto.JiraIssue> byKeys(java.util.Collection<String> keys) {
+		String base = base();
+		List<String> all = new ArrayList<>(new java.util.LinkedHashSet<>(keys));
+		List<Dto.JiraIssue> out = new ArrayList<>();
+		for (int from = 0; from < all.size(); from += KEYS_PER_QUERY) {
+			List<String> chunk = all.subList(from, Math.min(all.size(), from + KEYS_PER_QUERY));
+			for (String k : chunk)
+				if (!k.matches("[A-Z][A-Z0-9_]*-[0-9]+")) throw new EngineException("Clave de Jira no válida: " + k);
+			String jql = "key in (" + String.join(",", chunk) + ")";
+			String url = base + "/rest/api/2/search?jql=" + enc(jql) + "&fields=" + FIELDS + "&validateQuery=false&maxResults="
+					+ chunk.size();
+			for (JsonNode i : Http.get(url, settings.jira().token(), "Jira").path("issues")) out.add(issue(base, i));
+		}
+		return out;
+	}
+
 	static Dto.JiraIssue issue(String base, JsonNode i) {
 		String key = i.path("key").asText();
 		JsonNode f = i.path("fields");
@@ -78,7 +101,12 @@ public final class JiraClient {
 		}
 		return new Dto.JiraIssue(key, f.path("summary").asText(""), f.path("issuetype").path("name").asText(null),
 				f.path("status").path("name").asText(null), text(f.path("assignee").path("displayName")), hours, due,
-				blockedBy, base + "/browse/" + key);
+				blockedBy, base + "/browse/" + key, text(f.path("status").path("statusCategory").path("key")),
+				seconds(f.path("timespent")), seconds(f.path("timeestimate")));
+	}
+
+	private static Double seconds(JsonNode n) {
+		return n.isNumber() ? n.asDouble() / 3600.0 : null;
 	}
 
 	private String base() {

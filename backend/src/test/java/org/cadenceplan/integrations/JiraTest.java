@@ -170,6 +170,74 @@ public class JiraTest {
 		assertTrue(requests.stream().anyMatch(r -> r.contains("jql=project+%3D+WEB")));
 	}
 
+	@Test
+	public void refreshesProgressAndWorkFromTheIssuesInThePlan() {
+		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
+				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
+		ops.addResource(id, "Juan Pérez");
+		sync.apply(id, new Dto.JiraImport(new JiraClient(settings).search("project = WEB", 50), "Jira", true));
+		assertEquals(List.of("WEB-1", "WEB-2", "WEB-3"), sync.keys(id));
+		requests.clear();
+
+		// WEB-1 done, WEB-2 half a day logged of 16 h (12 h left), WEB-3 gone from Jira
+		issuesJson = issues(progress("WEB-1", "Juan Pérez", "Done", "done", 18 * 3600, 0),
+				progress("WEB-2", "Pérez, Ana", "In Progress", "indeterminate", 4 * 3600, 12 * 3600));
+		List<Dto.JiraIssue> found = new JiraClient(settings).byKeys(sync.keys(id));
+		assertEquals(2, found.size());
+		assertEquals(4.0, found.get(1).spentHours(), 0.001);
+		assertEquals("indeterminate", found.get(1).statusCategory());
+		assertTrue(requests.toString(), requests.get(0).contains("validateQuery=false"));
+		assertTrue(requests.get(0).contains("key+in+%28WEB-1%2CWEB-2%2CWEB-3%29"));
+
+		List<Dto.JiraProgressItem> preview = sync.progressPreview(id, found);
+		assertEquals(3, preview.size());
+		Dto.JiraProgressItem p1 = preview.get(0), p2 = preview.get(1), p3 = preview.get(2);
+		assertEquals("update", p1.action());
+		assertEquals(1.0, p1.percentAfter(), 1e-9);
+		assertEquals("logged 4 of 4 + 12", 0.25, p2.percentAfter(), 1e-9);
+		assertEquals(16.0, p2.workAfter(), 1e-9);
+		assertTrue(p2.changes().toString(), p2.changes().contains("avance 0 % → 25 %"));
+		assertEquals("missing", p3.action());
+
+		long statusDate = ops.snapshot(id).project().start() + 10 * 86_400_000L;
+		Dto.Snapshot s = sync.applyProgress(id, new Dto.JiraProgressRequest(found, true, statusDate));
+		Dto.Task t1 = task(s, "WEB-1"), t2 = task(s, "WEB-2"), t3 = task(s, "WEB-3");
+		assertEquals(1.0, t1.percentComplete(), 1e-6);
+		assertEquals("work follows Jira: 18 h logged, nothing left", 18.0, t1.workHours(), 0.01);
+		assertEquals(0.25, t2.percentComplete(), 1e-6);
+		assertEquals(16.0, t2.workHours(), 0.01);
+		assertEquals("untouched", 0.0, t3.percentComplete(), 1e-9);
+		assertTrue("status date set (the engine keeps the end of that day)", Math.abs(s.project().statusDate() - statusDate) < 86_400_000L);
+		assertEquals("one undo step", "Actualizar desde Jira (2)", s.project().undoLabel());
+
+		// without updating work only the % changes; undo restores everything
+		Dto.Snapshot undone = ops.undo(id);
+		assertEquals(0.0, task(undone, "WEB-2").percentComplete(), 1e-9);
+		assertEquals(8.0, task(undone, "WEB-2").workHours(), 0.01);
+		Dto.Snapshot s2 = sync.applyProgress(id, new Dto.JiraProgressRequest(found, false, null));
+		assertEquals(0.25, task(s2, "WEB-2").percentComplete(), 1e-6);
+		assertEquals(8.0, task(s2, "WEB-2").workHours(), 0.01);
+
+		// To Do with nothing logged is 0 %; in progress with nothing logged leaves the % alone
+		assertEquals(0.0, JiraSync.percentFrom(jira("new", null, null, 8.0)), 1e-9);
+		assertNull(JiraSync.percentFrom(jira("indeterminate", null, null, 8.0)));
+		assertEquals("remaining from the original estimate", 0.75, JiraSync.percentFrom(jira("indeterminate", 6.0, null, 8.0)), 1e-9);
+		assertEquals("over the estimate but not done", 0.99, JiraSync.percentFrom(jira("indeterminate", 10.0, 0.0, 8.0)), 1e-9);
+		assertNull("logged, no estimate at all", JiraSync.percentFrom(jira("indeterminate", 3.0, null, null)));
+
+		assertTrue(requests.toString(), requests.stream().allMatch(r -> r.startsWith("GET ")));
+	}
+
+	private static Dto.JiraIssue jira(String category, Double spent, Double remaining, Double estimate) {
+		return new Dto.JiraIssue("X-1", "x", null, null, null, estimate, null, List.of(), null, category, spent, remaining);
+	}
+
+	private static String progress(String key, String assignee, String status, String category, int spent, int remaining) {
+		return "{\"key\":\"" + key + "\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"" + status
+				+ "\",\"statusCategory\":{\"key\":\"" + category + "\"}},\"assignee\":{\"displayName\":\"" + assignee
+				+ "\"},\"timeoriginalestimate\":28800,\"timespent\":" + spent + ",\"timeestimate\":" + remaining + ",\"issuelinks\":[]}}";
+	}
+
 	private static Dto.Task task(Dto.Snapshot s, String prefix) {
 		return s.tasks().stream().filter(t -> t.name().equals(prefix) || t.name().startsWith(prefix + JiraSync.SEP)).findFirst()
 				.orElseThrow(() -> new AssertionError("no task " + prefix));

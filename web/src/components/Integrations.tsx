@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, type IntegrationSettings, type JiraPreviewItem, type Snapshot } from '../api';
+import { api, type IntegrationSettings, type JiraIssue, type JiraPreviewItem, type JiraProgressItem, type Snapshot } from '../api';
 import { Actions, Modal } from './Dialogs';
+import { formatDate } from '../time';
 
 type Run = (job: () => Promise<unknown>) => Promise<boolean>;
 
@@ -118,7 +119,22 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
       </fieldset>
       <fieldset className="settings-group">
         <legend>Asistente de planificación · API compatible con OpenAI</legend>
-        <label title="Dirección de una API compatible con OpenAI (por ejemplo la de GitHub Models o la de tu empresa). Se le añade /chat/completions.">
+        <details className="help-details">
+          <summary>¿Qué servicio puedo usar? ¿Y GitHub Copilot?</summary>
+          <ul className="small">
+            <li>
+              Cualquier servicio con la API de OpenAI (<code>/chat/completions</code>) y llamadas a herramientas. Por ejemplo, el Azure OpenAI o Azure AI
+              Foundry de tu empresa (<code>https://RECURSO.openai.azure.com/openai/v1</code>, con su clave), OpenAI (<code>https://api.openai.com/v1</code>) o
+              un modelo local con Ollama (<code>http://localhost:11434/v1</code>; el token puede ser cualquier texto).
+            </li>
+            <li>
+              <strong>GitHub Copilot no sirve aquí.</strong> GitHub Models, el servicio que daba esta API con un token de GitHub, se retiró el 30 de julio de
+              2026, y la licencia de Copilot no ofrece una API de este tipo. Copilot solo se puede usar desde otras apps con su propio kit (Copilot SDK), que
+              Cadence Plan todavía no incluye.
+            </li>
+          </ul>
+        </details>
+        <label title="Dirección de una API compatible con OpenAI, hasta la versión (…/v1). Se le añade /chat/completions.">
           Dirección base
           <input value={aiUrl} onChange={(e) => setAiUrl(e.target.value)} placeholder="https://…/v1 (se añade /chat/completions)" inputMode="url" />
         </label>
@@ -130,7 +146,7 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
               autoComplete="off"
               value={aiToken}
               onChange={(e) => setAiToken(e.target.value)}
-              placeholder={settings.ai.hasToken ? 'Hay un token guardado; escribe otro para reemplazarlo' : 'Token personal (GitHub Enterprise u otro)'}
+              placeholder={settings.ai.hasToken ? 'Hay un token guardado; escribe otro para reemplazarlo' : 'Clave de API o token del servicio'}
             />
           </label>
           <label>
@@ -325,6 +341,187 @@ export function JiraImportDialog(props: {
         onCancel={props.onCancel}
         submit={!items ? 'Buscar' : `Importar ${checked.size}${checked.size ? ` (${counts.new} nuevas, ${counts.update + counts.same} existentes)` : ''}`}
         disabled={items != null && checked.size === 0}
+      />
+    </Modal>
+  );
+}
+
+
+const pctText = (v: number) => `${Math.round(v * 100)} %`;
+const hText = (v: number) => `${Math.round(v * 10) / 10} h`;
+
+/** today at the end of the working day, as the tracking view sets the status date */
+function todayStatus() {
+  const d = new Date();
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 17);
+}
+
+/**
+ * Refreshes the plan's Jira tasks (those named «KEY · …») from where their issues stand in Jira:
+ * status and time logged become % complete, and optionally work. Jira is only read (D-34).
+ */
+export function JiraRefreshDialog(props: {
+  snapshot: Snapshot;
+  run: Run;
+  onApply: (body: { issues: JiraIssue[]; updateWork: boolean; statusDate: number | null }) => void;
+  onCancel: () => void;
+}) {
+  const id = props.snapshot.project.id;
+  const [items, setItems] = useState<JiraProgressItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [updateWork, setUpdateWork] = useState(() => localStorage.getItem('cadence.jira.updateWork') === '1');
+  const status = props.snapshot.project.statusDate;
+  const today = todayStatus();
+  const statusIsToday = status != null && Math.abs(status - today) < 12 * 3_600_000;
+  const [setStatus, setSetStatus] = useState(!statusIsToday);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+
+  const percentChanges = (i: JiraProgressItem) => i.percentAfter != null && Math.abs(i.percentAfter - i.percentBefore) > 0.005;
+  const workChanges = (i: JiraProgressItem) => i.workAfter != null && Math.abs(i.workAfter - i.workBefore) > 0.05;
+  const changes = (i: JiraProgressItem) => i.issue != null && (percentChanges(i) || (updateWork && workChanges(i)));
+
+  useEffect(() => {
+    api.jiraProgress(id).then(
+      (found) => {
+        setItems(found);
+        setChecked(new Set(found.filter((i) => i.issue && (percentChanges(i) || (updateWork && workChanges(i)))).map((i) => i.key)));
+      },
+      (e: Error) => setError(e.message),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  const toggleWork = (on: boolean) => {
+    setUpdateWork(on);
+    localStorage.setItem('cadence.jira.updateWork', on ? '1' : '0');
+    if (items) setChecked(new Set(items.filter((i) => i.issue && (percentChanges(i) || (on && workChanges(i)))).map((i) => i.key)));
+  };
+  const toggle = (key: string) => {
+    const next = new Set(checked);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setChecked(next);
+  };
+  const selectable = items?.filter(changes) ?? [];
+  const selected = selectable.filter((i) => checked.has(i.key));
+  const all = selectable.length > 0 && selected.length === selectable.length;
+  const missing = items?.filter((i) => i.action === 'missing').length ?? 0;
+
+  return (
+    <Modal
+      title="Actualizar desde Jira"
+      wide
+      onCancel={props.onCancel}
+      onSubmit={() =>
+        selected.length > 0 &&
+        props.onApply({ issues: selected.map((i) => i.issue!), updateWork, statusDate: setStatus ? today : null })
+      }
+    >
+      <p className="muted small">
+        Consulta en Jira el estado actual de las incidencias que ya están en el plan (las tareas «WEB-12 · …») y lo pasa al avance de cada tarea. Solo lee
+        de Jira: no cambia nada allí. Todo se deshace con un solo Ctrl+Z.
+      </p>
+      <details className="help-details">
+        <summary>¿Cómo se calcula el avance?</summary>
+        <ul className="small">
+          <li><strong>Terminada</strong> en Jira (categoría «Done»): 100 %.</li>
+          <li><strong>Con tiempo cargado</strong>: cargado ÷ (cargado + restante), igual que la barra de progreso de Jira. Sin terminar, nunca pasa de 99 %.</li>
+          <li><strong>Por hacer</strong> sin tiempo cargado: 0 %.</li>
+          <li><strong>En curso</strong> sin tiempo cargado: el avance no cambia (Jira no dice cuánto falta).</li>
+        </ul>
+      </details>
+
+      {error && <p className="warn-text">{error}</p>}
+      {!items && !error && <p className="muted">Consultando Jira…</p>}
+      {items && (
+        <div className="jira-results">
+          <table className="data-table jira-refresh">
+            <thead>
+              <tr>
+                <th className="num">
+                  <input
+                    type="checkbox"
+                    checked={all}
+                    disabled={selectable.length === 0}
+                    aria-label="Seleccionar todas"
+                    onChange={() => setChecked(all ? new Set() : new Set(selectable.map((i) => i.key)))}
+                  />
+                </th>
+                <th>Tarea</th>
+                <th>En Jira</th>
+                <th className="changes">Qué cambia en el plan</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((i) => {
+                const can = changes(i);
+                const words = i.changes.filter((c) => updateWork || !c.startsWith('trabajo '));
+                return (
+                  <tr key={i.key} className={can && checked.has(i.key) ? '' : 'unchecked'}>
+                    <td className="num">
+                      {can && <input type="checkbox" checked={checked.has(i.key)} onChange={() => toggle(i.key)} aria-label={`Actualizar ${i.key}`} />}
+                    </td>
+                    <td className="jira-issue">
+                      <div className="ellipsis" title={i.taskName}>
+                        {i.issue ? <a href={i.issue.url} target="_blank" rel="noreferrer noopener">{i.key}</a> : i.key}{' '}
+                        {i.taskName.slice(i.key.length + 3)}
+                      </div>
+                    </td>
+                    <td>
+                      {i.issue ? (
+                        <>
+                          <span className={`pill ${i.issue.statusCategory === 'done' ? 'good' : i.issue.statusCategory === 'indeterminate' ? 'changed' : ''}`}>
+                            {i.issue.status ?? '—'}
+                          </span>
+                          <div className="muted small">
+                            {i.issue.spentHours ? `${hText(i.issue.spentHours)} cargadas` : 'nada cargado'}
+                            {i.issue.remainingHours != null && i.issue.statusCategory !== 'done' ? ` · ${hText(i.issue.remainingHours)} restantes` : ''}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="pill bad">No encontrada</span>
+                      )}
+                    </td>
+                    <td className="changes">
+                      {can ? (
+                        words.filter((c) => c.startsWith('avance ') || c.startsWith('trabajo ')).join(' · ')
+                      ) : (
+                        <span className="muted small">
+                          {i.action === 'same' || (i.issue && !can && words.every((c) => c.startsWith('trabajo ')))
+                            ? `Sin cambios (${pctText(i.percentBefore)})`
+                            : words.join(' · ')}
+                        </span>
+                      )}
+                      {can && words.some((c) => !c.startsWith('avance ') && !c.startsWith('trabajo ')) && (
+                        <div className="muted small">{words.filter((c) => !c.startsWith('avance ') && !c.startsWith('trabajo ')).join(' · ')}</div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {missing > 0 && (
+        <p className="muted small">
+          {missing === 1 ? '1 tarea no se encontró' : `${missing} tareas no se encontraron`} en Jira: puede que se haya borrado o movido a otro proyecto, o que tu
+          usuario no la pueda ver. Se dejan como están.
+        </p>
+      )}
+
+      <label className="check-row" title="Además del avance, cambia el trabajo (horas) de cada tarea a lo cargado + lo restante en Jira, para que el trabajo real del plan coincida con las horas cargadas. En tareas de unidades fijas cambia también la duración. Solo en tareas con recursos.">
+        <input type="checkbox" checked={updateWork} onChange={(e) => toggleWork(e.target.checked)} />
+        Actualizar también el trabajo: horas cargadas + restantes en Jira
+      </label>
+      <label className="check-row" title="El seguimiento compara lo hecho con lo que debería estar hecho a la fecha de estado. Si traes el avance de hoy, conviene que la fecha de estado sea hoy.">
+        <input type="checkbox" checked={setStatus} onChange={(e) => setSetStatus(e.target.checked)} />
+        Poner la fecha de estado en hoy ({formatDate(today)}){status != null && !statusIsToday ? `; ahora es ${formatDate(status)}` : ''}
+      </label>
+      <Actions
+        onCancel={props.onCancel}
+        submit={selected.length ? `Actualizar ${selected.length} ${selected.length === 1 ? 'tarea' : 'tareas'}` : 'Nada que actualizar'}
+        disabled={selected.length === 0}
       />
     </Modal>
   );

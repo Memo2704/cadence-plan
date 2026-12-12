@@ -8,7 +8,7 @@ import { TrackingView } from './components/TrackingView';
 import { Tooltips } from './components/Tooltips';
 import { CompareView } from './components/CompareView';
 import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
-import { JiraImportDialog, SettingsDialog } from './components/Integrations';
+import { JiraImportDialog, JiraRefreshDialog, SettingsDialog } from './components/Integrations';
 import { Portfolio } from './components/Portfolio';
 import { ProjectView } from './components/ProjectView';
 import { ResourcesView } from './components/ResourcesView';
@@ -27,6 +27,9 @@ function initialTheme(): Theme {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+/** tasks that come from a Jira issue: «KEY-12 · …» (JiraSync.SEP) */
+const JIRA_TASK = /^[A-Z][A-Z0-9_]*-\d+ · /;
+
 export function App() {
   const [section, setSection] = useState<Section>('portfolio');
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -44,6 +47,7 @@ export function App() {
   const [discardOpen, setDiscardOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [jiraOpen, setJiraOpen] = useState(false);
+  const [jiraRefreshOpen, setJiraRefreshOpen] = useState(false);
   const [integrations, setIntegrations] = useState<IntegrationSettings | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistant, setAssistant] = useState<AssistantState>(() => emptyAssistant());
@@ -215,6 +219,8 @@ export function App() {
       await refreshOpen();
       setSection('portfolio');
     });
+  const hasJiraTasks = !!snapshot?.tasks.some((t) => JIRA_TASK.test(t.name));
+  const openJiraRefresh = () => (integrations?.jira.configured ? setJiraRefreshOpen(true) : setSettingsOpen(true));
   const closeProject = () => (snapshot?.project.dirty ? setConfirmClose(true) : doClose());
   /** a scenario is a throwaway copy: discarding closes it and goes back to its base plan */
   const discardScenario = () =>
@@ -254,6 +260,8 @@ export function App() {
             onInfo={() => setInfoOpen(true)}
             onScenario={() => setScenarioOpen(true)}
             onJira={() => (integrations?.jira.configured ? setJiraOpen(true) : setSettingsOpen(true))}
+            onJiraRefresh={openJiraRefresh}
+            hasJiraTasks={hasJiraTasks}
             onClose={closeProject}
           />
           {snapshot ? (
@@ -369,6 +377,7 @@ export function App() {
               version={version}
               run={run}
               mutate={mutate}
+              onJiraRefresh={hasJiraTasks ? openJiraRefresh : undefined}
               onOpenTask={(uid) => {
                 setSnapshot({ ...snapshot, focus: [uid] });
                 setSection('project');
@@ -457,6 +466,20 @@ export function App() {
             run(async () => {
               apply(await api.jiraImport(id, body));
               setToast({ kind: 'ok', text: `${body.issues.length} incidencias de Jira en el plan. Ctrl+Z deshace la importación completa.` });
+            });
+          }}
+        />
+      )}
+      {jiraRefreshOpen && snapshot && (
+        <JiraRefreshDialog
+          snapshot={snapshot}
+          run={run}
+          onCancel={() => setJiraRefreshOpen(false)}
+          onApply={(body) => {
+            setJiraRefreshOpen(false);
+            run(async () => {
+              apply(await api.jiraProgressApply(id, body));
+              setToast({ kind: 'ok', text: `${body.issues.length} ${body.issues.length === 1 ? 'tarea actualizada' : 'tareas actualizadas'} desde Jira. Ctrl+Z lo deshace.` });
             });
           }}
         />
@@ -555,6 +578,8 @@ function FileMenu(props: {
   onInfo: () => void;
   onScenario: () => void;
   onJira: () => void;
+  onJiraRefresh: () => void;
+  hasJiraTasks: boolean;
   onReport: () => void;
   onClose: () => void;
 }) {
@@ -592,6 +617,16 @@ function FileMenu(props: {
           {item('Información del proyecto…', props.onInfo, true, undefined, true, 'Nombre, fecha de inicio, fecha de estado (la fecha a la que se mide el avance), responsable y notas.')}
           {item('Nuevo escenario…', props.onScenario, true, undefined, true, 'Una copia del plan para probar cambios de recursos («¿y si Ana no está en marzo?») sin tocar el original, y compararla con él.')}
           {item('Importar de Jira…', props.onJira, true, undefined, true, 'Trae incidencias de Jira como tareas, con vista previa. Solo lee de Jira: nunca crea ni cambia nada allí.')}
+          {item(
+            'Actualizar desde Jira…',
+            props.onJiraRefresh,
+            true,
+            undefined,
+            props.hasJiraTasks,
+            props.hasJiraTasks
+              ? 'Consulta el estado y las horas cargadas de las incidencias que ya están en el plan y actualiza el avance de sus tareas, con vista previa. Solo lee de Jira.'
+              : 'Actualiza el avance de las tareas que vienen de Jira. El plan todavía no tiene ninguna: usa «Importar de Jira…» primero.',
+          )}
           <hr />
           {item('Guardar', props.onSave, true, '.pod', true, 'Guarda en la carpeta de proyectos, en formato .pod (el de ProjectLibre).')}
           {item('Guardar como…', props.onSaveAs, true, undefined, true, 'Guarda una copia con otro nombre en la carpeta de proyectos.')}
