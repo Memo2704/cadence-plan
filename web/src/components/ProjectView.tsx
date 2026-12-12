@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../icons';
 import { api, type Link, type MoveWhere, type Overallocation, type Snapshot, type Task, type TaskChanges, type ViewOptions, type ViewResult } from '../api';
-import { CHIPS, COLUMNS, type ViewChip } from '../columns';
-import { fold, visibleRows } from '../rows';
+import { CHIPS, COLUMNS, type Column, type ViewChip } from '../columns';
+import { sameName, useMe } from '../me';
+import { fold, ROW_H, visibleRows } from '../rows';
 import { makeScale, ZOOMS } from '../scale';
-import { DAY } from '../time';
+import { DAY, startOfDay, toInputDate } from '../time';
 import { AssignDialog, LinkDialog } from './Dialogs';
 import { Gantt, type DragKind, type SelectMode } from './Gantt';
 import { Histogram } from './Histogram';
@@ -39,6 +40,9 @@ function predecessorsText(links: Pick<Link, 'predecessorUid' | 'type' | 'lagText
 
 /** view-only filter: tasks with an overallocated resource (from the overallocation report) */
 const OVERALLOCATED = '@overallocated';
+/** view-only filters (D-36): the tasks of the person chosen in Mi trabajo, and tasks active in a date range */
+const MINE = '@mine';
+const RANGE = '@range';
 
 export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onIndent, onMove, onAddResource, onClearLeveling, onLevel }: Props) {
   const [chip, setChip] = useState<ViewChip>('entry');
@@ -65,6 +69,44 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
   const [resourceUid, setResourceUid] = useState<number | null>(null);
   const [viewResult, setViewResult] = useState<ViewResult | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [me] = useMe();
+  const meHere = snapshot.resources.some((r) => sameName(r.name, me));
+  const [range, setRange] = useState(() => {
+    const p = snapshot.project;
+    const at = startOfDay(p.statusDate ?? Date.now());
+    const from = at >= startOfDay(p.start) && at <= p.finish ? at : startOfDay(p.start);
+    return { from, to: from + 13 * DAY };
+  });
+
+  // the task's own calendar (Esfuerzo view): any base calendar of the project, or none
+  const [calendarNames, setCalendarNames] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    api
+      .calendars(snapshot.project.id)
+      .then((l) => live && setCalendarNames(l.calendars.filter((c) => c.kind === 'base').map((c) => c.name)))
+      .catch(() => live && setCalendarNames([]));
+    return () => {
+      live = false;
+    };
+  }, [snapshot.project.id, version]);
+  const calendarColumn = useMemo<Column>(
+    () => ({
+      id: 'calendar',
+      label: 'Calendario',
+      width: 9,
+      help: 'Calendario propio de la tarea (por ejemplo, 24 horas o turno de noche). Vacío: la tarea sigue el calendario del proyecto y el de sus recursos.',
+      render: (t) => (t.summary ? '' : t.calendarName ?? ''),
+      leafOnly: true,
+      editor: {
+        type: 'select',
+        options: [{ value: '', label: '(ninguno: proyecto y recursos)' }, ...calendarNames.map((n) => ({ value: n, label: n }))],
+        get: (t) => t.calendarName ?? '',
+        set: (v) => ({ calendar: v }),
+      },
+    }),
+    [calendarNames],
+  );
 
   useEffect(() => {
     api.viewOptions().then(setOptions).catch(() => setOptions({ filters: [], groupers: [] }));
@@ -117,8 +159,24 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
   }, [snapshot.project.id, engineFilter, grouperId, version]);
 
   const rowView = useMemo(() => {
+    const mine = () => {
+      const uids = new Set(snapshot.resources.filter((r) => sameName(r.name, me)).map((r) => r.uid));
+      return new Set(snapshot.assignments.filter((a) => uids.has(a.resourceUid)).map((a) => a.taskUid));
+    };
+    const inRange = () => {
+      const from = Math.min(range.from, range.to), to = Math.max(range.from, range.to) + DAY;
+      return new Set(snapshot.tasks.filter((t) => !t.summary && t.start < to && t.finish >= from).map((t) => t.uid));
+    };
     const engine =
-      filterId === OVERALLOCATED ? flagged : filterId && viewResult?.filter?.id === filterId ? new Set(viewResult.filter.matches) : null;
+      filterId === OVERALLOCATED
+        ? flagged
+        : filterId === MINE
+          ? mine()
+          : filterId === RANGE
+            ? inRange()
+            : filterId && viewResult?.filter?.id === filterId
+              ? new Set(viewResult.filter.matches)
+              : null;
     const needle = fold(search.trim());
     const withResource = resourceUid == null ? null : new Set(snapshot.assignments.filter((a) => a.resourceUid === resourceUid).map((a) => a.taskUid));
     const active = engine || needle || withResource;
@@ -129,16 +187,28 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
             (!withResource || withResource.has(t.uid)) &&
             (!needle || fold(t.name).includes(needle) || String(t.id) === needle)
         : undefined,
-      showEmptySummaries: engine && filterId !== OVERALLOCATED ? viewResult!.filter!.showEmptySummaries : !(engine || needle || withResource),
+      showEmptySummaries: engine && !filterId.startsWith('@') ? viewResult!.filter!.showEmptySummaries : !(engine || needle || withResource),
       groups: grouperId && viewResult?.groups ? viewResult.groups : undefined,
       collapsedGroups,
     };
-  }, [filterId, grouperId, viewResult, search, resourceUid, snapshot.assignments, collapsedGroups, flagged]);
+  }, [filterId, grouperId, viewResult, search, resourceUid, snapshot.assignments, snapshot.resources, snapshot.tasks, collapsedGroups, flagged, me, range]);
   const grouped = !!rowView.groups;
   const filtering = !!(filterId || grouperId || search.trim() || resourceUid != null);
 
   const rows = useMemo(() => visibleRows(snapshot, collapsed, chip === 'usage', rowView), [snapshot, collapsed, chip, rowView]);
   const shownTasks = useMemo(() => rows.filter((r) => r.kind === 'task' && !r.context).length, [rows]);
+  // a task the engine or another section points at (opened from Mi trabajo, inserted, moved) is scrolled into view
+  useEffect(() => {
+    const uid = snapshot.focus?.[0];
+    const el = tableRef.current;
+    if (uid == null || !el) return;
+    const i = rows.findIndex((r) => r.kind === 'task' && r.task.uid === uid);
+    if (i < 0) return;
+    const y = i * ROW_H;
+    if (y < el.scrollTop || y + 2 * ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = Math.max(0, y - el.clientHeight / 3);
+    // only when a new snapshot arrives: scrolling by hand must not be undone
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot]);
   const clearView = () => {
     setFilterId('');
     setGrouperId('');
@@ -156,7 +226,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
     () => makeScale(snapshot.project.start, snapshot.project.finish, ZOOMS[zoom]),
     [snapshot.project.start, snapshot.project.finish, zoom],
   );
-  const columns = COLUMNS[chip];
+  const columns = chip === 'effort' ? [...COLUMNS.effort, calendarColumn] : COLUMNS[chip];
 
   useLayoutEffect(() => {
     const el = bodyRef.current;
@@ -379,11 +449,20 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
           <select value={filterId} onChange={(e) => setFilterId(e.target.value)}>
             <option value="">Todas las tareas</option>
             <option value={OVERALLOCATED}>Con recursos sobreasignados</option>
+            <option value={MINE} disabled={!meHere}>{meHere ? `Mis tareas (${me})` : 'Mis tareas (elige quién eres en Mi trabajo)'}</option>
+            <option value={RANGE}>Activas entre dos fechas…</option>
             {options?.filters.map((f) => (
               <option key={f.id} value={f.id}>{f.name}</option>
             ))}
           </select>
         </label>
+        {filterId === RANGE && (
+          <span className="toolbar-group" role="group" aria-label="Rango de fechas" title="Tareas que están en marcha en algún día de este rango (ambos días incluidos).">
+            <input type="date" aria-label="Desde" value={toInputDate(range.from)} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: Date.parse(e.target.value) }))} />
+            <span className="muted small">a</span>
+            <input type="date" aria-label="Hasta" value={toInputDate(range.to)} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: Date.parse(e.target.value) }))} />
+          </span>
+        )}
         <label className="inline-field" title="Ordena las tareas en grupos (por recurso, por duración, críticas…) en lugar de por su estructura (EDT).">
           <span>Agrupar</span>
           <select value={grouperId} onChange={(e) => (setGrouperId(e.target.value), setCollapsedGroups(new Set()))}>

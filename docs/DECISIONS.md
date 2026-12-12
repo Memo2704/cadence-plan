@@ -61,7 +61,7 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 
 ## D-11 · Secciones sin soporte en el motor
 
-- **Riesgo**, **Mi trabajo** y **Mi equipo** aparecen en el sidebar porque lo pide el diseño, pero muestran un aviso de "no disponible" con la razón. El motor no modela riesgos, y no hay usuarios ni servidor de recursos compartidos. Mejor eso que inventar datos.
+- **Riesgo**, **Mi trabajo** y **Mi equipo** empezaron como avisos de "no disponible": el motor no modela riesgos, y no hay usuarios ni servidor de recursos compartidos. Desde D-36 funcionan con datos reales del plan, sin inventar nada.
 - **Cartera** lista los proyectos abiertos, la carpeta `projects/` y los ejemplos incluidos.
 
 ## D-12 · Seguridad y red
@@ -256,3 +256,18 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **Errores:** un 401, 403 o 400 de Copilot explica qué revisar: licencia, política de la organización, dirección del plan. Una dirección de GitHub Models avisa de que se retiró.
 - **Riesgos, explicados en la ayuda:** la API puede cambiar sin aviso, cada mensaje cuenta para la cuota de Copilot, y el uso tiene que ser uno que la empresa permita.
 - **Pendiente:** integrar el Copilot SDK oficial (Java, `com.microsoft:copilot-sdk`) si esta API deja de funcionar o la empresa lo exige.
+
+## D-36 · Riesgo, Mi trabajo y Mi equipo con datos del plan
+
+- **Contexto:** las tres secciones eran avisos (D-11). El motor no tiene registro de riesgos, cuentas de usuario ni repositorio de recursos compartido, pero el plan ya tiene lo necesario para responder las preguntas de esas secciones.
+- **Riesgo:** reglas fijas sobre el plan a la fecha de estado (o hoy, si no hay), sin probabilidades ni impactos inventados:
+  - **alto:** fecha límite incumplida, vencidas sin terminar;
+  - **medio:** un día o más de retraso frente a la línea base, recursos sobreasignados (el mismo informe de la redistribución), ruta crítica, sin persona asignada;
+  - **bajo:** menos de 3 días laborables de margen total, sin predecesoras o sin sucesoras (un vínculo de la fase cuenta), restricciones que fijan una fecha (debe comenzar/finalizar el, no comenzar/finalizar después del), más de 20 días laborables.
+  
+  Las tareas incluyen ahora `deadline`, `totalSlack` y `constraintType` del motor. Una regla que no aplica (sin línea base, sin recursos) se dice, en vez de darla por buena.
+- **Identidad:** no hay cuentas. «Mi trabajo» pide elegir un nombre de recurso y lo guarda en el navegador (`localStorage`), sin enviarlo a ningún sitio. Ese nombre lo usa también el filtro «Mis tareas».
+- **Varios proyectos:** «Mi trabajo» y «Mi equipo» usan todos los proyectos abiertos, menos los escenarios y las propuestas del asistente, que son copias y duplicarían el trabajo. La misma persona en dos planes se reconoce por el nombre, sin distinguir mayúsculas. Su trabajo se suma, y su capacidad es la mayor de sus calendarios, no la suma.
+- **Mi equipo:** `GET /api/team?start&end&step` calcula la carga con la distribución de trabajo del motor, la misma del histograma de recursos (máximo 260 periodos). La vista muestra 12 semanas: hasta 50 %, 50–85 %, 85–100 % y más de 100 %, cada celda con su porcentaje escrito y un icono cuando hay sobreasignación (no depende solo del color).
+- **Editar desde Mi trabajo:** el avance se guarda en su proyecto con el mismo `PATCH` de la tabla, y se deshace con Ctrl+Z en ese proyecto. Si el proyecto no es el abierto, solo queda marcado como modificado.
+- **Filtros y columna:** «Mis tareas» y «Activas entre dos fechas» son filtros de vista, como «Con recursos sobreasignados». La columna «Calendario» está en la vista Esfuerzo y ofrece los calendarios base del proyecto; vacía, la tarea vuelve al calendario del proyecto y sus recursos.
