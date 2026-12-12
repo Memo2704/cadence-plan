@@ -12,6 +12,9 @@ import { JiraImportDialog, JiraRefreshDialog, SettingsDialog } from './component
 import { Portfolio } from './components/Portfolio';
 import { ProjectView } from './components/ProjectView';
 import { ResourcesView } from './components/ResourcesView';
+import { MyWorkView } from './components/MyWorkView';
+import { RiskView } from './components/RiskView';
+import { TeamView } from './components/TeamView';
 import { type Section, Sidebar } from './components/Sidebar';
 import { formatDate } from './time';
 
@@ -122,6 +125,18 @@ export function App() {
 
   const id = snapshot?.project.id ?? '';
   const mutate = (job: () => Promise<Snapshot>) => run(async () => apply(await job()));
+
+  /** opens a task of any open plan in the project view (Mi trabajo, Mi equipo) */
+  const openTaskIn = (pid: string, uid: number) =>
+    run(async () => {
+      const s = pid === id && snapshot ? snapshot : await api.snapshot(pid);
+      apply({ ...s, messages: [], focus: [uid] });
+      setSection('project');
+    });
+  /** a plan changed outside the project view: the open one is redrawn, another only marked as changed */
+  const planChanged = (s: Snapshot) =>
+    s.project.id === id ? apply(s) : setOpen((list) => list.map((p) => (p.id === s.project.id ? s.project : p)));
+  const openPlans = open.filter((p) => !p.scenarioOf).map((p) => p.id).join(',');
 
   /** the open project is the assistant's proposal: it changes only through the assistant (see Assistant.accept) */
   const isProposal = !!assistant.session && snapshot?.project.id === assistant.scenarioId;
@@ -416,7 +431,23 @@ export function App() {
               <p className="muted">Crea un escenario desde Archivo → Nuevo escenario… para ver cómo quedaría el plan con otros recursos.</p>
             </div>
           )}
-          {(section === 'risk' || section === 'mywork' || section === 'team') && <NotAvailable section={section} />}
+          {section === 'risk' && snapshot && (
+            <RiskView
+              key={snapshot.project.id}
+              snapshot={snapshot}
+              version={version}
+              onOpenTask={(uid) => {
+                setSnapshot({ ...snapshot, focus: [uid] });
+                setSection('project');
+              }}
+            />
+          )}
+          {section === 'mywork' && (
+            <MyWorkView open={open} version={version} run={run} onChanged={planChanged} onOpenTask={openTaskIn} onPortfolio={() => setSection('portfolio')} />
+          )}
+          {section === 'team' && (
+            <TeamView openKey={openPlans} version={version} run={run} onOpenTask={openTaskIn} onPortfolio={() => setSection('portfolio')} />
+          )}
         </main>
       </div>
 
@@ -695,31 +726,6 @@ function SaveAsDialog(props: { initial: string; onSave: (name: string) => void; 
           <button type="submit" className="btn primary">Guardar</button>
         </div>
       </form>
-    </div>
-  );
-}
-
-const NOT_AVAILABLE: Record<'risk' | 'mywork' | 'team', { title: string; text: string }> = {
-  risk: {
-    title: 'Riesgo',
-    text: 'El motor de ProjectLibre no modela riesgos, así que esta sección queda reservada. Ver «Limitaciones conocidas» en el README.',
-  },
-  mywork: {
-    title: 'Mi trabajo',
-    text: 'Requiere identificar al usuario, y la aplicación es local y sin cuentas. Por ahora, la carga de cada persona se consulta en la sección Recursos.',
-  },
-  team: {
-    title: 'Mi equipo',
-    text: 'Requiere un repositorio compartido de recursos (servidor de ProjectLibre). Los recursos del proyecto están en la sección Recursos.',
-  },
-};
-
-function NotAvailable({ section }: { section: 'risk' | 'mywork' | 'team' }) {
-  const { title, text } = NOT_AVAILABLE[section];
-  return (
-    <div className="not-available">
-      <h2>{title}</h2>
-      <p className="muted">{text}</p>
     </div>
   );
 }

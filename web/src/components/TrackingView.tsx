@@ -19,7 +19,7 @@ interface Props {
   onJiraRefresh?: () => void;
 }
 
-type Status = 'good' | 'warning' | 'critical' | 'neutral';
+export type Status = 'good' | 'warning' | 'critical' | 'neutral';
 const STATUS_ICON: Record<Status, IconName | null> = { good: 'check', warning: 'alert', critical: 'alert', neutral: null };
 const STATUS_TEXT: Record<Status, string> = { good: 'En plazo', warning: 'Algo retrasado', critical: 'Retrasado', neutral: '' };
 const pct = (v: number) => `${Math.round(v * 100)} %`;
@@ -147,7 +147,7 @@ export function TrackingView({ snapshot, version, run, mutate, onOpenTask, onJir
   );
 }
 
-function Tile(props: { label: string; help?: string; value: string; sub?: string; status?: Status; statusText?: string }) {
+export function Tile(props: { label: string; help?: string; value: string; sub?: string; status?: Status; statusText?: string }) {
   const status = props.status ?? 'neutral';
   const icon = STATUS_ICON[status];
   return (

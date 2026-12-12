@@ -60,6 +60,12 @@ export interface Task {
   /** 0 fixed units, 1 fixed duration, 2 fixed work (SchedulingType) */
   taskType: number;
   effortDriven: boolean;
+  /** the task's deadline (Fecha límite), null when it has none */
+  deadline: number | null;
+  /** total slack in working-time millis: how much the task can slip without delaying the project */
+  totalSlack: number;
+  /** ConstraintType: 0 ASAP, 1 ALAP, 2 must start on, 3 must finish on, 4 SNET, 5 SNLT, 6 FNET, 7 FNLT */
+  constraintType: number;
 }
 
 export interface Resource {
@@ -139,6 +145,25 @@ export interface Histogram {
   resourceUid: number;
   name: string;
   buckets: Bucket[];
+}
+
+/** Mi equipo (D-36): each person's work per period across the open plans (scenarios left out). */
+export interface TeamLoad {
+  starts: number[];
+  ends: number[];
+  members: TeamMember[];
+  /** span of the plans included; null when no plan is open */
+  dataStart: number | null;
+  dataFinish: number | null;
+}
+
+export interface TeamMember {
+  name: string;
+  /** hours per period, all plans together */
+  work: number[];
+  /** hours the person can work per period (the largest of their calendars, not added up) */
+  capacity: number[];
+  projects: { projectId: string; projectName: string; resourceUid: number; work: number[] }[];
 }
 
 export interface FileEntry {
@@ -422,6 +447,7 @@ export const api = {
     request<ViewResult>('GET', `${p(id)}/view?filter=${encodeURIComponent(filter)}&group=${encodeURIComponent(group)}`),
 
   tracking: (id: string) => request<Tracking>('GET', `${p(id)}/tracking`),
+  team: (start: number, end: number, step: number) => request<TeamLoad>('GET', `/team?start=${start}&end=${end}&step=${step}`),
   calendars: (id: string) => request<CalendarList>('GET', `${p(id)}/calendars`),
   calendarDays: (id: string, key: string, start: number, end: number) =>
     request<CalendarDay[]>('GET', `${p(id)}/calendars/${encodeURIComponent(key)}/days?start=${start}&end=${end}`),

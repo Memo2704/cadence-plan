@@ -9,9 +9,9 @@ const ITEMS: { id: Section; label: string; icon: IconName; help: string }[] = [
   { id: 'resources', label: 'Recursos', icon: 'user', help: 'Personas, equipos y materiales del plan: capacidad, tarifas y carga de trabajo.' },
   { id: 'calendars', label: 'Calendarios', icon: 'calendar', help: 'Días y horas laborables del proyecto y de cada recurso: festivos, vacaciones, jornadas.' },
   { id: 'compare', label: 'Comparar', icon: 'compare', help: 'Diferencias entre un escenario y su plan base: fin, costo, trabajo y tareas que cambian.' },
-  { id: 'risk', label: 'Riesgo', icon: 'alert', help: 'Todavía no disponible.' },
-  { id: 'mywork', label: 'Mi trabajo', icon: 'check', help: 'Todavía no disponible.' },
-  { id: 'team', label: 'Mi equipo', icon: 'users', help: 'Todavía no disponible.' },
+  { id: 'risk', label: 'Riesgo', icon: 'alert', help: 'Puntos débiles del cronograma: fechas límite, tareas vencidas, ruta crítica, sobreasignación, tareas sin vínculos…' },
+  { id: 'mywork', label: 'Mi trabajo', icon: 'check', help: 'Tus tareas en todos los proyectos abiertos (vencidas, en curso, próximas), con el avance editable.' },
+  { id: 'team', label: 'Mi equipo', icon: 'users', help: 'Carga semanal de cada persona sumando todos los proyectos abiertos: quién está sobreasignado y quién tiene hueco.' },
 ];
 
 interface Props {
@@ -36,7 +36,7 @@ export function Sidebar({ section, hasProject, isScenario, onSelect }: Props) {
       <ul>
         {ITEMS.map((it) => {
           const disabled =
-            (!hasProject && (it.id === 'project' || it.id === 'tracking' || it.id === 'resources' || it.id === 'calendars')) || (it.id === 'compare' && !isScenario);
+            (!hasProject && (it.id === 'project' || it.id === 'tracking' || it.id === 'resources' || it.id === 'calendars' || it.id === 'risk')) || (it.id === 'compare' && !isScenario);
           return (
             <li key={it.id}>
               <button
