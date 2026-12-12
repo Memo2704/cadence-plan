@@ -227,4 +227,16 @@ public class ProjectEditingTest {
 		assertEquals(plan.duration(), back.duration());
 		assertEquals(0, back.taskType());
 	}
+
+	/** "1.5h" and "1,5h" are the same amount whatever the system language (in Spanish the point groups thousands). */
+	@Test
+	public void decimalHoursAndDaysWithEitherSeparator() {
+		String id = engine.open(SAMPLE).id();
+		Dto.Task plan = byName(ops.snapshot(id), "Create business plan");
+		assertEquals(80.5, byName(ops.updateTask(id, plan.uid(), Map.of("work", "80.5h")), "Create business plan").workHours(), 0.01);
+		assertEquals(90.5, byName(ops.updateTask(id, plan.uid(), Map.of("work", "90,5h")), "Create business plan").workHours(), 0.01);
+		assertEquals("a day and a half", 12 * 3_600_000L,
+				byName(ops.updateTask(id, plan.uid(), Map.of("duration", "1.5d")), "Create business plan").duration());
+		assertEquals("1.000 stays a thousands group", "1.000h", Ops.localDecimals("1.000h"));
+	}
 }

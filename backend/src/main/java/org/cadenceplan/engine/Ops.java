@@ -113,33 +113,35 @@ public final class Ops {
 	 */
 	public Dto.Snapshot updateProject(String id, Map<String, Object> changes) {
 		return mutate(id, "Editar proyecto", p -> {
-			Project project = p.project();
-			for (Map.Entry<String, Object> c : changes.entrySet()) {
-				String fieldId = PROJECT_FIELDS.get(c.getKey());
-				if (fieldId == null) throw new EngineException("Campo de proyecto no editable: " + c.getKey());
-				Object value = c.getValue();
-				if ("name".equals(c.getKey())) {
-					String name = value == null ? "" : value.toString().trim();
-					if (name.isEmpty()) throw new EngineException("El nombre no puede estar vacío");
-					if (engine.nameTaken(name, p)) throw new EngineException("Ya hay otro proyecto abierto llamado «" + name + "»");
-					value = name;
-				}
-				Field field = Configuration.getFieldFromId(fieldId);
-				if (field.isReadOnly(project, null)) throw new EngineException("Campo de solo lectura: " + field.getName());
-				Object old = field.getValue(project, null);
-				try {
-					if (field.isDate() && value instanceof Number n) field.setValue(project, this, Long.valueOf(n.longValue()), null);
-					else field.setText(project, value == null ? "" : value.toString(), null);
-				} catch (FieldParseException e) {
-					throw new EngineException("Valor no válido para " + field.getName() + ": " + value, e);
-				}
-				Object now = field.getValue(project, null);
-				com.projity.undo.UndoController undo = project.getUndoController();
-				if (undo != null && undo.getEditSupport() != null)
-					undo.getEditSupport().postEdit(new com.projity.undo.FieldEdit(field, project, now, old, this, null));
-			}
-			project.setGroupDirty(true);
+			for (Map.Entry<String, Object> c : changes.entrySet()) setProjectField(p, c.getKey(), c.getValue());
+			p.project().setGroupDirty(true);
 		});
+	}
+
+	/** One project field, as an undo edit of the step that is being recorded. */
+	void setProjectField(OpenProject p, String key, Object value) {
+		Project project = p.project();
+		String fieldId = PROJECT_FIELDS.get(key);
+		if (fieldId == null) throw new EngineException("Campo de proyecto no editable: " + key);
+		if ("name".equals(key)) {
+			String name = value == null ? "" : value.toString().trim();
+			if (name.isEmpty()) throw new EngineException("El nombre no puede estar vacío");
+			if (engine.nameTaken(name, p)) throw new EngineException("Ya hay otro proyecto abierto llamado «" + name + "»");
+			value = name;
+		}
+		Field field = Configuration.getFieldFromId(fieldId);
+		if (field.isReadOnly(project, null)) throw new EngineException("Campo de solo lectura: " + field.getName());
+		Object old = field.getValue(project, null);
+		try {
+			if (field.isDate() && value instanceof Number n) field.setValue(project, this, Long.valueOf(n.longValue()), null);
+			else field.setText(project, value == null ? "" : value.toString(), null);
+		} catch (FieldParseException e) {
+			throw new EngineException("Valor no válido para " + field.getName() + ": " + value, e);
+		}
+		Object now = field.getValue(project, null);
+		com.projity.undo.UndoController undo = project.getUndoController();
+		if (undo != null && undo.getEditSupport() != null)
+			undo.getEditSupport().postEdit(new com.projity.undo.FieldEdit(field, project, now, old, this, null));
 	}
 
 	/** Inserts a task after {@code afterUid} (or at the end of {@code parentUid}'s children). */
@@ -370,7 +372,9 @@ public final class Ops {
 					return;
 				}
 				Object old = field.getValue(node, model, null);
-				field.setText(node, model, value == null ? "" : value.toString(), null);
+				String text = value == null ? "" : value.toString();
+				if (DECIMAL_FIELDS.contains(fieldId)) text = localDecimals(text);
+				field.setText(node, model, text, null);
 				if (model.getUndoableEditSupport() != null)
 					model.getUndoableEditSupport().postEdit(
 							new ModelFieldEdit(model, field, node, this, field.getValue(node, model, null), old, null));
@@ -379,6 +383,20 @@ public final class Ops {
 			String why = e.getMessage() == null || e.getMessage().isBlank() ? "" : " (" + e.getMessage() + ")";
 			throw new EngineException("Valor no válido para " + field.getName() + ": " + value + why, e);
 		}
+	}
+
+	/** fields typed as amounts of time ("1,5h", "2.5d"), parsed with the system language's number format */
+	private static final java.util.Set<String> DECIMAL_FIELDS = java.util.Set.of("Field.work", "Field.duration");
+	private static final java.util.regex.Pattern DECIMAL = java.util.regex.Pattern.compile("(\\d)[.,](\\d{1,2})(?!\\d)");
+
+	/**
+	 * The engine reads "1.5h" as 15 h in Spanish (the point groups thousands there), so a decimal
+	 * written with either separator gets the system's one. Three digits after it stay as they are,
+	 * as a thousands group.
+	 */
+	static String localDecimals(String text) {
+		char sep = java.text.DecimalFormatSymbols.getInstance().getDecimalSeparator();
+		return DECIMAL.matcher(text).replaceAll("$1" + java.util.regex.Matcher.quoteReplacement(String.valueOf(sep)) + "$2");
 	}
 
 	private static final java.util.Set<String> TEXT_EDIT_FIELDS = java.util.Set.of("Field.predecessors", "Field.successors",
