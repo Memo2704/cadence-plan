@@ -80,7 +80,8 @@ final class Mapper {
 				t.getResourceNames(), t.getCost(), t.getWork() / HOUR, date(t.getBaselineStart()),
 				date(t.getBaselineFinish()), date(t.getActualStart()), date(t.getActualFinish()),
 				text("Field.constraintType", t), t.getNotes(), taskCalendar(t), Duration.millis(t.getLevelingDelay()),
-				text("Field.levelingDelay", t), t.getSchedulingType(), t.isEffortDriven());
+				text("Field.levelingDelay", t), t.getSchedulingType(), t.isEffortDriven(),
+				t.getDeadline() == 0 ? null : t.getDeadline(), Duration.millis(t.getTotalSlack()), t.getConstraintType());
 	}
 
 	private static Dto.Task withRollup(Dto.Task t, Double cost, Double work) {
@@ -89,7 +90,7 @@ final class Mapper {
 				t.predecessorsText(), t.predecessors(), t.resourceNames(), cost == null ? t.cost() : cost,
 				work == null ? t.workHours() : work, t.baselineStart(), t.baselineFinish(), t.actualStart(),
 				t.actualFinish(), t.constraintText(), t.notes(), t.calendarName(), t.levelingDelay(), t.levelingDelayText(),
-				t.taskType(), t.effortDriven());
+				t.taskType(), t.effortDriven(), t.deadline(), t.totalSlack(), t.constraintType());
 	}
 
 	private static Double number(String fieldId, Node n, NodeModel model) {

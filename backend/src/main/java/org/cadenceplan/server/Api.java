@@ -40,6 +40,7 @@ final class Api {
 	private final Views views;
 	private final Leveling leveling;
 	private final Tracking tracking;
+	private final org.cadenceplan.engine.Team team;
 	private final Scenarios scenarios;
 	private final Settings settings;
 	private final JiraClient jira;
@@ -56,6 +57,7 @@ final class Api {
 		this.views = new Views(engine);
 		this.leveling = new Leveling(engine, ops);
 		this.tracking = new Tracking(engine);
+		this.team = new org.cadenceplan.engine.Team(engine);
 		this.scenarios = new Scenarios(engine, ops, leveling);
 		this.settings = settings;
 		this.jira = new JiraClient(settings);
@@ -233,6 +235,9 @@ final class Api {
 		// filters and groupings defined by the engine (view.xml), evaluated on demand
 		app.get("/api/views", ctx -> ctx.json(views.options()));
 		app.get("/api/projects/{id}/tracking", ctx -> ctx.json(tracking.compute(id(ctx))));
+		// Mi equipo: each person's work per period across the open plans (D-36)
+		app.get("/api/team", ctx -> ctx.json(team.load(Long.parseLong(ctx.queryParam("start")), Long.parseLong(ctx.queryParam("end")),
+				Long.parseLong(ctx.queryParamAsClass("step", String.class).getOrDefault(String.valueOf(7 * 86_400_000L))))));
 		app.get("/api/projects/{id}/view", ctx -> ctx.json(views.evaluate(id(ctx), ctx.queryParam("filter"), ctx.queryParam("group"))));
 
 		// calendars (keys: c<n> base, r<resourceUid> resource)

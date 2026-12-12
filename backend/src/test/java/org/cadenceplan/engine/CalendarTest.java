@@ -256,4 +256,18 @@ public class CalendarTest {
 	private static String normalize(JsonNode cal) {
 		return cal.get("week").toString() + cal.get("exceptions").toString() + cal.get("baseName");
 	}
+
+	/** The table's Calendar column: a task takes a base calendar by name, and "" goes back to none. */
+	@Test
+	public void taskCalendarIsSetByNameAndCleared() {
+		String id = engine.create("Calendario de tarea " + System.nanoTime()).id();
+		Dto.Snapshot s = ops.addTask(id, "A", null, null);
+		long uid = s.tasks().get(s.tasks().size() - 1).uid();
+		Dto.CalendarList list = new Calendars(engine, ops).list(id);
+		Dto.Calendar other = list.calendars().stream().filter(c -> "base".equals(c.kind()) && !c.projectCalendar()).findFirst().orElseThrow();
+		Dto.Task t = ops.updateTask(id, uid, java.util.Map.of("calendar", other.name())).tasks().stream().filter(x -> x.uid() == uid).findFirst().orElseThrow();
+		assertEquals(other.name(), t.calendarName());
+		t = ops.updateTask(id, uid, java.util.Map.of("calendar", "")).tasks().stream().filter(x -> x.uid() == uid).findFirst().orElseThrow();
+		assertEquals("back to the project's calendar", null, t.calendarName());
+	}
 }

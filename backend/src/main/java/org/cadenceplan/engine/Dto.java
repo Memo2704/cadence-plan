@@ -36,7 +36,7 @@ public final class Dto {
 			List<Link> predecessors, String resourceNames, double cost, double workHours,
 			Long baselineStart, Long baselineFinish, Long actualStart, Long actualFinish,
 			String constraintText, String notes, String calendarName, long levelingDelay, String levelingDelayText,
-			int taskType, boolean effortDriven) {
+			int taskType, boolean effortDriven, Long deadline, long totalSlack, int constraintType) {
 	}
 
 	/** lag: the engine's encoded duration; lagText: its formatted value ("2 days"), null when 0 */
@@ -56,6 +56,20 @@ public final class Dto {
 	}
 
 	public record Histogram(long resourceUid, String name, List<Bucket> buckets) {
+	}
+
+	/**
+	 * Mi equipo (D-36): work per period of each person across the open plans (scenarios left
+	 * out), people matched by name. dataStart/dataFinish span those plans (null when none).
+	 */
+	public record TeamLoad(List<Long> starts, List<Long> ends, List<TeamMember> members, Long dataStart, Long dataFinish) {
+	}
+
+	/** capacity: the largest of the person's capacities in each plan, so it is not counted twice */
+	public record TeamMember(String name, List<Double> work, List<Double> capacity, List<TeamShare> projects) {
+	}
+
+	public record TeamShare(String projectId, String projectName, long resourceUid, List<Double> work) {
 	}
 
 	/** Cumulative work in hours at {@code date}; actual is null after the status date. */
