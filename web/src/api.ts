@@ -217,10 +217,28 @@ export interface Comparison {
   resources: ResourceDelta[];
 }
 
+export type AiProvider = 'openai' | 'copilot';
+
+/** A chat model the assistant's service offers; tools: whether it can call tools (null = not said) */
+export interface AiModel {
+  id: string;
+  name: string;
+  tools: boolean | null;
+}
+
 /** Integration settings as the browser sees them: never the tokens, only whether one is stored. */
 export interface IntegrationSettings {
   jira: { baseUrl: string | null; hasToken: boolean; configured: boolean };
-  ai: { baseUrl: string | null; model: string | null; hasToken: boolean; configured: boolean };
+  ai: {
+    baseUrl: string | null;
+    model: string | null;
+    /** openai: any OpenAI-compatible service; copilot: GitHub Copilot's API (D-35) */
+    provider: AiProvider;
+    /** Copilot-Integration-Id header; null = the default */
+    integrationId: string | null;
+    hasToken: boolean;
+    configured: boolean;
+  };
   /** where the server keeps them (outside the project and the repository) */
   file: string;
 }
@@ -374,9 +392,11 @@ export const api = {
     request<IntegrationSettings>('PUT', '/settings/jira', token === undefined ? { baseUrl } : { baseUrl, token }),
   jiraTest: () => request<{ user: string }>('POST', '/jira/test'),
   /** token: undefined keeps the stored one, '' removes it */
-  saveAi: (baseUrl: string, model: string, token?: string) =>
-    request<IntegrationSettings>('PUT', '/settings/ai', token === undefined ? { baseUrl, model } : { baseUrl, model, token }),
+  saveAi: (ai: { baseUrl: string; model: string; provider: AiProvider; integrationId: string }, token?: string) =>
+    request<IntegrationSettings>('PUT', '/settings/ai', token === undefined ? ai : { ...ai, token }),
   aiTest: () => request<{ reply: string }>('POST', '/ai/test'),
+  /** the chat models the saved address and token give access to */
+  aiModels: () => request<AiModel[]>('GET', '/ai/models'),
   /** a new proposal: the plan is copied into a scenario and the model works there */
   assistantStart: (id: string, message: string) => request<AssistantReply>('POST', `${p(id)}/assistant`, { message }),
   assistantSay: (session: string, message: string) =>

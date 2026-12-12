@@ -234,8 +234,81 @@ public class AssistantTest {
 	@Test
 	public void explainsWhyGitHubAddressesCannotWork() {
 		org.junit.Assert.assertTrue(AiClient.retired("https://models.github.ai/inference").contains("30 de julio de 2026"));
-		org.junit.Assert.assertTrue(AiClient.retired("https://api.githubcopilot.com").contains("Copilot"));
+		org.junit.Assert.assertNull("Copilot's own API works", AiClient.retired("https://api.githubcopilot.com"));
 		org.junit.Assert.assertNull(AiClient.retired("https://empresa.openai.azure.com/openai/v1"));
 		org.junit.Assert.assertNull(AiClient.retired("http://localhost:11434/v1"));
+	}
+
+	/** GitHub Copilot's API: same chat completions, plus the integration id header it requires. */
+	@Test
+	public void talksToCopilotWithItsIntegrationHeader() throws IOException {
+		List<String> seen = Collections.synchronizedList(new ArrayList<>());
+		HttpServer copilot = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		copilot.createContext("/", ex -> {
+			String integration = ex.getRequestHeaders().getFirst("Copilot-Integration-Id");
+			seen.add(ex.getRequestMethod() + " " + ex.getRequestURI().getPath() + " " + integration);
+			int status = 200;
+			String out;
+			if (!("Bearer " + TOKEN).equals(ex.getRequestHeaders().getFirst("Authorization"))) {
+				status = 401;
+				out = "{\"message\":\"Bad credentials\"}";
+			} else if (integration == null) {
+				status = 400;
+				out = "{\"error\":{\"message\":\"missing Copilot-Integration-Id\"}}";
+			} else if (ex.getRequestURI().getPath().equals("/models")) {
+				out = "{\"data\":[{\"id\":\"gpt-5\",\"name\":\"GPT-5\",\"capabilities\":{\"type\":\"chat\",\"supports\":{\"tool_calls\":true}},\"policy\":{\"state\":\"enabled\"}},"
+						+ "{\"id\":\"claude-sonnet\",\"name\":\"Claude Sonnet\",\"capabilities\":{\"type\":\"chat\",\"supports\":{\"tool_calls\":true}},\"policy\":{\"state\":\"disabled\"}},"
+						+ "{\"id\":\"text-embedding-3-small\",\"capabilities\":{\"type\":\"embeddings\"}}]}";
+			} else if (ex.getRequestURI().getPath().equals("/chat/completions")) {
+				out = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"ok\"}}]}";
+			} else {
+				status = 404;
+				out = "{}";
+			}
+			byte[] bytes = out.getBytes(StandardCharsets.UTF_8);
+			ex.getResponseHeaders().add("Content-Type", "application/json");
+			ex.sendResponseHeaders(status, bytes.length);
+			try (OutputStream o = ex.getResponseBody()) {
+				o.write(bytes);
+			}
+		});
+		copilot.start();
+		try {
+			String base = "http://127.0.0.1:" + copilot.getAddress().getPort();
+			settings.setAi(base, TOKEN, "", Settings.Ai.COPILOT, null);
+			List<java.util.Map<String, Object>> models = new AiClient(settings).models();
+			assertEquals("chat models the policy allows", 1, models.size());
+			assertEquals("gpt-5", models.get(0).get("id"));
+			assertEquals(Boolean.TRUE, models.get(0).get("tools"));
+
+			settings.setAi(base, null, "gpt-5", Settings.Ai.COPILOT, null);
+			assertTrue(new AiClient(settings).test().contains("«ok»"));
+			assertTrue(seen.toString(), seen.contains("POST /chat/completions " + AiClient.COPILOT_INTEGRATION_ID));
+			assertEquals("copilot", settings.publicView().get("ai") instanceof java.util.Map<?, ?> m ? m.get("provider") : null);
+			assertFalse("the token never reaches the browser", settings.publicView().toString().contains(TOKEN));
+
+			// an integration id of the user's choice is sent instead; a wrong token gets a hint
+			settings.setAi(base, null, "gpt-5", Settings.Ai.COPILOT, "agentic-workflows");
+			new AiClient(settings).test();
+			assertTrue(seen.contains("POST /chat/completions agentic-workflows"));
+			settings.setAi(base, "wrong", "gpt-5", Settings.Ai.COPILOT, null);
+			try {
+				new AiClient(settings).test();
+				fail("401 expected");
+			} catch (EngineException e) {
+				assertTrue(e.getMessage(), e.getMessage().contains("licencia de Copilot"));
+				assertFalse(e.getMessage().contains("wrong"));
+			}
+			// the OpenAI-compatible provider sends no Copilot header
+			settings.setAi(base, TOKEN, "gpt-5");
+			try {
+				new AiClient(settings).test();
+				fail("400 expected without the header");
+			} catch (EngineException e) {
+				assertFalse("no Copilot hint for other providers", e.getMessage().contains("licencia de Copilot"));
+			}
+		} finally {
+			copilot.stop(0);
+		}
 	}
 }

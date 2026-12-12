@@ -80,17 +80,29 @@ Las dos integraciones son opcionales y están apagadas hasta que las configuras.
    - Por hacer sin horas: 0 %. En curso sin horas: no cambia.
    - Opcional: poner el trabajo de la tarea en cargado + restante, y la fecha de estado en hoy. Todo es un solo paso de deshacer (D-34).
 
-**Asistente (endpoint compatible con OpenAI)**
+**Asistente: GitHub Copilot o un servicio compatible con OpenAI**
 
-1. Consigue un servicio con la API de OpenAI (`/chat/completions`) que admita llamadas a herramientas: su dirección base, una clave o token y el nombre del modelo. Por ejemplo:
+En Ajustes, elige el **Proveedor**.
+
+*Con tu licencia de GitHub Copilot:*
+
+1. Elige **GitHub Copilot**. La dirección se rellena sola (`https://api.githubcopilot.com`). Con Copilot Business o Enterprise puede que tu plan use `https://api.business.githubcopilot.com` o `https://api.enterprise.githubcopilot.com`; si tu empresa usa GHE.com, `https://copilot-api.SUBDOMINIO.ghe.com`.
+2. En **Token**, pega un token de GitHub de una cuenta con licencia de Copilot. Lo más directo es el que da `gh auth token` en una terminal con GitHub CLI (empieza por `gho_`). Los tokens personales clásicos (`ghp_`) no funcionan.
+3. Pulsa **Ver modelos** y elige uno que use herramientas. Luego **Probar conexión**.
+
+Es la misma API que usan n8n, LiteLLM o Docker para Copilot. GitHub no la publica para otras apps, así que puede cambiar sin aviso, y cada mensaje cuenta para tu cuota de Copilot. Usa una cuenta y un uso que tu empresa permita (D-35).
+
+*Con un servicio compatible con OpenAI* (`/chat/completions` con llamadas a herramientas):
+
+1. Elige **Compatible con OpenAI** y escribe la dirección base, la clave o token y el modelo (o pulsa **Ver modelos**). Por ejemplo:
    - Azure OpenAI o Azure AI Foundry de tu empresa: `https://RECURSO.openai.azure.com/openai/v1`, con la clave del recurso y el nombre del despliegue como modelo.
    - OpenAI: `https://api.openai.com/v1`.
    - Un modelo local con [Ollama](https://ollama.com): `http://localhost:11434/v1`. El token puede ser cualquier texto, y nada sale de tu equipo.
+2. Pulsa **Probar conexión**: guarda los datos y envía un mensaje mínimo al modelo.
 
-   **GitHub Copilot no sirve con esta conexión.** GitHub Models, que daba esta API con un token de GitHub, se retiró el 30 de julio de 2026, y la licencia de Copilot no ofrece una API compatible con OpenAI. Si escribes una dirección de GitHub, la app lo explica al probar la conexión (D-35).
-2. En Ajustes, rellena **Dirección base** (hasta la versión de la API, por ejemplo `…/v1`; `/chat/completions` se añade solo), **Token** y **Modelo**.
-3. Pulsa **Probar conexión**: guarda los datos y envía un mensaje mínimo al modelo.
-4. Abre el panel con el botón **Asistente** de la barra superior.
+GitHub Models (`models.github.ai`) se retiró el 30 de julio de 2026; si aún tienes esa dirección, la app lo avisa.
+
+Después, abre el panel con el botón **Asistente** de la barra superior.
 
 **Sobre los tokens**
 
@@ -161,7 +173,7 @@ La comparación es semántica, no byte a byte: el motor reserializa sus objetos 
 - **Calendarios:** calendario del proyecto, calendarios base (crear como copia, renombrar) y el calendario de cada recurso (basado en un calendario base). Las tareas con recursos siguen el calendario de sus recursos: si al importar un .pod los recursos usan la semana interna del motor, el calendario del proyecto lo avisa y ofrece basarlos en él en un paso (D-29). Se edita la semana laboral (laborable, no laborable o hasta 5 tramos horarios por día) y las excepciones por rango de fechas desde una vista de mes (vacaciones, festivos, jornadas especiales). Cada cambio reprograma el proyecto al momento y se puede deshacer.
 - **Escenarios** (Archivo > Nuevo escenario…): una copia del plan con cambios de recursos (capacidad, reasignar, quitar) y redistribución opcional. **Comparar** muestra el fin, el costo, el trabajo y las tareas que cambian frente al plan base. El Gantt del escenario marca las tareas nuevas y la posición en el plan base. **Adoptar como plan** o **Descartar** (D-25).
 - **Importar de Jira** (Archivo > Importar de Jira…, Jira Data Center / Server, **solo lectura**): consulta JQL, vista previa de lo que cada incidencia haría en el plan y una importación que es un solo paso de deshacer. Cada tarea lleva la clave de su incidencia, así que importar otra vez actualiza en lugar de duplicar (D-26).
-- **Asistente** (botón ✦ Asistente; requiere un endpoint compatible con OpenAI, por ejemplo Azure OpenAI u Ollama; GitHub Copilot no sirve, ver D-35): pide cambios con tus palabras. Por ejemplo: "tenemos estas 5 tareas refinadas, asígnalas a Juan entre el 12 y el 30 de enero y adapta el plan". El asistente usa las mismas acciones que la app y el motor calcula las fechas. Lo prepara en una copia: ves la lista de cambios, la comparación y el Gantt, y lo ajustas con más mensajes. **Aplicar al plan** lo trae como un solo paso que Ctrl+Z deshace entero, y **Descartar** no toca el plan (D-27).
+- **Asistente** (botón ✦ Asistente; funciona con tu licencia de GitHub Copilot o con un servicio compatible con OpenAI, como Azure OpenAI u Ollama; ver D-35): pide cambios con tus palabras. Por ejemplo: "tenemos estas 5 tareas refinadas, asígnalas a Juan entre el 12 y el 30 de enero y adapta el plan". El asistente usa las mismas acciones que la app y el motor calcula las fechas. Lo prepara en una copia: ves la lista de cambios, la comparación y el Gantt, y lo ajustas con más mensajes. **Aplicar al plan** lo trae como un solo paso que Ctrl+Z deshace entero, y **Descartar** no toca el plan (D-27).
 - **Cartera:** proyectos abiertos, carpeta de proyectos, ejemplos y subida de archivos.
 - **Protección del trabajo:** el punto junto al nombre del archivo indica cambios sin guardar (descargar no cuenta como guardar). Cerrar un proyecto con cambios pregunta antes, y cerrar la pestaña del navegador también. Además hay copias de recuperación automáticas (ver arriba).
 - **Deshacer/rehacer** (↶ ↷, Ctrl+Z, Ctrl+Y o Ctrl+Mayús+Z, y el menú Archivo con el nombre de la acción). Cada acción web es un paso, aunque toque tareas y recursos a la vez. Usa los `UndoController` del motor y guarda hasta 100 pasos por proyecto.

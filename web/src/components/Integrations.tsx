@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, type IntegrationSettings, type JiraIssue, type JiraPreviewItem, type JiraProgressItem, type Snapshot } from '../api';
+import { api, type AiModel, type AiProvider, type IntegrationSettings, type JiraIssue, type JiraPreviewItem, type JiraProgressItem, type Snapshot } from '../api';
 import { Actions, Modal } from './Dialogs';
 import { formatDate } from '../time';
 
 type Run = (job: () => Promise<unknown>) => Promise<boolean>;
+
+const COPILOT_URL = 'https://api.githubcopilot.com';
+const COPILOT_INTEGRATION_ID = 'copilot-developer-cli';
 
 /**
  * Connections to company services. Tokens are typed here once and stored by the backend in
@@ -18,6 +21,9 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
   const [aiModel, setAiModel] = useState('');
   const [aiToken, setAiToken] = useState('');
   const [aiResult, setAiResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [provider, setProvider] = useState<AiProvider>('openai');
+  const [integrationId, setIntegrationId] = useState('');
+  const [models, setModels] = useState<AiModel[] | null>(null);
   const { run } = props;
 
   useEffect(() => {
@@ -27,6 +33,8 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
       setJiraUrl(s.jira.baseUrl ?? '');
       setAiUrl(s.ai.baseUrl ?? '');
       setAiModel(s.ai.model ?? '');
+      setProvider(s.ai.provider ?? 'openai');
+      setIntegrationId(s.ai.integrationId ?? '');
     });
   }, [run]);
 
@@ -52,7 +60,7 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
   };
 
   const saveAi = async () => {
-    const s = await api.saveAi(aiUrl.trim(), aiModel.trim(), aiToken ? aiToken : undefined);
+    const s = await api.saveAi({ baseUrl: aiUrl.trim(), model: aiModel.trim(), provider, integrationId: integrationId.trim() }, aiToken ? aiToken : undefined);
     setAiToken('');
     setSettings(s);
     props.onSaved(s);
@@ -70,6 +78,30 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
         setAiResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
       }
     });
+  };
+
+  const listModels = () => {
+    setAiResult(null);
+    run(async () => {
+      try {
+        await saveAi();
+        const found = await api.aiModels();
+        setModels(found);
+        if (found.length === 0) setAiResult({ ok: false, text: 'El servicio no devolvió modelos de chat.' });
+        else if (!found.some((m) => m.id === aiModel.trim())) setAiModel(found.find((m) => m.tools !== false)?.id ?? found[0].id);
+      } catch (e) {
+        setAiResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
+      }
+    });
+  };
+
+  const changeProvider = (p: AiProvider) => {
+    setProvider(p);
+    setModels(null);
+    setAiResult(null);
+    const url = aiUrl.trim();
+    if (p === 'copilot' && !/githubcopilot\.com|ghe\.com/i.test(url)) setAiUrl(COPILOT_URL);
+    if (p === 'openai' && url === COPILOT_URL) setAiUrl('');
   };
 
   if (!settings) return null;
@@ -118,25 +150,63 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
         <p className="muted small">Cadence Plan solo consulta Jira (peticiones GET): nunca crea ni modifica incidencias.</p>
       </fieldset>
       <fieldset className="settings-group">
-        <legend>Asistente de planificación · API compatible con OpenAI</legend>
-        <details className="help-details">
-          <summary>¿Qué servicio puedo usar? ¿Y GitHub Copilot?</summary>
-          <ul className="small">
-            <li>
-              Cualquier servicio con la API de OpenAI (<code>/chat/completions</code>) y llamadas a herramientas. Por ejemplo, el Azure OpenAI o Azure AI
-              Foundry de tu empresa (<code>https://RECURSO.openai.azure.com/openai/v1</code>, con su clave), OpenAI (<code>https://api.openai.com/v1</code>) o
-              un modelo local con Ollama (<code>http://localhost:11434/v1</code>; el token puede ser cualquier texto).
-            </li>
-            <li>
-              <strong>GitHub Copilot no sirve aquí.</strong> GitHub Models, el servicio que daba esta API con un token de GitHub, se retiró el 30 de julio de
-              2026, y la licencia de Copilot no ofrece una API de este tipo. Copilot solo se puede usar desde otras apps con su propio kit (Copilot SDK), que
-              Cadence Plan todavía no incluye.
-            </li>
-          </ul>
-        </details>
-        <label title="Dirección de una API compatible con OpenAI, hasta la versión (…/v1). Se le añade /chat/completions.">
+        <legend>Asistente de planificación</legend>
+        <label title="A qué servicio de modelos se conecta el asistente.">
+          Proveedor
+          <select value={provider} onChange={(e) => changeProvider(e.target.value as AiProvider)}>
+            <option value="openai">Compatible con OpenAI (Azure OpenAI, OpenAI, Ollama…)</option>
+            <option value="copilot">GitHub Copilot (con tu licencia)</option>
+          </select>
+        </label>
+        {provider === 'copilot' ? (
+          <details className="help-details">
+            <summary>Cómo conectar con GitHub Copilot</summary>
+            <ul className="small">
+              <li>
+                <strong>Token:</strong> uno de GitHub de una cuenta con licencia de Copilot. Lo más directo, si tienes GitHub CLI: en una terminal,{' '}
+                <code>gh auth token</code> (empieza por <code>gho_</code>). Los tokens personales clásicos (<code>ghp_</code>) no funcionan.
+              </li>
+              <li>
+                <strong>Dirección:</strong> <code>{COPILOT_URL}</code>. Si tu plan lo pide, la de Copilot Business (<code>https://api.business.githubcopilot.com</code>)
+                o Enterprise (<code>https://api.enterprise.githubcopilot.com</code>); si tu empresa usa GHE.com, <code>https://copilot-api.SUBDOMINIO.ghe.com</code>.
+              </li>
+              <li>
+                <strong>Modelo:</strong> pulsa «Ver modelos» para elegir entre los que permiten tu licencia y tu organización. El asistente necesita uno que use
+                herramientas.
+              </li>
+              <li>
+                Es la API que usan herramientas como n8n, LiteLLM o Docker, pero GitHub no la publica para otras apps: puede cambiar sin aviso. Cada mensaje
+                cuenta para tu cuota de Copilot. Usa una cuenta y un uso que tu empresa permita.
+              </li>
+            </ul>
+          </details>
+        ) : (
+          <details className="help-details">
+            <summary>¿Qué servicio puedo usar?</summary>
+            <ul className="small">
+              <li>
+                Cualquiera con la API de OpenAI (<code>/chat/completions</code>) y llamadas a herramientas: el Azure OpenAI o Azure AI Foundry de tu empresa
+                (<code>https://RECURSO.openai.azure.com/openai/v1</code>, con su clave), OpenAI (<code>https://api.openai.com/v1</code>) o un modelo local con
+                Ollama (<code>http://localhost:11434/v1</code>; el token puede ser cualquier texto).
+              </li>
+              <li>Para usar tu licencia de GitHub Copilot, elige ese proveedor arriba.</li>
+            </ul>
+          </details>
+        )}
+        <label
+          title={
+            provider === 'copilot'
+              ? 'La API de Copilot. Cambia solo si tu plan (Business / Enterprise) o tu empresa (GHE.com) usan otra.'
+              : 'Dirección de una API compatible con OpenAI, hasta la versión (…/v1). Se le añade /chat/completions.'
+          }
+        >
           Dirección base
-          <input value={aiUrl} onChange={(e) => setAiUrl(e.target.value)} placeholder="https://…/v1 (se añade /chat/completions)" inputMode="url" />
+          <input
+            value={aiUrl}
+            onChange={(e) => setAiUrl(e.target.value)}
+            placeholder={provider === 'copilot' ? COPILOT_URL : 'https://…/v1 (se añade /chat/completions)'}
+            inputMode="url"
+          />
         </label>
         <div className="settings-row">
           <label>
@@ -146,14 +216,41 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
               autoComplete="off"
               value={aiToken}
               onChange={(e) => setAiToken(e.target.value)}
-              placeholder={settings.ai.hasToken ? 'Hay un token guardado; escribe otro para reemplazarlo' : 'Clave de API o token del servicio'}
+              placeholder={
+                settings.ai.hasToken
+                  ? 'Hay un token guardado; escribe otro para reemplazarlo'
+                  : provider === 'copilot'
+                    ? 'Token de GitHub (p. ej. el de «gh auth token»)'
+                    : 'Clave de API o token del servicio'
+              }
             />
           </label>
           <label>
             Modelo
-            <input value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder="p. ej. gpt-4.1" spellCheck={false} />
+            {models && models.length > 0 ? (
+              <select value={aiModel} onChange={(e) => setAiModel(e.target.value)}>
+                {!models.some((m) => m.id === aiModel) && aiModel && <option value={aiModel}>{aiModel}</option>}
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name !== m.id ? `${m.name} (${m.id})` : m.id}
+                    {m.tools === false ? ' · sin herramientas' : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder="p. ej. gpt-4.1, o «Ver modelos»" spellCheck={false} />
+            )}
           </label>
         </div>
+        {provider === 'copilot' && (
+          <details className="help-details">
+            <summary>Avanzado</summary>
+            <label title="Cabecera que la API de Copilot exige para identificar la integración. Cámbiala solo si tu token es rechazado y tu empresa usa otra.">
+              Copilot-Integration-Id
+              <input value={integrationId} onChange={(e) => setIntegrationId(e.target.value)} placeholder={`${COPILOT_INTEGRATION_ID} (por defecto)`} spellCheck={false} />
+            </label>
+          </details>
+        )}
         <div className="settings-actions">
           <button
             type="button"
@@ -163,12 +260,21 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
           >
             Probar conexión
           </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={listModels}
+            disabled={!aiUrl.trim() || (!aiToken && !settings.ai.hasToken)}
+            title="Guarda la dirección y el token y pide al servicio la lista de modelos de chat disponibles."
+          >
+            Ver modelos
+          </button>
           {settings.ai.hasToken && (
             <button
               type="button"
               className="btn danger"
               onClick={() => run(async () => {
-                const s = await api.saveAi(aiUrl.trim(), aiModel.trim(), '');
+                const s = await api.saveAi({ baseUrl: aiUrl.trim(), model: aiModel.trim(), provider, integrationId: integrationId.trim() }, '');
                 setSettings(s);
                 props.onSaved(s);
                 setAiResult(null);

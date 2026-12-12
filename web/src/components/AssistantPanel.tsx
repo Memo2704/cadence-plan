@@ -79,7 +79,7 @@ export function AssistantPanel(props: {
       {!props.configured ? (
         <div className="assistant-empty">
           <p>Pide cambios al plan con tus palabras: el asistente los prepara en una copia, ves la comparación y el Gantt, y decides si se aplican.</p>
-          <p className="muted small">Necesita un modelo con API compatible con OpenAI: por ejemplo Azure OpenAI de tu empresa, OpenAI u Ollama en tu equipo. GitHub Copilot no sirve con esta conexión (ver Ajustes).</p>
+          <p className="muted small">Necesita un modelo: tu licencia de GitHub Copilot, o un servicio compatible con OpenAI (Azure OpenAI de tu empresa, OpenAI u Ollama en tu equipo).</p>
           <button className="btn primary" onClick={props.onSettings}>Configurar el asistente</button>
         </div>
       ) : (

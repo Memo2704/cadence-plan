@@ -19,6 +19,7 @@ import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
@@ -56,22 +57,33 @@ final class Http {
 	}
 
 	static JsonNode get(String url, String token, String service) {
-		HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(60))
-				.header("Authorization", "Bearer " + token).header("Accept", "application/json").GET().build();
-		return send(req, service);
+		return get(url, token, service, Map.of());
+	}
+
+	/** headers: extra request headers (never the token) */
+	static JsonNode get(String url, String token, String service, Map<String, String> headers) {
+		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(60))
+				.header("Authorization", "Bearer " + token).header("Accept", "application/json");
+		headers.forEach(b::header);
+		return send(b.GET().build(), service);
 	}
 
 	static JsonNode post(String url, String token, Object body, String service, Duration timeout) {
+		return post(url, token, body, service, timeout, Map.of());
+	}
+
+	static JsonNode post(String url, String token, Object body, String service, Duration timeout, Map<String, String> headers) {
 		String json;
 		try {
 			json = JSON.writeValueAsString(body);
 		} catch (IOException e) {
 			throw new EngineException("No se pudo preparar la petición: " + e.getMessage(), e);
 		}
-		HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(timeout)
+		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(timeout)
 				.header("Authorization", "Bearer " + token).header("Accept", "application/json")
-				.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json)).build();
-		return send(req, service);
+				.header("Content-Type", "application/json");
+		headers.forEach(b::header);
+		return send(b.POST(HttpRequest.BodyPublishers.ofString(json)).build(), service);
 	}
 
 	private static JsonNode send(HttpRequest req, String service) {

@@ -247,6 +247,12 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 
 ## D-35 · El asistente y GitHub Copilot
 
-- **Hecho:** GitHub Models, la API compatible con OpenAI que funcionaba con un token de GitHub, se retiró el 30 de julio de 2026. La licencia de Copilot no ofrece un endpoint `/chat/completions` para otras apps. El único camino oficial es el Copilot SDK: un runtime de agente con SDK para Java (`com.microsoft:copilot-sdk`, Java 17+). Requiere suscripción a Copilot y cada mensaje consume peticiones premium.
-- **Decisión por ahora:** el asistente sigue hablando con cualquier endpoint compatible con OpenAI: Azure OpenAI o Foundry, OpenAI, u Ollama local. Los textos de ayuda ya no sugieren GitHub. Una dirección de GitHub Models o de Copilot da un error que explica por qué no funciona, en lugar de un error HTTP sin contexto.
-- **Pendiente de decidir:** integrar el Copilot SDK como segundo proveedor. Es trabajo aparte: otra dependencia con un runtime nativo por plataforma, y las herramientas del asistente pasarían por el SDK. Además, la política de Copilot de la empresa tendría que permitirlo.
+- **Contexto:** GitHub Models, la API compatible con OpenAI de GitHub, se retiró el 30 de julio de 2026. La primera versión de esta decisión concluía que Copilot no se podía usar y bloqueaba sus direcciones. Era un error: Copilot tiene una API compatible con OpenAI en `api.githubcopilot.com`, la que usan n8n, LiteLLM, Pydantic AI o Docker. GitHub no la publica como API para otras apps (su camino oficial es el Copilot SDK), pero funciona con un token de GitHub de una cuenta con licencia.
+- **Decisión:** el asistente tiene dos proveedores, «Compatible con OpenAI» (como antes) y «GitHub Copilot». Copilot usa las mismas peticiones (`/chat/completions` y `/models`) con dos diferencias:
+  - la dirección por defecto, editable para Business, Enterprise o GHE.com (`copilot-api.SUBDOMINIO.ghe.com`);
+  - la cabecera `Copilot-Integration-Id`, que la API exige. Por defecto `copilot-developer-cli`, el valor que Docker y LiteLLM documentan para tokens personales; se puede cambiar en «Avanzado».
+- **Lo que no se hace:** no se imitan cabeceras de un editor (Editor-Version, User-Agent de VS Code), no hay intercambio por tokens internos (`copilot_internal`) ni inicio de sesión con el client ID de otra app. El usuario pega un token propio, que se guarda como los demás (solo en `settings.json`, nunca en el navegador).
+- **Ver modelos:** `GET /models` lista los modelos de chat (para Copilot, los que permiten la licencia y la política de la organización) y la configuración los muestra en una lista.
+- **Errores:** un 401, 403 o 400 de Copilot explica qué revisar: licencia, política de la organización, dirección del plan. Una dirección de GitHub Models avisa de que se retiró.
+- **Riesgos, explicados en la ayuda:** la API puede cambiar sin aviso, cada mensaje cuenta para la cuota de Copilot, y el uso tiene que ser uno que la empresa permita.
+- **Pendiente:** integrar el Copilot SDK oficial (Java, `com.microsoft:copilot-sdk`) si esta API deja de funcionar o la empresa lo exige.

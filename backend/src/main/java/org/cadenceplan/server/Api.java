@@ -202,7 +202,7 @@ final class Api {
 		app.put("/api/settings/ai", ctx -> {
 			Map<?, ?> b = body(ctx);
 			settings.setAi(str(b, "baseUrl"), b.containsKey("token") ? String.valueOf(b.get("token") == null ? "" : b.get("token")) : null,
-					str(b, "model"));
+					str(b, "model"), str(b, "provider"), str(b, "integrationId"));
 			ctx.json(settings.publicView());
 		});
 
@@ -224,6 +224,7 @@ final class Api {
 
 		// planning assistant: proposals on a scenario copy, applied to the plan as one undo step
 		app.post("/api/ai/test", ctx -> ctx.json(Map.of("reply", new AiClient(settings).test())));
+		app.get("/api/ai/models", ctx -> ctx.json(new AiClient(settings).models()));
 		app.post("/api/projects/{id}/assistant", ctx -> ctx.json(chat.start(id(ctx), str(body(ctx), "message"))));
 		app.post("/api/assistant/{session}", ctx -> ctx.json(chat.say(ctx.pathParam("session"), str(body(ctx), "message"))));
 		app.post("/api/assistant/{session}/accept", ctx -> ctx.json(assistant.accept(ctx.pathParam("session"))));

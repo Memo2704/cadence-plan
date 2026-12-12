@@ -30,10 +30,20 @@ public final class Settings {
 		}
 	}
 
-	/** OpenAI-compatible chat completions endpoint: baseUrl up to /v1 (or equivalent), token, model */
-	public record Ai(String baseUrl, String token, String model) {
+	/**
+	 * OpenAI-compatible chat completions endpoint: baseUrl up to /v1 (or equivalent), token, model.
+	 * provider: "openai" (any compatible service, the default) or "copilot" (GitHub Copilot's API,
+	 * which also needs the Copilot-Integration-Id header: integrationId, or the default).
+	 */
+	public record Ai(String baseUrl, String token, String model, String provider, String integrationId) {
+		public static final String OPENAI = "openai", COPILOT = "copilot";
+
 		public boolean configured() {
 			return notBlank(baseUrl) && notBlank(token) && notBlank(model);
+		}
+
+		public boolean copilot() {
+			return COPILOT.equals(provider);
 		}
 	}
 
@@ -44,7 +54,7 @@ public final class Settings {
 
 	private final Path file;
 	private Jira jira = new Jira(null, null);
-	private Ai ai = new Ai(null, null, null);
+	private Ai ai = new Ai(null, null, null, null, null);
 
 	public Settings(Path file) {
 		this.file = file;
@@ -76,7 +86,16 @@ public final class Settings {
 
 	/** token: null keeps the stored one, "" removes it */
 	public synchronized void setAi(String baseUrl, String token, String model) throws IOException {
-		ai = new Ai(trimUrl(baseUrl), token == null ? ai.token() : token.trim(), model == null ? null : model.trim());
+		setAi(baseUrl, token, model, Ai.OPENAI, null);
+	}
+
+	/** token: null keeps the stored one, "" removes it; provider: openai | copilot */
+	public synchronized void setAi(String baseUrl, String token, String model, String provider, String integrationId) throws IOException {
+		String p = Ai.COPILOT.equals(provider) ? Ai.COPILOT : Ai.OPENAI;
+		String id = integrationId == null || integrationId.isBlank() ? null : integrationId.trim();
+		if (id != null && !id.matches("[A-Za-z0-9._-]{1,64}"))
+			throw new org.cadenceplan.engine.EngineException("Copilot-Integration-Id no válido: solo letras, números, «.», «_» y «-»");
+		ai = new Ai(trimUrl(baseUrl), token == null ? ai.token() : token.trim(), model == null ? null : model.trim(), p, id);
 		save();
 	}
 
@@ -89,6 +108,8 @@ public final class Settings {
 		Map<String, Object> a = new LinkedHashMap<>();
 		a.put("baseUrl", ai.baseUrl());
 		a.put("model", ai.model());
+		a.put("provider", ai.copilot() ? Ai.COPILOT : Ai.OPENAI);
+		a.put("integrationId", ai.integrationId());
 		a.put("hasToken", notBlank(ai.token()));
 		a.put("configured", ai.configured());
 		Map<String, Object> out = new LinkedHashMap<>();
