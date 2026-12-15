@@ -62,10 +62,31 @@ final class Http {
 
 	/** headers: extra request headers (never the token) */
 	static JsonNode get(String url, String token, String service, Map<String, String> headers) {
+		return getAuthorized(url, "Bearer " + token, service, headers);
+	}
+
+	/** authorization: the whole header value ("Bearer …", "Basic …") */
+	static JsonNode getAuthorized(String url, String authorization, String service, Map<String, String> headers) {
 		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(60))
-				.header("Authorization", "Bearer " + token).header("Accept", "application/json");
+				.header("Authorization", authorization).header("Accept", "application/json");
 		headers.forEach(b::header);
 		return send(b.GET().build(), service);
+	}
+
+	/** "Basic base64(user:secret)" */
+	static String basic(String user, String secret) {
+		return "Basic " + java.util.Base64.getEncoder().encodeToString((user + ":" + secret).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+	}
+
+	/** An HTTP error answer, with its status so callers can add advice for their service. */
+	static final class Status extends EngineException {
+		private static final long serialVersionUID = 1L;
+		final int status;
+
+		Status(int status, String message) {
+			super(message);
+			this.status = status;
+		}
 	}
 
 	static JsonNode post(String url, String token, Object body, String service, Duration timeout) {
@@ -105,12 +126,25 @@ final class Http {
 			throw new EngineException(service + ": petición interrumpida", e);
 		}
 		int s = res.statusCode();
-		if (s == 401) throw new EngineException(service + " rechazó el token (401). Revísalo o genera uno nuevo.");
-		if (s == 403) throw new EngineException(service + ": sin permiso (403)." + detail(res.body()));
-		if (s == 404) throw new EngineException(service + ": dirección no encontrada (404): " + req.uri().getPath());
-		if (s >= 400) throw new EngineException(service + " respondió " + s + "." + detail(res.body()));
+		// Jira Data Center says why it refused a login in this header (never the credentials)
+		String seraph = res.headers().firstValue("X-Seraph-LoginReason").orElse("");
+		if (seraph.contains("AUTHENTICATION_DENIED"))
+			throw new Status(s, service + " bloqueó el inicio de sesión por intentos fallidos y ahora pide un CAPTCHA. Entra una vez en "
+					+ req.uri().getHost() + " desde el navegador y vuelve a probar.");
+		if (s == 401) throw new Status(s, service + " rechazó las credenciales (401). Revisa el token (o el usuario y la contraseña) o genera uno nuevo.");
+		if (s == 403) throw new Status(s, service + ": sin permiso (403)." + detail(res.body()));
+		if (s == 404) throw new Status(s, service + ": dirección no encontrada (404): " + req.uri().getPath());
+		if (s >= 400) throw new Status(s, service + " respondió " + s + "." + detail(res.body()));
+		String body = res.body();
+		if (body != null && body.stripLeading().startsWith("<")) {
+			String host = res.uri().getHost();
+			throw new Status(s, service + " devolvió una página web en lugar de datos"
+					+ (host != null && !host.equalsIgnoreCase(req.uri().getHost()) ? " (redirigió a " + host + ")" : "")
+					+ ". Suele ser la página de inicio de sesión de la empresa (SSO), que no acepta el acceso de otras aplicaciones, "
+					+ "o una dirección incompleta: si en el navegador Jira está en …/jira, la dirección debe terminar en /jira.");
+		}
 		try {
-			return res.body() == null || res.body().isBlank() ? JSON.nullNode() : JSON.readTree(res.body());
+			return body == null || body.isBlank() ? JSON.nullNode() : JSON.readTree(body);
 		} catch (IOException e) {
 			throw new EngineException(service + ": la respuesta no es JSON (¿la dirección es correcta?)", e);
 		}

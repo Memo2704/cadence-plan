@@ -166,9 +166,33 @@ public final class Dto {
 	 * linked as "is blocked by"; statusCategory: Jira's new | indeterminate | done; spentHours: time
 	 * logged; remainingHours: Jira's remaining estimate.
 	 */
+	/**
+	 * startDate / endDate: the issue's dates the plan is compared with (D-38), from the fields
+	 * chosen in the settings (end: the due date by default), as midnight UTC of that day.
+	 * resolved: when it was resolved, if it was.
+	 */
 	public record JiraIssue(String key, String summary, String type, String status, String assignee,
 			Double estimateHours, Long dueDate, List<String> blockedBy, String url, String statusCategory, Double spentHours,
-			Double remainingHours) {
+			Double remainingHours, Long startDate, Long endDate, Long resolved) {
+	}
+
+	/**
+	 * Plan dates against Jira's, task by task (D-38). Nothing in the plan or in Jira changes.
+	 * state: differs (Jira's dates are not the plan's) | late (the plan's finish or Jira's date has
+	 * passed and it is not done) | ok | noDate (the issue has no date to compare) | done | missing
+	 * (the key is not in Jira, or not visible to this user). Days are calendar days, Jira minus plan.
+	 */
+	public record JiraDateItem(String key, long taskUid, int taskId, String taskName, long planStart, long planFinish,
+			Long baselineFinish, double percentComplete, JiraIssue issue, Long jiraStart, Long jiraEnd, Integer startDiffDays,
+			Integer endDiffDays, Integer planLateDays, Integer jiraLateDays, String state) {
+	}
+
+	/** onlyInJira: issues of the roadmap query that no plan task carries */
+	public record JiraDates(long today, String startField, String endField, List<JiraDateItem> items, List<JiraIssue> onlyInJira) {
+	}
+
+	/** A Jira field that holds a date, e.g. Target end (customfield_10023). */
+	public record JiraField(String id, String name, boolean custom) {
 	}
 
 	/**

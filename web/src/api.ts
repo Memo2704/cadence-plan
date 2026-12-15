@@ -253,7 +253,18 @@ export interface AiModel {
 
 /** Integration settings as the browser sees them: never the tokens, only whether one is stored. */
 export interface IntegrationSettings {
-  jira: { baseUrl: string | null; hasToken: boolean; configured: boolean };
+  jira: {
+    baseUrl: string | null;
+    /** set: the token goes with it as Basic (Cloud: email + API token; Data Center: username + password) */
+    user: string | null;
+    hasToken: boolean;
+    configured: boolean;
+    /** an Atlassian Cloud address (*.atlassian.net) */
+    cloud: boolean;
+    /** issue fields compared with the plan's start and finish (D-38); end defaults to duedate */
+    startField: string | null;
+    endField: string;
+  };
   ai: {
     baseUrl: string | null;
     model: string | null;
@@ -292,6 +303,50 @@ export interface JiraIssue {
   statusCategory?: string | null;
   spentHours?: number | null;
   remainingHours?: number | null;
+  /** the dates compared with the plan (D-38), local midnight of that day */
+  startDate?: number | null;
+  endDate?: number | null;
+  resolved?: number | null;
+}
+
+/**
+ * One plan task with a Jira key against its ticket (D-38). Days are calendar days, Jira minus
+ * plan. state: differs | late | ok | noDate | done | missing.
+ */
+export interface JiraDateItem {
+  key: string;
+  taskUid: number;
+  taskId: number;
+  taskName: string;
+  planStart: number;
+  planFinish: number;
+  baselineFinish: number | null;
+  percentComplete: number;
+  issue: JiraIssue | null;
+  jiraStart: number | null;
+  jiraEnd: number | null;
+  startDiffDays: number | null;
+  endDiffDays: number | null;
+  /** days since the plan's finish, when it passed and the work is not done */
+  planLateDays: number | null;
+  /** days since Jira's date, when it passed and the ticket is not done */
+  jiraLateDays: number | null;
+  state: 'differs' | 'late' | 'ok' | 'noDate' | 'done' | 'missing';
+}
+
+export interface JiraDates {
+  today: number;
+  startField: string | null;
+  endField: string;
+  items: JiraDateItem[];
+  /** roadmap tickets no plan task carries */
+  onlyInJira: JiraIssue[];
+}
+
+export interface JiraField {
+  id: string;
+  name: string;
+  custom: boolean;
 }
 
 /** What refreshing one plan task from its Jira issue would change; "after" is null when Jira says nothing */
@@ -412,10 +467,16 @@ export const api = {
   comparison: (id: string) => request<Comparison>('GET', `${p(id)}/comparison`),
   adopt: (id: string) => request<Snapshot>('POST', `${p(id)}/adopt`),
   settings: () => request<IntegrationSettings>('GET', '/settings'),
-  /** token: undefined keeps the stored one, '' removes it */
-  saveJira: (baseUrl: string, token?: string) =>
-    request<IntegrationSettings>('PUT', '/settings/jira', token === undefined ? { baseUrl } : { baseUrl, token }),
+  /** token: undefined keeps the stored one, '' removes it; user: '' = personal access token (Bearer) */
+  saveJira: (baseUrl: string, token?: string, user?: string) =>
+    request<IntegrationSettings>('PUT', '/settings/jira', { baseUrl, ...(token === undefined ? {} : { token }), ...(user === undefined ? {} : { user }) }),
   jiraTest: () => request<{ user: string }>('POST', '/jira/test'),
+  /** Jira's date fields (Target start, Target end…), to choose what the plan is compared with */
+  jiraFields: () => request<JiraField[]>('GET', '/jira/fields'),
+  saveJiraFields: (startField: string | null, endField: string | null) =>
+    request<IntegrationSettings>('PUT', '/settings/jira/fields', { startField, endField }),
+  /** read only: the plan's dates against its Jira tickets', plus the roadmap tickets not in the plan */
+  jiraDates: (id: string, jql?: string) => request<JiraDates>('POST', `${p(id)}/jira/dates`, jql ? { jql } : {}),
   /** token: undefined keeps the stored one, '' removes it */
   saveAi: (ai: { baseUrl: string; model: string; provider: AiProvider; integrationId: string }, token?: string) =>
     request<IntegrationSettings>('PUT', '/settings/ai', token === undefined ? ai : { ...ai, token }),

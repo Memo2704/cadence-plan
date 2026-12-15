@@ -1,6 +1,6 @@
 import { Icon, type IconName } from '../icons';
 
-export type Section = 'portfolio' | 'project' | 'tracking' | 'resources' | 'calendars' | 'compare' | 'risk' | 'mywork' | 'team';
+export type Section = 'portfolio' | 'project' | 'tracking' | 'resources' | 'calendars' | 'compare' | 'risk' | 'jira' | 'mywork' | 'team';
 
 const ITEMS: { id: Section; label: string; icon: IconName; help: string }[] = [
   { id: 'portfolio', label: 'Cartera', icon: 'folder', help: 'Abrir, crear o subir proyectos (.pod, .mpp, .xml) y recuperar trabajo sin guardar.' },
@@ -10,6 +10,7 @@ const ITEMS: { id: Section; label: string; icon: IconName; help: string }[] = [
   { id: 'calendars', label: 'Calendarios', icon: 'calendar', help: 'Días y horas laborables del proyecto y de cada recurso: festivos, vacaciones, jornadas.' },
   { id: 'compare', label: 'Comparar', icon: 'compare', help: 'Diferencias entre un escenario y su plan base: fin, costo, trabajo y tareas que cambian.' },
   { id: 'risk', label: 'Riesgo', icon: 'alert', help: 'Puntos débiles del cronograma: fechas límite, tareas vencidas, ruta crítica, sobreasignación, tareas sin vínculos…' },
+  { id: 'jira', label: 'Jira', icon: 'ticket', help: 'Fechas del plan frente a las de sus tickets de Jira: cuáles no coinciden y en cuáles ya pasaron días. Solo lee de Jira: no cambia las fechas del plan.' },
   { id: 'mywork', label: 'Mi trabajo', icon: 'check', help: 'Tus tareas en todos los proyectos abiertos (vencidas, en curso, próximas), con el avance editable.' },
   { id: 'team', label: 'Mi equipo', icon: 'users', help: 'Carga semanal de cada persona sumando todos los proyectos abiertos: quién está sobreasignado y quién tiene hueco.' },
 ];
@@ -36,7 +37,7 @@ export function Sidebar({ section, hasProject, isScenario, onSelect }: Props) {
       <ul>
         {ITEMS.map((it) => {
           const disabled =
-            (!hasProject && (it.id === 'project' || it.id === 'tracking' || it.id === 'resources' || it.id === 'calendars' || it.id === 'risk')) || (it.id === 'compare' && !isScenario);
+            (!hasProject && (it.id === 'project' || it.id === 'tracking' || it.id === 'resources' || it.id === 'calendars' || it.id === 'risk' || it.id === 'jira')) || (it.id === 'compare' && !isScenario);
           return (
             <li key={it.id}>
               <button

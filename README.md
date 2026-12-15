@@ -68,13 +68,17 @@ Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por 
 
 Las dos integraciones son opcionales y están apagadas hasta que las configuras. Se configuran desde **Ajustes de integraciones**, el botón con controles deslizantes de la barra superior, a la derecha. "Importar de Jira…" y el panel del asistente también llevan a esos ajustes si aún no están configurados.
 
-**Jira (Data Center / Server, solo lectura)**
+**Jira (solo lectura)**
 
-1. En Jira, abre tu perfil → **Tokens de acceso personal** → **Crear token** y cópialo.
-2. En Ajustes, escribe la **Dirección de Jira** (por ejemplo `https://jira.empresa.com`) y pega el token.
-3. Pulsa **Probar conexión**: guarda los datos y muestra "Conectado como …" si el token es válido.
-4. Usa **Archivo → Importar de Jira…**, escribe una consulta JQL y pulsa **Buscar**.
-5. Más adelante, **Archivo → Actualizar desde Jira…** (o el botón del mismo nombre en **Seguimiento**) consulta el estado y las horas cargadas de las incidencias que ya están en el plan y actualiza el avance de sus tareas. Muestra antes qué va a cambiar:
+1. En Ajustes, escribe la **Dirección de Jira**, la misma con la que lo abres en el navegador (por ejemplo `https://jira.empresa.com`, `https://empresa.com/jira` o `https://empresa.atlassian.net`).
+2. Elige cómo entrar:
+   - **Jira Data Center / Server con token personal:** en Jira, abre tu perfil → **Tokens de acceso personal** → **Crear token**. Deja **Usuario o correo** vacío y pega el token.
+   - **Data Center sin tokens personales:** escribe tu usuario y tu contraseña.
+   - **Jira Cloud (`*.atlassian.net`):** tu correo como usuario y un **token de API** (id.atlassian.com → Seguridad → Tokens de API). La contraseña de la cuenta no sirve.
+3. Pulsa **Probar conexión**: guarda los datos y muestra "Conectado como …". Si falla, el mensaje dice qué probar: credenciales rechazadas, CAPTCHA por intentos fallidos (entra una vez desde el navegador), o una página de inicio de sesión de la empresa (SSO) en lugar de Jira (D-38).
+4. La sección **Jira** de la barra lateral compara las fechas del plan con las de sus tickets: una tarea va con su ticket si su nombre empieza con la clave (`WEB-123 …`, también con tabulaciones, como queda al pegar desde Jira). Lista aparte las **fechas distintas** (por días, + si Jira es más tarde), las tareas en las que **pasaron días** (fin del plan o fecha de Jira vencidos sin terminar), los tickets sin fecha, los que no se encuentran y, si escribes la consulta JQL del roadmap, los tickets que **solo están en Jira**. Se elige con qué fecha del ticket se compara (fecha de vencimiento, *Target end*, *Target start*…). **No cambia ninguna fecha del plan** ni nada en Jira.
+5. Usa **Archivo → Importar de Jira…**, escribe una consulta JQL y pulsa **Buscar**.
+6. Más adelante, **Archivo → Actualizar desde Jira…** (o el botón del mismo nombre en **Seguimiento**) consulta el estado y las horas cargadas de las incidencias que ya están en el plan y actualiza el avance de sus tareas. Muestra antes qué va a cambiar:
    - Terminada en Jira: 100 %.
    - Con horas cargadas: cargado ÷ (cargado + restante), como la barra de progreso de Jira (sin terminar, como mucho 99 %).
    - Por hacer sin horas: 0 %. En curso sin horas: no cambia.
@@ -176,7 +180,8 @@ La comparación es semántica, no byte a byte: el motor reserializa sus objetos 
 - **Recursos:** tabla editable (nombre, iniciales, grupo, capacidad, tasas) e histograma de carga frente a capacidad del calendario, calculado por el motor. En la vista Proyecto hay un panel inferior con el histograma alineado al Gantt.
 - **Calendarios:** calendario del proyecto, calendarios base (crear como copia, renombrar) y el calendario de cada recurso (basado en un calendario base). Las tareas con recursos siguen el calendario de sus recursos: si al importar un .pod los recursos usan la semana interna del motor, el calendario del proyecto lo avisa y ofrece basarlos en él en un paso (D-29). Se edita la semana laboral (laborable, no laborable o hasta 5 tramos horarios por día) y las excepciones por rango de fechas desde una vista de mes (vacaciones, festivos, jornadas especiales). Cada cambio reprograma el proyecto al momento y se puede deshacer.
 - **Escenarios** (Archivo > Nuevo escenario…): una copia del plan con cambios de recursos (capacidad, reasignar, quitar) y redistribución opcional. **Comparar** muestra el fin, el costo, el trabajo y las tareas que cambian frente al plan base. El Gantt del escenario marca las tareas nuevas y la posición en el plan base. **Adoptar como plan** o **Descartar** (D-25).
-- **Importar de Jira** (Archivo > Importar de Jira…, Jira Data Center / Server, **solo lectura**): consulta JQL, vista previa de lo que cada incidencia haría en el plan y una importación que es un solo paso de deshacer. Cada tarea lleva la clave de su incidencia, así que importar otra vez actualiza en lugar de duplicar (D-26).
+- **Jira** (barra lateral, **solo lectura**): las fechas del plan frente a las de sus tickets, sin cambiar el plan: fechas distintas, tareas en las que pasaron días, tickets sin fecha o no encontrados y los del roadmap que no están en el plan, que se pueden importar (D-38).
+- **Importar de Jira** (Archivo > Importar de Jira…, Jira Data Center / Server o Cloud, **solo lectura**): consulta JQL, vista previa de lo que cada incidencia haría en el plan y una importación que es un solo paso de deshacer. Cada tarea lleva la clave de su incidencia, así que importar otra vez actualiza en lugar de duplicar (D-26).
 - **Asistente** (botón ✦ Asistente; funciona con tu licencia de GitHub Copilot o con un servicio compatible con OpenAI, como Azure OpenAI u Ollama; ver D-35): pide cambios con tus palabras. Por ejemplo: "tenemos estas 5 tareas refinadas, asígnalas a Juan entre el 12 y el 30 de enero y adapta el plan". El asistente usa las mismas acciones que la app y el motor calcula las fechas. Lo prepara en una copia: ves la lista de cambios, la comparación y el Gantt, y lo ajustas con más mensajes. **Aplicar al plan** lo trae como un solo paso que Ctrl+Z deshace entero, y **Descartar** no toca el plan (D-27).
 - **Cartera:** proyectos abiertos, carpeta de proyectos, ejemplos y subida de archivos.
 - **Protección del trabajo:** el punto junto al nombre del archivo indica cambios sin guardar (descargar no cuenta como guardar). Cerrar un proyecto con cambios pregunta antes, y cerrar la pestaña del navegador también. Además hay copias de recuperación automáticas (ver arriba).
@@ -201,7 +206,7 @@ La comparación es semántica, no byte a byte: el motor reserializa sus objetos 
 - El **escritorio original** compila con JDK 21, pero para ejecutarlo en Java 11+ hay que añadir `.tools/jaxb/*` al classpath (ver el comando de arriba). Su empaquetado nativo (`rpm`, `deb`, `wix`, `mac`) no se ha probado.
 - Edición concurrente: un único usuario local. No hay bloqueo de archivos entre varias pestañas.
 - **Escenarios:** una tarea movida dentro de un escenario aparece en la comparación como quitada y nueva (mover es cortar y pegar, D-20).
-- **Jira:** solo lectura y solo Data Center / Server con token personal. No hay jerarquía de épicas ni puntos de historia, las estimaciones se redondean a horas enteras y no se admiten proxies con PAC (D-26).
+- **Jira:** solo lectura. Data Center / Server (token personal o usuario y contraseña) y Cloud (correo y token de API). El inicio de sesión único (SSO) por navegador no se admite: hace falta un token o una contraseña que Jira acepte por su API. No hay jerarquía de épicas ni puntos de historia, las estimaciones se redondean a horas enteras y no se admiten proxies con PAC (D-26, D-38). La parte de Cloud se probó contra la documentación de su API, no contra un Jira Cloud real.
 - **Asistente:** envía al modelo los datos del plan abierto (nombres, fechas, recursos). Su calidad depende del modelo configurado, y la conversación se pierde al reiniciar el backend. Si editas a mano el plan o la propuesta mientras está abierta, "Aplicar" se rechaza: descártala y vuelve a pedirla (D-27).
 
 ## Estructura

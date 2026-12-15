@@ -45,6 +45,7 @@ final class Api {
 	private final Settings settings;
 	private final JiraClient jira;
 	private final JiraSync jiraSync;
+	private final org.cadenceplan.engine.JiraDates jiraDates;
 	private final Assistant assistant;
 	private final AssistantChat chat;
 	private final Path projects;
@@ -62,6 +63,7 @@ final class Api {
 		this.settings = settings;
 		this.jira = new JiraClient(settings);
 		this.jiraSync = new JiraSync(engine, ops);
+		this.jiraDates = new org.cadenceplan.engine.JiraDates(engine);
 		this.assistant = new Assistant(engine, ops, leveling, scenarios);
 		this.chat = new AssistantChat(settings, assistant, ops);
 		this.projects = projects;
@@ -198,7 +200,14 @@ final class Api {
 		app.get("/api/settings", ctx -> ctx.json(settings.publicView()));
 		app.put("/api/settings/jira", ctx -> {
 			Map<?, ?> b = body(ctx);
-			settings.setJira(str(b, "baseUrl"), b.containsKey("token") ? String.valueOf(b.get("token") == null ? "" : b.get("token")) : null);
+			settings.setJira(str(b, "baseUrl"), b.containsKey("token") ? String.valueOf(b.get("token") == null ? "" : b.get("token")) : null,
+					b.containsKey("user") ? str(b, "user") : settings.jira().user());
+			ctx.json(settings.publicView());
+		});
+		// which issue dates the plan is compared with (D-38)
+		app.put("/api/settings/jira/fields", ctx -> {
+			Map<?, ?> b = body(ctx);
+			settings.setJiraDateFields(str(b, "startField"), str(b, "endField"));
 			ctx.json(settings.publicView());
 		});
 		app.put("/api/settings/ai", ctx -> {
@@ -210,6 +219,20 @@ final class Api {
 
 		// Jira (read only): search with JQL and preview against a plan, then import as one undo step
 		app.post("/api/jira/test", ctx -> ctx.json(Map.of("user", jira.test())));
+		app.get("/api/jira/fields", ctx -> ctx.json(jira.dateFields()));
+		// the plan's dates against its tickets' (D-38): read only, nothing changes in the plan or in Jira
+		app.post("/api/projects/{id}/jira/dates", ctx -> {
+			Map<?, ?> b = ctx.body().isBlank() ? Map.of() : body(ctx);
+			String jql = str(b, "jql");
+			boolean roadmap = jql != null && !jql.isBlank();
+			List<String> keys = jiraDates.keys(id(ctx));
+			if (keys.isEmpty() && !roadmap)
+				throw new EngineException("Ninguna tarea del plan empieza con una clave de Jira (p. ej. «WEB-123 …»). Escribe la consulta del roadmap para traer sus tickets.");
+			List<Dto.JiraIssue> issues = keys.isEmpty() ? List.of() : jira.byKeys(keys);
+			List<Dto.JiraIssue> found = roadmap ? jira.search(jql, JiraClient.MAX) : List.of();
+			Settings.Jira j = settings.jira();
+			ctx.json(jiraDates.compare(id(ctx), issues, found, j.startField(), j.end(), System.currentTimeMillis()));
+		});
 		app.post("/api/projects/{id}/jira/search", ctx -> {
 			Map<?, ?> b = body(ctx);
 			Long max = num(b, "max");

@@ -52,9 +52,17 @@ public class JiraTest {
 			String path = ex.getRequestURI().getPath();
 			String body;
 			int status = 200;
-			if (!("Bearer " + TOKEN).equals(auth)) {
+			String basic = "Basic " + java.util.Base64.getEncoder().encodeToString(("jperez:" + TOKEN).getBytes(StandardCharsets.UTF_8));
+			if ("Bearer captcha".equals(auth)) {
 				status = 401;
 				body = "{}";
+				ex.getResponseHeaders().add("X-Seraph-LoginReason", "AUTHENTICATION_DENIED");
+			} else if ("Bearer sso".equals(auth)) { // a company login page answers instead of Jira
+				body = "<!DOCTYPE html><html><body>Iniciar sesión</body></html>";
+			} else if (!("Bearer " + TOKEN).equals(auth) && !basic.equals(auth)) {
+				status = 401;
+				body = "{}";
+				ex.getResponseHeaders().add("X-Seraph-LoginReason", "AUTHENTICATED_FAILED");
 			} else if (path.equals("/rest/api/2/myself")) {
 				body = "{\"name\":\"jperez\",\"displayName\":\"Juan Pérez\"}";
 			} else if (path.equals("/rest/api/2/search")) {
@@ -105,6 +113,127 @@ public class JiraTest {
 			assertTrue(e.getMessage(), e.getMessage().contains("401"));
 			assertFalse(e.getMessage().contains("wrong"));
 		}
+	}
+
+	/** D-38: username + password (Basic) where personal tokens are off, and why a login fails. */
+	@Test
+	public void basicLoginAndExplainedFailures() throws IOException {
+		String url = settings.jira().baseUrl();
+		settings.setJira(url, TOKEN, "jperez");
+		assertEquals("Juan Pérez", new JiraClient(settings).test());
+		assertEquals("jperez", ((Map<?, ?>) settings.publicView().get("jira")).get("user"));
+		assertEquals("the user stays when only the address changes", "jperez", new Settings(dir.resolve("settings.json")).jira().user());
+
+		settings.setJira(url, "wrong", "jperez");
+		String sso = failure(), refused;
+		assertTrue(sso, sso.contains("401") && sso.contains("SSO"));
+		settings.setJira(url, "wrong", "");
+		refused = failure();
+		assertTrue("advice for a personal token", refused.contains("usuario y contraseña"));
+		assertFalse(refused.contains("wrong"));
+
+		settings.setJira(url, "captcha", "");
+		assertTrue(failure().contains("CAPTCHA"));
+		settings.setJira(url, "sso", "");
+		assertTrue(failure().contains("página web"));
+		assertTrue(requests.stream().allMatch(r -> r.startsWith("GET ")));
+
+		assertTrue(new Settings.Jira("https://empresa.atlassian.net", "t", null, null, null).cloud());
+		assertFalse(new Settings.Jira("https://jira.empresa.com/jira", "t", null, null, null).cloud());
+		settings.setJira("https://empresa.atlassian.net", "t", "");
+		assertTrue("Cloud needs the email", new JiraClient(settings).advice(401).contains("correo"));
+	}
+
+	private String failure() {
+		try {
+			new JiraClient(settings).test();
+		} catch (EngineException e) {
+			return e.getMessage();
+		}
+		throw new AssertionError("the login should fail");
+	}
+
+	/**
+	 * D-38: the plan's dates against its tickets', read only. Names as pasted from Jira (tabs
+	 * around the key) count, the plan does not change, and the roadmap's extra tickets are listed.
+	 */
+	@Test
+	public void comparesPlanDatesWithJiraWithoutChangingThem() throws IOException {
+		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
+				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
+		Dto.Snapshot s = ops.snapshot(id);
+		long last = s.tasks().get(s.tasks().size() - 1).uid();
+		s = ops.addTask(id, "\tDEMO-1\t[Exp] Alpha", null, last);
+		s = ops.addTask(id, "DEMO-2 Beta", null, byKey(s, "DEMO-1").uid());
+		s = ops.addTask(id, "[DEMO-3] Gamma", null, byKey(s, "DEMO-2").uid());
+		s = ops.addTask(id, "DEMO-4 · Gone", null, byKey(s, "DEMO-3").uid());
+		s = ops.addTask(id, "DEMO-5 Done", null, byKey(s, "DEMO-4").uid());
+		for (String k : List.of("DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4", "DEMO-5"))
+			s = ops.updateTask(id, byKey(s, k).uid(), Map.of("duration", "3d"));
+		Dto.Snapshot before = s;
+		java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+		java.time.LocalDate f1 = day(byKey(s, "DEMO-1").finish() - 1), f2 = day(byKey(s, "DEMO-2").finish() - 1);
+		settings.setJiraDateFields("customfield_1", "customfield_2");
+		issuesJson = issues(dated("DEMO-1", "indeterminate", null, f1.plusDays(4) + "T18:00:00.000-0300"),
+				dated("DEMO-2", "new", day(byKey(s, "DEMO-2").start()).toString(), f2.toString()),
+				dated("DEMO-3", "new", null, null), dated("DEMO-5", "done", null, f1.minusDays(30).toString()),
+				dated("DEMO-9", "new", null, null));
+
+		JiraClient client = new JiraClient(settings);
+		org.cadenceplan.engine.JiraDates dates = new org.cadenceplan.engine.JiraDates(engine);
+		assertEquals(List.of("DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4", "DEMO-5"), dates.keys(id));
+		List<Dto.JiraIssue> found = client.byKeys(dates.keys(id));
+		assertTrue(requests.toString(), requests.get(requests.size() - 1).contains("customfield_2"));
+		long early = s.project().start();
+		Dto.JiraDates r = dates.compare(id, found, client.search("filter = Roadmap", 50), "customfield_1", "customfield_2", early);
+		assertEquals("customfield_2", r.endField());
+		Dto.JiraDateItem i1 = item(r, "DEMO-1"), i2 = item(r, "DEMO-2"), i3 = item(r, "DEMO-3"), i4 = item(r, "DEMO-4"), i5 = item(r, "DEMO-5");
+		assertEquals("differs", i1.state());
+		assertEquals("Jira ends 4 days after the plan", Integer.valueOf(4), i1.endDiffDays());
+		assertEquals("ok", i2.state());
+		assertEquals(Integer.valueOf(0), i2.startDiffDays());
+		assertEquals("noDate", i3.state());
+		assertEquals("missing", i4.state());
+		assertEquals("done", i5.state());
+		assertEquals(List.of("DEMO-9"), r.onlyInJira().stream().map(Dto.JiraIssue::key).toList());
+
+		// a month later: the plan's finish has passed and nothing is done
+		long later = java.time.LocalDate.from(f2).plusDays(30).atStartOfDay(zone).toInstant().toEpochMilli();
+		Dto.JiraDates r2 = dates.compare(id, found, List.of(), null, "customfield_2", later);
+		assertEquals("late", item(r2, "DEMO-2").state());
+		assertEquals(Integer.valueOf(30), item(r2, "DEMO-2").planLateDays());
+		assertEquals(Integer.valueOf(30), item(r2, "DEMO-2").jiraLateDays());
+		assertEquals("still differs, and late too", "differs", item(r2, "DEMO-1").state());
+		assertNotNull(item(r2, "DEMO-1").planLateDays());
+		assertNull("done is never late", item(r2, "DEMO-5").planLateDays());
+
+		Dto.Snapshot after = ops.snapshot(id);
+		for (Dto.Task t : before.tasks()) {
+			Dto.Task a = after.tasks().stream().filter(x -> x.uid() == t.uid()).findFirst().orElseThrow();
+			assertEquals(t.name(), t.start(), a.start());
+			assertEquals(t.name(), t.finish(), a.finish());
+		}
+		assertEquals("nothing to undo: the comparison changed nothing", before.project().undoLabel(), after.project().undoLabel());
+		assertTrue(requests.stream().allMatch(x -> x.startsWith("GET ")));
+		assertEquals("the progress refresh finds pasted names too", List.of("DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4", "DEMO-5"), sync.keys(id));
+	}
+
+	private static java.time.LocalDate day(long millis) {
+		return java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneOffset.UTC).toLocalDate();
+	}
+
+	private static Dto.Task byKey(Dto.Snapshot s, String key) {
+		return s.tasks().stream().filter(t -> key.equals(JiraSync.keyOf(t.name()))).findFirst().orElseThrow(() -> new AssertionError("no task " + key));
+	}
+
+	private static Dto.JiraDateItem item(Dto.JiraDates r, String key) {
+		return r.items().stream().filter(i -> i.key().equals(key)).findFirst().orElseThrow(() -> new AssertionError("no item " + key));
+	}
+
+	private static String dated(String key, String category, String start, String end) {
+		return "{\"key\":\"" + key + "\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"x\",\"statusCategory\":{\"key\":\"" + category
+				+ "\"}},\"issuelinks\":[],\"customfield_1\":" + (start == null ? "null" : "\"" + start + "\"") + ",\"customfield_2\":"
+				+ (end == null ? "null" : "\"" + end + "\"") + "}}";
 	}
 
 	@Test
@@ -229,7 +358,7 @@ public class JiraTest {
 	}
 
 	private static Dto.JiraIssue jira(String category, Double spent, Double remaining, Double estimate) {
-		return new Dto.JiraIssue("X-1", "x", null, null, null, estimate, null, List.of(), null, category, spent, remaining);
+		return new Dto.JiraIssue("X-1", "x", null, null, null, estimate, null, List.of(), null, category, spent, remaining, null, null, null);
 	}
 
 	private static String progress(String key, String assignee, String status, String category, int spent, int remaining) {

@@ -23,10 +23,32 @@ import com.fasterxml.jackson.databind.SerializationFeature;
  */
 public final class Settings {
 
-	/** baseUrl e.g. https://jira.empresa.com (Data Center / Server); token: personal access token */
-	public record Jira(String baseUrl, String token) {
+	/**
+	 * baseUrl e.g. https://jira.empresa.com (Data Center / Server) or https://empresa.atlassian.net
+	 * (Cloud). Without user, token is a personal access token (Bearer, Data Center). With user, the
+	 * pair goes as Basic: email + API token on Cloud, username + password or token on a Data Center
+	 * without personal tokens. startField / endField: the issue's dates the plan is compared with
+	 * (D-38); null = none / the due date.
+	 */
+	public record Jira(String baseUrl, String token, String user, String startField, String endField) {
 		public boolean configured() {
 			return notBlank(baseUrl) && notBlank(token);
+		}
+
+		public boolean basic() {
+			return notBlank(user);
+		}
+
+		/** Atlassian Cloud: Basic auth and the /rest/api/3/search/jql endpoint */
+		public boolean cloud() {
+			if (!notBlank(baseUrl)) return false;
+			String host = java.net.URI.create(baseUrl).getHost();
+			return host != null && (host.endsWith(".atlassian.net") || host.endsWith(".jira.com"));
+		}
+
+		/** the issue field compared with the plan's finish (the due date when none was chosen) */
+		public String end() {
+			return notBlank(endField) ? endField : "duedate";
 		}
 	}
 
@@ -53,7 +75,7 @@ public final class Settings {
 	private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
 
 	private final Path file;
-	private Jira jira = new Jira(null, null);
+	private Jira jira = new Jira(null, null, null, null, null);
 	private Ai ai = new Ai(null, null, null, null, null);
 
 	public Settings(Path file) {
@@ -80,8 +102,27 @@ public final class Settings {
 
 	/** token: null keeps the stored one, "" removes it */
 	public synchronized void setJira(String baseUrl, String token) throws IOException {
-		jira = new Jira(trimUrl(baseUrl), token == null ? jira.token() : token.trim());
+		setJira(baseUrl, token, jira.user());
+	}
+
+	/** token: null keeps the stored one, "" removes it; user: blank = personal access token (Bearer) */
+	public synchronized void setJira(String baseUrl, String token, String user) throws IOException {
+		String u = user == null || user.isBlank() ? null : user.trim();
+		jira = new Jira(trimUrl(baseUrl), token == null ? jira.token() : token.trim(), u, jira.startField(), jira.endField());
 		save();
+	}
+
+	/** Which issue fields hold the dates compared with the plan (field ids, e.g. customfield_10015); blank = none / due date. */
+	public synchronized void setJiraDateFields(String startField, String endField) throws IOException {
+		jira = new Jira(jira.baseUrl(), jira.token(), jira.user(), fieldId(startField), fieldId(endField));
+		save();
+	}
+
+	private static String fieldId(String id) {
+		if (id == null || id.isBlank()) return null;
+		String s = id.trim();
+		if (!s.matches("[A-Za-z0-9_.-]{1,64}")) throw new org.cadenceplan.engine.EngineException("Campo de Jira no válido: " + s);
+		return s;
 	}
 
 	/** token: null keeps the stored one, "" removes it */
@@ -103,8 +144,12 @@ public final class Settings {
 	public synchronized Map<String, Object> publicView() {
 		Map<String, Object> j = new LinkedHashMap<>();
 		j.put("baseUrl", jira.baseUrl());
+		j.put("user", jira.user());
 		j.put("hasToken", notBlank(jira.token()));
 		j.put("configured", jira.configured());
+		j.put("cloud", jira.cloud());
+		j.put("startField", jira.startField());
+		j.put("endField", jira.end());
 		Map<String, Object> a = new LinkedHashMap<>();
 		a.put("baseUrl", ai.baseUrl());
 		a.put("model", ai.model());

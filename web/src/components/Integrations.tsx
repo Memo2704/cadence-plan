@@ -16,6 +16,7 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
   const [settings, setSettings] = useState<IntegrationSettings | null>(null);
   const [jiraUrl, setJiraUrl] = useState('');
   const [jiraToken, setJiraToken] = useState('');
+  const [jiraUser, setJiraUser] = useState('');
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiUrl, setAiUrl] = useState('');
   const [aiModel, setAiModel] = useState('');
@@ -31,6 +32,7 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
       const s = await api.settings();
       setSettings(s);
       setJiraUrl(s.jira.baseUrl ?? '');
+      setJiraUser(s.jira.user ?? '');
       setAiUrl(s.ai.baseUrl ?? '');
       setAiModel(s.ai.model ?? '');
       setProvider(s.ai.provider ?? 'openai');
@@ -39,7 +41,7 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
   }, [run]);
 
   const saveJira = async () => {
-    const s = await api.saveJira(jiraUrl.trim(), jiraToken ? jiraToken : undefined);
+    const s = await api.saveJira(jiraUrl.trim(), jiraToken ? jiraToken : undefined, jiraUser.trim());
     setJiraToken('');
     setSettings(s);
     props.onSaved(s);
@@ -104,6 +106,8 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
     if (p === 'openai' && url === COPILOT_URL) setAiUrl('');
   };
 
+  const cloud = /\.atlassian\.net|\.jira\.com/i.test(jiraUrl);
+
   if (!settings) return null;
   return (
     <Modal title="Ajustes de integraciones" wide onCancel={props.onCancel} onSubmit={() => run(async () => { await saveJira(); await saveAi(); props.onCancel(); })}>
@@ -112,21 +116,41 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
         repositorio, y el navegador nunca los recibe de vuelta.
       </p>
       <fieldset className="settings-group">
-        <legend>Jira (Data Center / Server) · solo lectura</legend>
-        <label>
+        <legend>Jira · solo lectura</legend>
+        <label title="La dirección con la que abres Jira en el navegador, sin la parte de /browse/… Si Jira está en una subcarpeta (https://empresa.com/jira), inclúyela.">
           Dirección de Jira
-          <input value={jiraUrl} onChange={(e) => setJiraUrl(e.target.value)} placeholder="https://jira.empresa.com" inputMode="url" />
+          <input value={jiraUrl} onChange={(e) => setJiraUrl(e.target.value)} placeholder="https://jira.empresa.com o https://empresa.atlassian.net" inputMode="url" />
+        </label>
+        <label title="Vacío: se usa un token de acceso personal (Jira Data Center / Server). Con un usuario, se entra con usuario y contraseña (o token): en Jira Cloud es tu correo con un token de API.">
+          Usuario o correo <span className="muted">(opcional)</span>
+          <input
+            value={jiraUser}
+            onChange={(e) => setJiraUser(e.target.value)}
+            autoComplete="off"
+            placeholder={cloud ? 'Tu correo de Atlassian (obligatorio en Jira Cloud)' : 'Vacío si usas un token de acceso personal'}
+          />
         </label>
         <label>
-          Token de acceso personal
+          {cloud ? 'Token de API' : jiraUser.trim() ? 'Contraseña o token' : 'Token de acceso personal'}
           <input
             type="password"
             autoComplete="off"
             value={jiraToken}
             onChange={(e) => setJiraToken(e.target.value)}
-            placeholder={settings.jira.hasToken ? 'Hay un token guardado; escribe otro para reemplazarlo' : 'Perfil de Jira → Tokens de acceso personal'}
+            placeholder={
+              settings.jira.hasToken
+                ? 'Hay uno guardado; escribe otro para reemplazarlo'
+                : cloud
+                  ? 'id.atlassian.com → Seguridad → Tokens de API'
+                  : 'Perfil de Jira → Tokens de acceso personal'
+            }
           />
         </label>
+        <p className="muted small">
+          {cloud
+            ? 'Jira Cloud: tu correo como usuario y un token de API como contraseña. La contraseña de tu cuenta no sirve.'
+            : 'Jira Data Center / Server: deja el usuario vacío y pega un token de acceso personal. Si tu empresa no los tiene habilitados, escribe tu usuario y tu contraseña.'}
+        </p>
         <div className="settings-actions">
           <button type="button" className="btn" onClick={testJira} disabled={!jiraUrl.trim() || (!jiraToken && !settings.jira.hasToken)}>
             Probar conexión
@@ -306,8 +330,10 @@ export function JiraImportDialog(props: {
   run: Run;
   onImport: (body: { issues: JiraPreviewItem['issue'][]; group: string; createResources: boolean }) => void;
   onCancel: () => void;
+  /** a query to start with (from the Jira section: the roadmap tickets not in the plan) */
+  initialJql?: string;
 }) {
-  const [jql, setJql] = useState(() => localStorage.getItem('cadence.jira.jql') ?? 'project = ABC AND sprint in openSprints() ORDER BY rank');
+  const [jql, setJql] = useState(() => props.initialJql ?? localStorage.getItem('cadence.jira.jql') ?? 'project = ABC AND sprint in openSprints() ORDER BY rank');
   const [max, setMax] = useState(200);
   const [items, setItems] = useState<JiraPreviewItem[] | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());

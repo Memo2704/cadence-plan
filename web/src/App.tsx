@@ -9,6 +9,7 @@ import { Tooltips } from './components/Tooltips';
 import { CompareView } from './components/CompareView';
 import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
 import { JiraImportDialog, JiraRefreshDialog, SettingsDialog } from './components/Integrations';
+import { JIRA_KEY, JiraView } from './components/JiraView';
 import { Portfolio } from './components/Portfolio';
 import { ProjectView } from './components/ProjectView';
 import { ResourcesView } from './components/ResourcesView';
@@ -30,8 +31,8 @@ function initialTheme(): Theme {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-/** tasks that come from a Jira issue: «KEY-12 · …» (JiraSync.SEP) */
-const JIRA_TASK = /^[A-Z][A-Z0-9_]*-\d+ · /;
+/** tasks that carry a Jira issue: the name starts with its key («KEY-12 · …», «\tKEY-12\t…», JiraSync.keyOf) */
+const JIRA_TASK = JIRA_KEY;
 
 export function App() {
   const [section, setSection] = useState<Section>('portfolio');
@@ -50,6 +51,8 @@ export function App() {
   const [discardOpen, setDiscardOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [jiraOpen, setJiraOpen] = useState(false);
+  /** Importar de Jira opened from the Jira section, with these tickets */
+  const [jiraImportJql, setJiraImportJql] = useState<string | undefined>(undefined);
   const [jiraRefreshOpen, setJiraRefreshOpen] = useState(false);
   const [integrations, setIntegrations] = useState<IntegrationSettings | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -442,6 +445,25 @@ export function App() {
               }}
             />
           )}
+          {section === 'jira' && snapshot && (
+            <JiraView
+              key={snapshot.project.id}
+              snapshot={snapshot}
+              version={version}
+              run={run}
+              integrations={integrations}
+              onIntegrations={setIntegrations}
+              onSettings={() => setSettingsOpen(true)}
+              onOpenTask={(uid) => {
+                setSnapshot({ ...snapshot, focus: [uid] });
+                setSection('project');
+              }}
+              onImport={(jql) => {
+                setJiraImportJql(jql);
+                setJiraOpen(true);
+              }}
+            />
+          )}
           {section === 'mywork' && (
             <MyWorkView open={open} version={version} run={run} onChanged={planChanged} onOpenTask={openTaskIn} onPortfolio={() => setSection('portfolio')} />
           )}
@@ -491,9 +513,14 @@ export function App() {
         <JiraImportDialog
           snapshot={snapshot}
           run={run}
-          onCancel={() => setJiraOpen(false)}
+          initialJql={jiraImportJql}
+          onCancel={() => {
+            setJiraOpen(false);
+            setJiraImportJql(undefined);
+          }}
           onImport={(body) => {
             setJiraOpen(false);
+            setJiraImportJql(undefined);
             run(async () => {
               apply(await api.jiraImport(id, body));
               setToast({ kind: 'ok', text: `${body.issues.length} incidencias de Jira en el plan. Ctrl+Z deshace la importación completa.` });

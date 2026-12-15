@@ -31,7 +31,6 @@ import com.projity.pm.task.NormalTask;
 public final class JiraSync {
 	public static final String SEP = " · ";
 	private static final double HOUR = 3_600_000.0;
-	private static final java.util.regex.Pattern KEY = java.util.regex.Pattern.compile("[A-Z][A-Z0-9_]*-[0-9]+");
 
 	private final Engine engine;
 	private final Ops ops;
@@ -318,12 +317,26 @@ public final class JiraSync {
 		return ops.newTask(p, root, -1, name.trim());
 	}
 
+	/**
+	 * The Jira key a task name starts with, or null. Besides the names the import writes
+	 * («WEB-12 · Summary»), it accepts what pasting from Jira gives: tabs or spaces around the key,
+	 * brackets, and any separator after it («\tWEB-12\t[API] …», «[WEB-12] …»), D-38.
+	 */
+	public static String keyOf(String name) {
+		if (name == null) return null;
+		java.util.regex.Matcher m = KEY_AT_START.matcher(name);
+		return m.find() ? m.group(1) : null;
+	}
+
+	private static final java.util.regex.Pattern KEY_AT_START = java.util.regex.Pattern
+			.compile("^[\\s\\[(]*([A-Z][A-Z0-9_]*-[0-9]+)(?![A-Za-z0-9])");
+
 	private static Map<String, NormalTask> tasksByKey(OpenProject p) {
 		Map<String, NormalTask> out = new HashMap<>();
 		for (Iterator<?> it = p.project().getTaskOutline().iterator(); it.hasNext();) {
-			if (((Node) it.next()).getImpl() instanceof NormalTask t && t.getName() != null) {
-				int sep = t.getName().indexOf(SEP);
-				if (sep > 0 && KEY.matcher(t.getName().substring(0, sep)).matches()) out.putIfAbsent(t.getName().substring(0, sep), t);
+			if (((Node) it.next()).getImpl() instanceof NormalTask t) {
+				String key = keyOf(t.getName());
+				if (key != null) out.putIfAbsent(key, t);
 			}
 		}
 		return out;

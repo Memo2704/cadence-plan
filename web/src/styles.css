@@ -858,3 +858,27 @@ details.list-card[open] > summary h3::before { content: '▾'; }
 .risk-passed li { display: flex; align-items: center; gap: .4rem; }
 .risk-passed li svg { color: var(--good); flex-shrink: 0; }
 .risk-passed li.muted svg { color: var(--muted); }
+
+/* ---------- Jira: plan dates against the tickets' (D-38) ---------- */
+.jira-controls { display: flex; flex-direction: column; gap: .6rem; }
+.jira-controls-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+.jira-controls-row label { display: flex; flex-direction: column; gap: .25rem; font-size: .82rem; color: var(--muted); min-width: 13rem; }
+.jira-controls-row label.grow { flex: 1; min-width: 18rem; }
+.jira-controls-row input, .jira-controls-row select { font: inherit; font-size: .9rem; color: var(--text); }
+.jira-status { margin: 0 0 .35rem auto; }
+.form-error { display: flex; align-items: flex-start; gap: .4rem; margin: 0; padding: .5rem .7rem; border-radius: 8px; font-size: .85rem;
+  color: var(--critical); background: color-mix(in srgb, var(--critical) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--critical) 35%, transparent); }
+.form-error svg { flex-shrink: 0; margin-top: .15rem; }
+.jira-lists { grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); }
+.risk-card.info { border-left: 3px solid var(--border-strong); }
+.jira-table-wrap { overflow-x: auto; margin-bottom: .25rem; }
+.jira-dates { width: 100%; table-layout: auto; }
+.jira-dates td { vertical-align: top; }
+.jira-dates .nowrap { white-space: nowrap; }
+.jira-dates .block { display: block; }
+.jira-dates .block + .block, .jira-dates .block + * { margin-top: .2rem; }
+.jira-task { min-width: 14rem; }
+.jira-task .link-btn, .jira-task > span:last-child { display: block; text-align: left; overflow-wrap: anywhere; }
+.jira-key { display: inline-flex; align-items: center; gap: .25rem; font-size: .78rem; font-weight: 600; color: var(--accent-strong); font-variant-numeric: tabular-nums; text-decoration: none; }
+a.jira-key:hover { text-decoration: underline; }
+a.jira-key:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
