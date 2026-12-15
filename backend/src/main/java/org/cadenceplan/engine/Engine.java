@@ -164,22 +164,52 @@ public final class Engine {
 		});
 	}
 
+	/**
+	 * Writes the project to {@code file} without ever leaving a broken file there (DECISIONS D-37).
+	 * The engine's writer (LocalFileImporter.exportFile) catches its own errors: when it fails it
+	 * still leaves the 47-byte header and nothing else, and reports success. So the engine writes to
+	 * a temporary file next to the target, the result is read back, and only a file that reads back
+	 * replaces the user's. Otherwise the old file stays as it was and the error says why.
+	 */
 	void write(OpenProject p, Path file) throws Exception {
-		Files.createDirectories(file.toAbsolutePath().getParent());
-		SaveOptions opt = new SaveOptions();
-		opt.setLocal(true);
-		opt.setSync(true);
-		opt.setSaveAs(true);
-		opt.setFileName(file.toAbsolutePath().toString());
-		opt.setImporter(isPod(file) ? LocalSession.LOCAL_PROJECT_IMPORTER : LocalSession.MICROSOFT_PROJECT_IMPORTER);
-		ProjectFactory.getInstance().saveProject(p.project(), opt);
-		if (!Files.isRegularFile(file) || Files.size(file) == 0)
-			throw new EngineException("El motor no escribió " + file.getFileName());
+		Path target = file.toAbsolutePath();
+		Files.createDirectories(target.getParent());
+		// Same volume as the target, so the final move is atomic. The engine needs the real extension
+		// (otherwise it asks for a file name in a dialog), so the copy goes in a hidden subfolder
+		// that the project list does not read: a copy left behind by a crash never shows up there.
+		Path staging = target.getParent().resolve(".guardando");
+		Files.createDirectories(staging);
+		Path tmp = Files.createTempFile(staging, "guardando-", isPod(target) ? ".pod" : ".xml");
+		try {
+			SaveOptions opt = new SaveOptions();
+			opt.setLocal(true);
+			opt.setSync(true);
+			opt.setSaveAs(true);
+			opt.setFileName(tmp.toString());
+			opt.setImporter(isPod(target) ? LocalSession.LOCAL_PROJECT_IMPORTER : LocalSession.MICROSOFT_PROJECT_IMPORTER);
+			ProjectFactory.getInstance().saveProject(p.project(), opt);
+			String problem = isPod(target) ? SaveCheck.pod(tmp) : SaveCheck.xml(tmp);
+			if (problem != null) throw new EngineException("No se guardó «" + target.getFileName() + "»: " + problem
+					+ SaveCheck.cause(p.project()) + ". El archivo anterior no se tocó y los cambios siguen abiertos en la app: no la cierres.");
+			try {
+				Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+			} catch (java.nio.file.AtomicMoveNotSupportedException e) {
+				Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			}
+		} finally {
+			Files.deleteIfExists(tmp);
+			try {
+				Files.deleteIfExists(staging); // only when empty: another save may be using it
+			} catch (java.nio.file.DirectoryNotEmptyException e) {
+				// left for the next save
+			}
+		}
 	}
 
 	/** Writes the project to a temporary file and returns its bytes (download / export / autosave). */
 	public byte[] bytes(OpenProject p, String extension) throws IOException {
-		Path tmp = Files.createTempFile("cadence-", extension);
+		Path dir = Files.createTempDirectory("cadence-");
+		Path tmp = dir.resolve("proyecto" + extension);
 		try {
 			call(() -> {
 				write(p, tmp); // neither changes where "Save" writes nor counts as saved
@@ -188,6 +218,7 @@ public final class Engine {
 			return Files.readAllBytes(tmp);
 		} finally {
 			Files.deleteIfExists(tmp);
+			Files.deleteIfExists(dir);
 		}
 	}
 

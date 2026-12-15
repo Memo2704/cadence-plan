@@ -92,6 +92,38 @@ public class DataSafetyTest {
 		}
 	}
 
+	/** D-37: the 47-byte file the engine leaves when its writer fails is never taken as saved. */
+	@Test
+	public void onlyAPodThatReadsBackCountsAsSaved() throws Exception {
+		Path dir = Files.createTempDirectory("save-check-");
+		Path header = dir.resolve("vacio.pod");
+		Files.write(header, "@@@@@@@@@@ProjectLibreSeparator_MSXML@@@@@@@@@@".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+		Path garbage = dir.resolve("roto.pod");
+		Files.write(garbage, new byte[4096]);
+		Path copy = dir.resolve("bueno.pod");
+		Files.copy(SAMPLE, copy);
+		try {
+			assertNotNull("header only", SaveCheck.pod(header));
+			assertNotNull("not a serialized project", SaveCheck.pod(garbage));
+			assertEquals("a real .pod", null, SaveCheck.pod(copy));
+
+			OpenProject p = engine.open(copy);
+			ops.updateTask(p.id(), ops.snapshot(p.id()).tasks().get(1).uid(), Map.of("name", "Guardado seguro"));
+			engine.save(p, copy);
+			assertEquals(null, SaveCheck.pod(copy));
+			assertEquals("the engine serialises this project", "", SaveCheck.cause(p.project()));
+			try (Stream<Path> s = Files.list(dir)) {
+				assertEquals("no temporary file is left next to the project", 3, s.count());
+			}
+		} finally {
+			for (OpenProject o : engine.list()) engine.close(o);
+			try (Stream<Path> s = Files.list(dir)) {
+				for (Path f : s.toList()) Files.deleteIfExists(f);
+			}
+			Files.deleteIfExists(dir);
+		}
+	}
+
 	@Test
 	public void actionsTellTheUiWhatToSelect() {
 		String id = engine.open(SAMPLE).id();

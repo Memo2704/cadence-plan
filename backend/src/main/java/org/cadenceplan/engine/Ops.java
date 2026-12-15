@@ -285,7 +285,7 @@ public final class Ops {
 		Node voidNode = blankRow(model, root, -1);
 		Field nameField = Configuration.getFieldFromId("Field.name");
 		Node created = model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
-				name == null || name.isBlank() ? "Nuevo recurso" : name, null, NodeModel.NORMAL);
+				name == null || name.isBlank() ? "Nuevo recurso" : name.strip(), null, NodeModel.NORMAL);
 		p.project().setGroupDirty(true);
 		return created;
 	}
@@ -367,12 +367,15 @@ public final class Ops {
 			} else {
 				// parse with the engine's formats, then post the same undo edit setFieldValue would
 				if (TEXT_EDIT_FIELDS.contains(fieldId) && node.getImpl() instanceof NormalTask t) {
+					String typed = value == null ? "" : value.toString();
+					if ("Field.resourceNames".equals(fieldId)) typed = tidyResourceNames(t.getProject(), typed);
 					// links and assignments: one edit that replays the text (see TextFieldEdit)
-					TextFieldEdit.type(t.getProject(), model, field, node, value == null ? "" : value.toString());
+					TextFieldEdit.type(t.getProject(), model, field, node, typed);
 					return;
 				}
 				Object old = field.getValue(node, model, null);
 				String text = value == null ? "" : value.toString();
+				if ("Field.name".equals(fieldId) && node.getImpl() instanceof ResourceImpl) text = text.strip();
 				if (DECIMAL_FIELDS.contains(fieldId)) text = localDecimals(text);
 				field.setText(node, model, text, null);
 				if (model.getUndoableEditSupport() != null)
@@ -383,6 +386,41 @@ public final class Ops {
 			String why = e.getMessage() == null || e.getMessage().isBlank() ? "" : " (" + e.getMessage() + ")";
 			throw new EngineException("Valor no válido para " + field.getName() + ": " + value + why, e);
 		}
+	}
+
+	private static final java.util.regex.Pattern UNITS_SUFFIX = java.util.regex.Pattern.compile("^(.*?)\\s*(\\[[^\\]]*\\])?\\s*$");
+
+	/**
+	 * The engine trims each name typed in Recursos but compares it with the pool's names as they
+	 * are, so a resource saved as "Luis " (a trailing space, easy to type and invisible) could
+	 * never be assigned: «Valor no válido para Nombres del Recurso» (DECISIONS D-37). Each typed
+	 * name is trimmed, and a resource whose name only differs by those spaces is renamed to the
+	 * trimmed name first, in the same undo step. Units ("[50%]") are kept.
+	 */
+	String tidyResourceNames(Project project, String typed) throws FieldParseException {
+		if (typed.isBlank()) return typed;
+		List<ResourceImpl> pool = Mapper.resources(project);
+		java.util.Set<String> exact = new java.util.HashSet<>();
+		for (ResourceImpl r : pool) if (r.getName() != null) exact.add(r.getName());
+		List<String> out = new ArrayList<>();
+		for (String part : typed.split("[;,]")) {
+			java.util.regex.Matcher m = UNITS_SUFFIX.matcher(part);
+			if (!m.matches()) {
+				out.add(part.strip());
+				continue;
+			}
+			String name = m.group(1).strip();
+			if (name.isEmpty()) continue;
+			if (!exact.contains(name))
+				for (ResourceImpl r : pool)
+					if (r.getName() != null && !r.getName().equals(name) && r.getName().strip().equals(name)) {
+						setField(project.getResourcePool().getResourceOutline(), resourceNode(project, r.getUniqueId()), "Field.name", name);
+						exact.add(name);
+						break;
+					}
+			out.add(m.group(2) == null ? name : name + m.group(2));
+		}
+		return String.join(";", out);
 	}
 
 	/** fields typed as amounts of time ("1,5h", "2.5d"), parsed with the system language's number format */

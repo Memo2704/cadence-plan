@@ -65,6 +65,34 @@ public class ProjectEditingTest {
 		}
 	}
 
+	/** D-37: a resource saved as "Luis " (trailing space) can be assigned by typing "Luis". */
+	@Test
+	public void resourcesWithStraySpacesCanBeAssigned() throws Exception {
+		String id = engine.create("Espacios " + System.nanoTime()).id();
+		Dto.Snapshot s = ops.addTask(id, "A", null, null);
+		ops.addResource(id, "Luis Ortega");
+		s = ops.addResource(id, "Luis");
+		long uid = s.resources().stream().filter(r -> r.name().equals("Luis")).findFirst().orElseThrow().uid();
+		engine.call(() -> { // as it comes in a .pod made elsewhere: the space is in the file
+			OpenProject p = engine.find(id);
+			com.projity.configuration.Configuration.getFieldFromId("Field.name").setText(Ops.resourceNode(p.project(), uid),
+					p.project().getResourcePool().getResourceOutline(), "Luis ", null);
+			return null;
+		});
+		assertEquals("Luis ", ops.snapshot(id).resources().stream().filter(r -> r.uid() == uid).findFirst().orElseThrow().name());
+
+		s = ops.updateTask(id, task(s, "A").uid(), Map.of("resourceNames", "Luis Ortega; Luis [50%]"));
+		List<String> assigned = List.of(task(s, "A").resourceNames().split(";"));
+		assertTrue(assigned.toString(), assigned.contains("Luis Ortega") && assigned.stream().anyMatch(n -> n.startsWith("Luis[50")));
+		assertEquals("the resource lost its stray space", "Luis", s.resources().stream().filter(r -> r.uid() == uid).findFirst().orElseThrow().name());
+		s = ops.undo(id);
+		assertEquals("one undo step: the name comes back too", "Luis ", s.resources().stream().filter(r -> r.uid() == uid).findFirst().orElseThrow().name());
+		assertTrue(task(s, "A").resourceNames() == null || task(s, "A").resourceNames().isBlank());
+
+		assertEquals("typed names are trimmed", "Ana", ops.addResource(id, "  Ana ").resources().stream()
+				.filter(r -> r.name().startsWith("Ana")).findFirst().orElseThrow().name());
+	}
+
 	@Test
 	public void undoRestoresTheProjectStart() {
 		String id = engine.create("Deshacer inicio " + System.nanoTime()).id();
