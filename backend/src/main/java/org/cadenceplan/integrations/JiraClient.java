@@ -134,6 +134,43 @@ public final class JiraClient {
 		return out;
 	}
 
+	/** An issue (usually an epic) and the issues under it, in Jira's order. */
+	public record Epic(Dto.JiraIssue epic, List<Dto.JiraIssue> children) {
+	}
+
+	/**
+	 * An epic and its issues, from its key or a link to it (D-42). Cloud and recent Data Center
+	 * link them with "parent", older Data Center with the "Epic Link" field, which Cloud no longer
+	 * has: both are tried, and a query Jira refuses (an unknown field, no Rank to sort by) counts as
+	 * no answer. For a story, "parent" gives its sub-tasks.
+	 */
+	public Epic epic(String keyOrLink) {
+		String k = keyIn(keyOrLink);
+		if (k == null) throw new EngineException("Escribe la clave de la épica (por ejemplo WEB-120) o pega su enlace de Jira");
+		List<Dto.JiraIssue> found = byKeys(List.of(k));
+		if (found.isEmpty()) throw new EngineException.NotFound("No se encontró " + k + " en Jira (o no tienes permiso para verla)");
+		for (String jql : List.of("parent = " + k + " ORDER BY Rank", "\"Epic Link\" = " + k + " ORDER BY Rank", "parent = " + k,
+				"\"Epic Link\" = " + k)) {
+			try {
+				List<Dto.JiraIssue> children = search(jql, MAX);
+				children.removeIf(i -> i.key().equals(k));
+				if (!children.isEmpty()) return new Epic(found.get(0), children);
+			} catch (Http.Status e) {
+				if (e.status != 400) throw e;
+			}
+		}
+		return new Epic(found.get(0), List.of());
+	}
+
+	/** The issue key in what the user pasted: the key itself or a link (the last key in it: hosts can look like keys). */
+	static String keyIn(String text) {
+		if (text == null) return null;
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("[A-Z][A-Z0-9_]*-[0-9]+").matcher(text.trim().toUpperCase(java.util.Locale.ROOT));
+		String last = null;
+		while (m.find()) last = m.group();
+		return last;
+	}
+
 	/** Fields holding a date or a date and time, to choose which ones are compared with the plan. */
 	public List<Dto.JiraField> dateFields() {
 		List<Dto.JiraField> out = new ArrayList<>();

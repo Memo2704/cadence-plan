@@ -370,6 +370,29 @@ export interface JiraPreviewItem {
   changes: string[];
 }
 
+/**
+ * group: summary task the new tasks go under, by name; groupUid instead: a plan task (an epic's
+ * placeholder), named with groupKey if it has no key; startNotBefore: new tasks start no earlier
+ * than that day (null: as soon as possible)
+ */
+export interface JiraImportBody {
+  issues: JiraIssue[];
+  group: string | null;
+  createResources: boolean;
+  startNotBefore?: number | null;
+  groupUid?: number | null;
+  groupKey?: string | null;
+}
+
+/** An epic's issues ready to import (D-42); taskUid: the plan task suggested for them, by key or name; group: name for a new phase */
+export interface JiraEpic {
+  epic: JiraIssue;
+  items: JiraPreviewItem[];
+  taskUid: number | null;
+  matchedBy: 'key' | 'name' | null;
+  group: string;
+}
+
 export type MoveWhere = 'before' | 'after' | 'into';
 
 /** Project information (desktop "Project Information" dialog); dates are epoch millis. */
@@ -492,8 +515,9 @@ export const api = {
   assistantDiscard: (session: string) => request<Snapshot>('DELETE', `/assistant/${encodeURIComponent(session)}`),
   /** read only: searches Jira and says what importing each issue would change in the plan */
   jiraSearch: (id: string, jql: string, max: number) => request<JiraPreviewItem[]>('POST', `${p(id)}/jira/search`, { jql, max }),
-  jiraImport: (id: string, body: { issues: JiraIssue[]; group: string; createResources: boolean }) =>
-    request<Snapshot>('POST', `${p(id)}/jira/import`, body),
+  jiraImport: (id: string, body: JiraImportBody) => request<Snapshot>('POST', `${p(id)}/jira/import`, body),
+  /** read only: an epic (key or link) and its issues, with what importing them would do */
+  jiraEpic: (id: string, key: string) => request<JiraEpic>('POST', `${p(id)}/jira/epic`, { key }),
   /** read only: the current state in Jira of the plan's Jira tasks, and what refreshing them would change */
   jiraProgress: (id: string) => request<JiraProgressItem[]>('POST', `${p(id)}/jira/progress`),
   jiraProgressApply: (id: string, body: { issues: JiraIssue[]; updateWork: boolean; statusDate: number | null }) =>

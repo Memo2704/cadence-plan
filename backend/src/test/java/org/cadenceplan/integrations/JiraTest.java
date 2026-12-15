@@ -42,6 +42,8 @@ public class JiraTest {
 	private Path dir;
 	private Settings settings;
 	private volatile String issuesJson;
+	/** when set, answers each search by its JQL; null makes Jira refuse the query (400) */
+	private volatile java.util.function.Function<String, String> searchByJql;
 
 	@Before
 	public void fakeJira() throws IOException {
@@ -65,6 +67,15 @@ public class JiraTest {
 				ex.getResponseHeaders().add("X-Seraph-LoginReason", "AUTHENTICATED_FAILED");
 			} else if (path.equals("/rest/api/2/myself")) {
 				body = "{\"name\":\"jperez\",\"displayName\":\"Juan Pérez\"}";
+			} else if (path.equals("/rest/api/2/search") && searchByJql != null) {
+				String q = ex.getRequestURI().getRawQuery(), jql = "";
+				for (String part : q.split("&"))
+					if (part.startsWith("jql=")) jql = java.net.URLDecoder.decode(part.substring(4), StandardCharsets.UTF_8);
+				body = searchByJql.apply(jql);
+				if (body == null) {
+					status = 400;
+					body = "{\"errorMessages\":[\"Field does not exist\"]}";
+				}
 			} else if (path.equals("/rest/api/2/search")) {
 				body = issuesJson;
 			} else {
@@ -256,7 +267,7 @@ public class JiraTest {
 		assertTrue(preview.get(1).changes().toString(), preview.get(1).changes().contains("asignada a Ana Pérez (recurso nuevo)"));
 		assertTrue(preview.get(1).changes().contains("después de WEB-1"));
 
-		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(found, "Jira", true));
+		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(found, "Jira", true, null, null, null));
 		Dto.Task t1 = task(s, "WEB-1"), t2 = task(s, "WEB-2"), t3 = task(s, "WEB-3");
 		assertEquals("WEB-1 · Login page", t1.name());
 		assertEquals("Juan Pérez", t1.resourceNames());
@@ -277,7 +288,7 @@ public class JiraTest {
 		List<Dto.JiraPreviewItem> p2 = sync.preview(id, again);
 		assertEquals("update", p2.get(0).action());
 		assertEquals("same", p2.get(1).action());
-		Dto.Snapshot s2 = sync.apply(id, new Dto.JiraImport(again, "Jira", true));
+		Dto.Snapshot s2 = sync.apply(id, new Dto.JiraImport(again, "Jira", true, null, null, null));
 		assertEquals(s.tasks().size(), s2.tasks().size());
 		assertEquals("WEB-1 · Login page v2", task(s2, "WEB-1").name());
 		assertEquals(1, task(s2, "WEB-2").predecessors().size());
@@ -304,7 +315,7 @@ public class JiraTest {
 		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
 				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
 		ops.addResource(id, "Juan Pérez");
-		sync.apply(id, new Dto.JiraImport(new JiraClient(settings).search("project = WEB", 50), "Jira", true));
+		sync.apply(id, new Dto.JiraImport(new JiraClient(settings).search("project = WEB", 50), "Jira", true, null, null, null));
 		assertEquals(List.of("WEB-1", "WEB-2", "WEB-3"), sync.keys(id));
 		requests.clear();
 
@@ -384,5 +395,66 @@ public class JiraTest {
 				+ "\"status\":{\"name\":\"To Do\"},\"assignee\":" + (assignee == null ? "null" : "{\"displayName\":\"" + assignee + "\"}")
 				+ ",\"timeoriginalestimate\":" + estimate + ",\"duedate\":" + (due == null ? "null" : "\"" + due + "\"")
 				+ ",\"issuelinks\":" + links + "}}";
+	}
+
+	/** An epic and its issues into the plan, as Data Center links them ("Epic Link", no Rank), D-42. */
+	@Test
+	public void importsAnEpicWithItsIssues() {
+		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
+				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
+		searchByJql = jql -> {
+			if (jql.startsWith("key in (WEB-100)")) return issues(issue("WEB-100", "Checkout", null, null, null, null));
+			if (jql.startsWith("parent = ")) return issues(); // Data Center: an epic is nobody's parent
+			if (jql.equals("\"Epic Link\" = WEB-100"))
+				return issues(issue("WEB-101", "Cart", "Juan Pérez", 16 * 3600, null, null),
+						issue("WEB-102", "Payment", "Juan Pérez", 8 * 3600, null, "WEB-101"));
+			return null; // ORDER BY Rank: no Rank field in this Jira
+		};
+		ops.addResource(id, "Juan Pérez");
+		JiraClient.Epic e = new JiraClient(settings).epic("https://jira-01.example.com/browse/web-100");
+		assertEquals("the key from a link, not the host", "WEB-100", e.epic().key());
+		assertEquals(List.of("WEB-101", "WEB-102"), e.children().stream().map(Dto.JiraIssue::key).toList());
+
+		// 1. nothing in the plan for it: a new phase named after the epic
+		Dto.JiraEpic preview = sync.epicPreview(id, e.epic(), e.children());
+		assertNull(preview.taskUid());
+		assertEquals("WEB-100 · Checkout", preview.group());
+		long day = 86_400_000L;
+		long from = Math.floorDiv(ops.snapshot(id).project().start(), day) * day + 21 * day;
+		List<Dto.JiraIssue> issues = preview.items().stream().map(Dto.JiraPreviewItem::issue).toList();
+		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(issues, preview.group(), true, from, null, null));
+		Dto.Task epic = task(s, "WEB-100"), cart = task(s, "WEB-101"), pay = task(s, "WEB-102");
+		assertTrue(epic.summary());
+		assertEquals(Long.valueOf(epic.uid()), cart.parentUid());
+		assertEquals(Long.valueOf(epic.uid()), pay.parentUid());
+		assertTrue("new tasks start no earlier than the day chosen", cart.start() >= from);
+		assertTrue("blocked by WEB-101", pay.start() >= cart.finish());
+		ops.undo(id);
+		assertTrue("one undo step", ops.snapshot(id).tasks().stream().noneMatch(t -> t.name().startsWith("WEB-10")));
+
+		// 2. a placeholder in the roadmap, named like the epic but without its key, with an estimate and a person
+		long uid = ops.addTask(id, "Checkout", null, null).tasks().stream().filter(t -> t.name().equals("Checkout")).findFirst().orElseThrow().uid();
+		ops.updateTask(id, uid, java.util.Map.of("start", from + 7 * day, "duration", "5d", "resourceNames", "Juan Pérez"));
+		long placeholderStart = Math.floorDiv(task(ops.snapshot(id), "Checkout").start(), day) * day;
+		Dto.JiraEpic byName = sync.epicPreview(id, e.epic(), e.children());
+		assertEquals("suggested by its name", Long.valueOf(uid), byName.taskUid());
+		assertEquals("name", byName.matchedBy());
+		s = sync.apply(id, new Dto.JiraImport(issues, null, true, placeholderStart, uid, "WEB-100"));
+		Dto.Task holder = s.tasks().stream().filter(t -> t.uid() == uid).findFirst().orElseThrow();
+		assertEquals("linked to the epic", "WEB-100 · Checkout", holder.name());
+		assertTrue(holder.summary());
+		assertEquals(Long.valueOf(uid), task(s, "WEB-101").parentUid());
+		assertTrue("from where the placeholder was", task(s, "WEB-101").start() >= placeholderStart);
+		assertTrue("the placeholder's own estimate does not count on top of its tasks",
+				holder.resourceNames() == null || holder.resourceNames().isBlank());
+		assertEquals(24.0, s.resources().stream().filter(r -> r.name().equals("Juan Pérez")).findFirst().orElseThrow().workHours(), 0.01);
+		assertEquals("no second phase", 1, s.tasks().stream().filter(t -> t.name().startsWith("WEB-100")).count());
+
+		// 3. now the phase carries the key: found by it
+		Dto.JiraEpic byKey = sync.epicPreview(id, e.epic(), e.children());
+		assertEquals(Long.valueOf(uid), byKey.taskUid());
+		assertEquals("key", byKey.matchedBy());
+		assertTrue("already imported", byKey.items().stream().allMatch(i -> i.action().equals("same")));
+		assertTrue("Jira is only read", requests.stream().allMatch(r -> r.startsWith("GET ")));
 	}
 }

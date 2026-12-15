@@ -20,6 +20,8 @@ import org.junit.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.projity.pm.calendar.WorkDay;
+import com.projity.pm.calendar.WorkingCalendar;
 
 /** Calendar editing through CalendarService: rescheduling, undo and .pod persistence. */
 public class CalendarTest {
@@ -92,6 +94,45 @@ public class CalendarTest {
 		calendars.setDays(id, "r" + a.resourceUid(), day0, day0 + 13 * DAY, "default", null);
 		assertTrue(byKey(calendars.list(id), "r" + a.resourceUid()).exceptions().stream().noneMatch(x -> x.start() >= day0 && x.start() <= day0 + 13 * DAY));
 		assertEquals(task.finish(), ops.snapshot(id).tasks().stream().filter(t -> t.uid() == task.uid()).findFirst().orElseThrow().finish());
+	}
+
+	@Test
+	public void holidaysStoredAtAnotherHourCountOnceTheFileIsOpened() throws Exception {
+		long friday = java.time.Instant.parse("2027-11-19T00:00:00Z").toEpochMilli();
+		long monday = friday + 3 * DAY;
+		Path file = Files.createTempFile("cadence-stray-holiday", ".pod");
+		OpenProject p = engine.open(SAMPLE);
+		// the holiday as some files carry it: at 06:00 UTC instead of midnight
+		WorkDay stray = new WorkDay(monday + 6 * 3_600_000L, monday + 6 * 3_600_000L);
+		WorkingCalendar cal = (WorkingCalendar) p.project().getWorkCalendar();
+		try {
+			long uid = task(ops.addTask(p.id(), "Sobre el feriado", null, null), "Sobre el feriado").uid();
+			ops.updateTask(p.id(), uid, java.util.Map.of("start", friday + 8 * 3_600_000L, "duration", "3d"));
+			cal.addOrReplaceException(stray);
+			Calendars.refresh(p);
+			Dto.Snapshot before = ops.snapshot(p.id());
+			assertEquals("the engine does not see it: Friday, Monday, Tuesday", monday + DAY,
+					Math.floorDiv(task(before, "Sobre el feriado").finish(), DAY) * DAY);
+			engine.save(p, file);
+			engine.close(p);
+
+			p = engine.open(file);
+			Dto.Snapshot after = ops.snapshot(p.id());
+			assertEquals("Monday is a holiday now: Friday, Tuesday, Wednesday", monday + 2 * DAY,
+					Math.floorDiv(task(after, "Sobre el feriado").finish(), DAY) * DAY);
+			assertTrue("the user is told which day now counts",
+					after.messages().stream().anyMatch(m -> m.level().equals("warning") && m.text().contains("22/11/2027")));
+			assertTrue("the repair is an unsaved change", after.project().dirty());
+			List<Dto.CalendarDay> days = calendars.days(p.id(), calendars.list(p.id()).projectCalendarKey(), monday, monday);
+			assertTrue(days.get(0).exception());
+			assertFalse(days.get(0).working());
+			assertTrue("told once", ops.snapshot(p.id()).messages().isEmpty());
+		} finally {
+			cal.removeException(stray); // base calendars are process-wide: leave the sample's as it was
+			cal.notifyChanged();
+			for (OpenProject o : engine.list()) calendars.setDays(o.id(), calendars.list(o.id()).projectCalendarKey(), monday, monday, "default", null);
+			Files.deleteIfExists(file);
+		}
 	}
 
 	@Test

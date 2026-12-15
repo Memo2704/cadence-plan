@@ -83,6 +83,58 @@ public final class JiraSync {
 		});
 	}
 
+	/**
+	 * What importing an epic's issues would do (D-42): each issue as in {@link #preview}, and the plan
+	 * task they could go in: the one carrying the epic's key or, failing that, a placeholder with the
+	 * epic's name («Checkout»). The user confirms or picks another one, or a new phase.
+	 */
+	public Dto.JiraEpic epicPreview(String id, Dto.JiraIssue epic, List<Dto.JiraIssue> children) {
+		List<Dto.JiraPreviewItem> items = preview(id, children);
+		return engine.call(() -> {
+			OpenProject p = engine.find(id);
+			NormalTask t = tasksByKey(p).get(epic.key());
+			String by = t == null ? null : "key";
+			if (t == null && (t = placeholder(p, epic.summary())) != null) by = "name";
+			return new Dto.JiraEpic(epic, items, t == null ? null : t.getUniqueId(), by, taskName(epic));
+		});
+	}
+
+	/**
+	 * A plan task that stands for the epic: the same name, or else one name containing the other
+	 * (five letters at least). Tasks of other Jira issues are not placeholders.
+	 */
+	private static NormalTask placeholder(OpenProject p, String summary) {
+		String s = plain(summary);
+		if (s.isEmpty()) return null;
+		NormalTask partial = null;
+		for (Iterator<?> it = p.project().getTaskOutlineIterator(); it.hasNext();) {
+			if (!(it.next() instanceof NormalTask t) || keyOf(t.getName()) != null) continue;
+			String n = plain(t.getName());
+			if (n.equals(s)) return t;
+			if (partial == null && Math.min(n.length(), s.length()) >= 5 && (s.contains(n) || n.contains(s))) partial = t;
+		}
+		return partial;
+	}
+
+	private static String plain(String s) {
+		return s == null ? "" : java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+				.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
+	}
+
+	/**
+	 * The plan task chosen for an epic (D-42) becomes its phase: named with the epic's key, so the
+	 * Jira section and later imports find it, and without resources of its own. The engine keeps a
+	 * phase's assignments, so a placeholder's estimate would count again on top of its tasks.
+	 */
+	private Node target(OpenProject p, Dto.JiraImport req) throws Exception {
+		Node n = Ops.taskNode(p.project(), req.groupUid());
+		NormalTask t = (NormalTask) n.getImpl();
+		NodeModel model = p.project().getTaskOutline();
+		if (req.groupKey() != null && keyOf(t.getName()) == null) ops.setField(model, n, "Field.name", req.groupKey() + SEP + t.getName().trim());
+		if (t.getResourceNames() != null && !t.getResourceNames().isBlank()) ops.setField(model, n, "Field.resourceNames", "");
+		return n;
+	}
+
 	/** Creates or updates one task per issue (and the people who are not resources yet), in one undoable step. */
 	public Dto.Snapshot apply(String id, Dto.JiraImport req) {
 		if (req.issues() == null || req.issues().isEmpty()) throw new EngineException("No hay incidencias seleccionadas");
@@ -103,7 +155,7 @@ public final class JiraSync {
 			for (Dto.JiraIssue i : req.issues()) { // 1. the tasks
 				NormalTask t = byKey.get(i.key());
 				if (t == null) {
-					if (group == null) group = group(p, req.group());
+					if (group == null) group = req.groupUid() != null ? target(p, req) : group(p, req.group());
 					Node n = ops.newTask(p, group, -1, taskName(i));
 					t = (NormalTask) n.getImpl();
 					byKey.put(i.key(), t);
@@ -141,6 +193,8 @@ public final class JiraSync {
 						&& (created.contains(i.key()) || Math.abs(Duration.millis(t.getDuration()) / HOUR - hours(i.estimateHours())) > 0.01))
 					ops.setField(model, n, "Field.duration", hours(i.estimateHours()) + "h");
 				if (i.dueDate() != null && t.getDeadline() != i.dueDate()) ops.setField(model, n, "Field.deadline", i.dueDate());
+				// new tasks only: the plan's own dates for tasks already in it stay as they are
+				if (req.startNotBefore() != null && created.contains(i.key())) ops.setField(model, n, "Field.start", req.startNotBefore());
 			}
 			p.setFocus(touched);
 			p.project().setGroupDirty(true);
@@ -310,6 +364,8 @@ public final class JiraSync {
 		NodeModel model = p.project().getTaskOutline();
 		Node root = (Node) model.getRoot();
 		if (name == null || name.isBlank()) return root;
+		NormalTask byKey = keyOf(name) == null ? null : tasksByKey(p).get(keyOf(name)); // an epic's task, whatever its name now
+		if (byKey != null) return Ops.taskNode(p.project(), byKey.getUniqueId());
 		for (Iterator<?> it = model.iterator(); it.hasNext();) {
 			Node n = (Node) it.next();
 			if (n.getImpl() instanceof NormalTask t && name.trim().equalsIgnoreCase(t.getName())) return n;

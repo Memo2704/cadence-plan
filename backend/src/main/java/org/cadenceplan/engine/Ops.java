@@ -10,6 +10,7 @@ import com.projity.field.FieldParseException;
 import com.projity.grouping.core.Node;
 import com.projity.grouping.core.NodeFactory;
 import com.projity.grouping.core.model.NodeModel;
+import com.projity.options.CalendarOption;
 import com.projity.pm.assignment.Assignment;
 import com.projity.pm.resource.ResourceImpl;
 import com.projity.pm.task.NormalTask;
@@ -173,12 +174,41 @@ public final class Ops {
 		return mutate(id, "Editar tarea", p -> {
 			Node node = taskNode(p.project(), uid);
 			NodeModel model = p.project().getTaskOutline();
+			long work = keepsWork(node, changes) ? Math.round(((NormalTask) node.getImpl()).getWork()) : -1;
 			for (Map.Entry<String, Object> c : changes.entrySet()) {
 				String fieldId = TASK_FIELDS.get(c.getKey());
 				if (fieldId == null) throw new EngineException("Campo de tarea no editable: " + c.getKey());
 				setField(model, node, fieldId, c.getValue());
 			}
+			if (work >= 0) restoreWork(model, node, work);
 		});
+	}
+
+	/**
+	 * An effort-driven task keeps its work when its resources change (D-41). The engine does that when
+	 * resources are added (60 days for one person become 20 for three), but when some are removed it
+	 * keeps the duration instead, so the work is lost: back to no resources, that task stayed at 20
+	 * days. Not for tasks already under way, nor when the same edit sets the work or duration itself.
+	 */
+	private static boolean keepsWork(Node node, Map<String, Object> changes) {
+		return changes.containsKey("resourceNames") && !changes.containsKey("work") && !changes.containsKey("duration")
+				&& node.getImpl() instanceof NormalTask t && t.isEffortDriven() && t.getPercentComplete() == 0 && t.getWork() > 0;
+	}
+
+	private void restoreWork(NodeModel model, Node node, long work) throws FieldParseException {
+		NormalTask t = (NormalTask) node.getImpl();
+		if (Math.abs(t.getWork() - work) < 60_000L) return; // the engine kept it (resources added)
+		if (t.hasRealAssignments()) {
+			setField(model, node, "Field.work", amount(work, 3_600_000L, "h"));
+		} else { // no resources left: the task's duration holds the work again, at one person full time
+			long day = Math.round(CalendarOption.getInstance().getHoursPerDay() * 3_600_000L);
+			setField(model, node, "Field.duration", work % day == 0 ? amount(work, day, "d") : amount(work, 3_600_000L, "h"));
+		}
+	}
+
+	/** "60d", "480h", or whole minutes when it is not a whole number of the unit: no decimal separator to misread */
+	private static String amount(long ms, long unit, String symbol) {
+		return ms % unit == 0 ? ms / unit + symbol : Math.round(ms / 60_000.0) + "mins";
 	}
 
 	public Dto.Snapshot deleteTasks(String id, List<Long> uids) {

@@ -160,7 +160,9 @@ function CalendarEditor(props: {
         )}
       </header>
 
-      {cal.kind === 'base' && <Followers cal={cal} resources={props.resources} onRebase={(uids) => mutate(() => api.setResourcesBaseCalendar(id, uids, cal.key))} />}
+      {cal.kind === 'base' && (
+        <Followers cal={cal} bases={props.bases} resources={props.resources} onRebase={(uids) => mutate(() => api.setResourcesBaseCalendar(id, uids, cal.key))} />
+      )}
       {cal.kind === 'resource' && cal.baseName === BUILT_IN && (
         <p className="cal-note">
           Este recurso sigue la semana interna del motor (lunes a viernes, 8–12 y 13–17), que no se puede editar: los cambios en el calendario del proyecto no le
@@ -231,10 +233,32 @@ function CalendarEditor(props: {
  * built-in week: tasks with resources follow the resource's calendar, so editing the project
  * calendar then seems to do nothing. Say so, and offer to fix it in one undoable step.
  */
-function Followers({ cal, resources, onRebase }: { cal: Calendar; resources: Calendar[]; onRebase: (uids: number[]) => void }) {
+/** Days a calendar's own exceptions make non-working. */
+function offDays(cal: Calendar | undefined): Set<number> {
+  const out = new Set<number>();
+  for (const x of cal?.exceptions ?? []) if (!x.working) for (let d = x.start; d <= x.end; d += DAY) out.add(d);
+  return out;
+}
+
+/** The calendar's holidays: exception days off on a weekday its week works. */
+function holidays(cal: Calendar): number[] {
+  return [...offDays(cal)].filter((d) => cal.week.find((w) => w.dayNum === new Date(d).getUTCDay() + 1)?.working).sort((a, b) => a - b);
+}
+
+function Followers({ cal, bases, resources, onRebase }: { cal: Calendar; bases: Calendar[]; resources: Calendar[]; onRebase: (uids: number[]) => void }) {
   const following = resources.filter((r) => r.baseName === cal.name);
   const builtIn = resources.filter((r) => r.baseName === BUILT_IN);
   const others = resources.filter((r) => r.baseName !== cal.name && r.baseName !== BUILT_IN);
+  // Resources on another base calendar work this calendar's holidays that neither it nor their own calendar has
+  const own = cal.projectCalendar ? holidays(cal) : [];
+  const lacking = others
+    .map((r) => {
+      const off = new Set([...offDays(bases.find((b) => b.name === r.baseName)), ...offDays(r)]);
+      return { r, days: own.filter((d) => !off.has(d)) };
+    })
+    .filter((x) => x.days.length > 0);
+  const missing = [...new Set(lacking.flatMap((x) => x.days))].sort((a, b) => a - b);
+  const theirBases = [...new Set(lacking.map((x) => x.r.baseName ?? '—'))];
   const names = (list: Calendar[]) => {
     const n = list.map((r) => r.resourceName ?? r.name);
     return n.length > 4 ? `${n.slice(0, 4).join(', ')} y ${n.length - 4} más` : n.join(', ');
@@ -263,8 +287,27 @@ function Followers({ cal, resources, onRebase }: { cal: Calendar; resources: Cal
           <span className="muted small"> Se puede deshacer. Sus excepciones (vacaciones) se conservan.</span>
         </div>
       )}
-      {cal.projectCalendar && others.length > 0 && (
-        <p className="muted small">Otros recursos usan su propio calendario base: {names(others)}.</p>
+      {lacking.length > 0 && (
+        <div className="cal-note warn" role="note">
+          <p>
+            <strong>
+              {lacking.length === 1 ? '1 recurso trabaja' : `${lacking.length} recursos trabajan`}{' '}
+              {missing.length === 1 ? 'un feriado' : `${missing.length} feriados`} de este calendario
+            </strong>{' '}
+            ({names(lacking.map((x) => x.r))}): se basan en {theirBases.map((b) => `«${b}»`).join(', ')}, que no los tiene, y las tareas con recursos siguen el calendario
+            del recurso. Faltan: {missing.slice(0, 8).map((d) => formatDate(d)).join(', ')}
+            {missing.length > 8 ? ` y ${missing.length - 8} más` : ''}.
+          </p>
+          <button className="btn primary" onClick={() => onRebase(lacking.map((x) => x.r.resourceUid!))}>
+            Basar {lacking.length === 1 ? 'ese recurso' : `esos ${lacking.length} recursos`} en «{cal.name}»
+          </button>
+          <span className="muted small"> Se puede deshacer. Sus excepciones (vacaciones) se conservan.</span>
+        </div>
+      )}
+      {cal.projectCalendar && others.length > lacking.length && (
+        <p className="muted small">
+          Otros recursos usan su propio calendario base: {names(others.filter((r) => !lacking.some((x) => x.r === r)))}.
+        </p>
       )}
     </section>
   );

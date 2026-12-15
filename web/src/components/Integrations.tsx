@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, type AiModel, type AiProvider, type IntegrationSettings, type JiraIssue, type JiraPreviewItem, type JiraProgressItem, type Snapshot } from '../api';
+import { api, type AiModel, type AiProvider, type IntegrationSettings, type JiraEpic, type JiraImportBody, type JiraIssue, type JiraPreviewItem, type JiraProgressItem, type Snapshot } from '../api';
 import { Actions, Modal } from './Dialogs';
-import { formatDate } from '../time';
+import { DAY, formatDate, toInputDate } from '../time';
 
 type Run = (job: () => Promise<unknown>) => Promise<boolean>;
 
@@ -321,19 +321,36 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
 
 const ACTION: Record<JiraPreviewItem['action'], string> = { new: 'Nueva', update: 'Actualiza', same: 'Sin cambios' };
 
+type ImportMode = 'epic' | 'jql';
+
+/** a Jira key at the start of a task name (JiraSync.keyOf) */
+const JIRA_KEY = /^[\s[(]*[A-Z][A-Z0-9_]*-[0-9]+(?![A-Za-z0-9])/;
+
 /**
- * Jira → plan: a JQL search, a preview of what each issue would do to the plan, and an import
- * of the checked ones as a single undo step. Issues are matched to tasks by key ("WEB-12 · …").
+ * Jira → plan: an epic with its issues, or a JQL search; a preview of what each issue would do to
+ * the plan, and an import of the checked ones as a single undo step. Issues are matched to tasks by
+ * key ("WEB-12 · …"). An epic's issues go inside a phase for the epic (D-42).
  */
 export function JiraImportDialog(props: {
   snapshot: Snapshot;
   run: Run;
-  onImport: (body: { issues: JiraPreviewItem['issue'][]; group: string; createResources: boolean }) => void;
+  onImport: (body: JiraImportBody) => void;
   onCancel: () => void;
   /** a query to start with (from the Jira section: the roadmap tickets not in the plan) */
   initialJql?: string;
+  /** which tab opens first; a query given opens the JQL one */
+  initialMode?: ImportMode;
 }) {
+  const [mode, setMode] = useState<ImportMode>(() =>
+    props.initialJql ? 'jql' : props.initialMode ?? (localStorage.getItem('cadence.jira.importMode') === 'jql' ? 'jql' : 'epic'),
+  );
   const [jql, setJql] = useState(() => props.initialJql ?? localStorage.getItem('cadence.jira.jql') ?? 'project = ABC AND sprint in openSprints() ORDER BY rank');
+  const [epicKey, setEpicKey] = useState(() => localStorage.getItem('cadence.jira.epic') ?? '');
+  const [epic, setEpic] = useState<JiraEpic | null>(null);
+  /** where an epic's issues go: a plan task's uid, or '' for a new phase */
+  const [target, setTarget] = useState('');
+  const [link, setLink] = useState(true);
+  const [startNotBefore, setStartNotBefore] = useState('');
   const [max, setMax] = useState(200);
   const [items, setItems] = useState<JiraPreviewItem[] | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
@@ -341,19 +358,55 @@ export function JiraImportDialog(props: {
   const [createResources, setCreateResources] = useState(true);
   const [searching, setSearching] = useState(false);
   const id = props.snapshot.project.id;
+  const tasks = props.snapshot.tasks;
+  const targetTask = target ? tasks.find((t) => t.uid === Number(target)) : undefined;
+  /** the day new tasks start from: the chosen task's start, or the epic's start date in Jira */
+  const startFor = (uid: string, e: JiraEpic) => {
+    const t = uid ? tasks.find((x) => x.uid === Number(uid)) : undefined;
+    return toInputDate(t ? Math.floor(t.start / DAY) * DAY : e.epic.startDate ?? null);
+  };
+  const chooseTarget = (uid: string) => {
+    setTarget(uid);
+    if (epic) setStartNotBefore(startFor(uid, epic));
+  };
 
-  const search = () => {
-    localStorage.setItem('cadence.jira.jql', jql);
+  const show = (found: JiraPreviewItem[]) => {
+    setItems(found);
+    setChecked(new Set(found.filter((i) => i.action !== 'same').map((i) => i.issue.key)));
+  };
+  const searching$ = (load: () => Promise<void>) => {
     setSearching(true);
     props.run(async () => {
       try {
-        const found = await api.jiraSearch(id, jql, max);
-        setItems(found);
-        setChecked(new Set(found.filter((i) => i.action !== 'same').map((i) => i.issue.key)));
+        await load();
       } finally {
         setSearching(false);
       }
     });
+  };
+  const searchJql = () => {
+    localStorage.setItem('cadence.jira.jql', jql);
+    searching$(async () => show(await api.jiraSearch(id, jql, max)));
+  };
+  const searchEpic = () => {
+    localStorage.setItem('cadence.jira.epic', epicKey.trim());
+    searching$(async () => {
+      const e = await api.jiraEpic(id, epicKey.trim());
+      const uid = e.taskUid == null ? '' : String(e.taskUid);
+      setEpic(e);
+      setTarget(uid);
+      setStartNotBefore(startFor(uid, e));
+      show(e.items);
+    });
+  };
+  const search = mode === 'epic' ? searchEpic : searchJql;
+  const switchTo = (m: ImportMode) => {
+    if (m === mode) return;
+    localStorage.setItem('cadence.jira.importMode', m);
+    setMode(m);
+    setItems(null);
+    setEpic(null);
+    setChecked(new Set());
   };
 
   const counts = useMemo(() => {
@@ -369,6 +422,15 @@ export function JiraImportDialog(props: {
     setChecked(next);
   };
   const all = items != null && items.length > 0 && items.every((i) => checked.has(i.issue.key));
+  const where = !epic
+    ? ''
+    : !targetTask
+      ? `Se crea la fase «${epic.group}» al final del plan y las tareas nuevas van dentro. Luego puedes moverla arrastrando su número de fila.`
+      : targetTask.summary
+        ? `Las tareas nuevas van dentro de la fase «${targetTask.name}» (fila ${targetTask.id}).`
+        : `«${targetTask.name}» (fila ${targetTask.id}) pasa a ser una fase con estas tareas: sus fechas y su trabajo saldrán de ellas` +
+          (targetTask.resourceNames ? `, y deja de estar asignada a ${targetTask.resourceNames} para no contar dos veces ese trabajo.` : '.');
+  const linkable = !!epic && !!targetTask && !JIRA_KEY.test(targetTask.name);
 
   return (
     <Modal
@@ -377,39 +439,114 @@ export function JiraImportDialog(props: {
       onCancel={props.onCancel}
       onSubmit={() => {
         if (!items || checked.size === 0) return search();
-        props.onImport({ issues: items.filter((i) => checked.has(i.issue.key)).map((i) => i.issue), group: group.trim(), createResources });
+        const issues = items.filter((i) => checked.has(i.issue.key)).map((i) => i.issue);
+        if (mode === 'epic' && epic)
+          props.onImport({
+            issues,
+            group: targetTask ? null : epic.group,
+            groupUid: targetTask ? targetTask.uid : null,
+            groupKey: linkable && link ? epic.epic.key : null,
+            createResources,
+            startNotBefore: startNotBefore ? Date.parse(startNotBefore) : null,
+          });
+        else props.onImport({ issues, group: group.trim(), createResources });
       }}
     >
+      <div className="chips jira-modes" role="tablist" aria-label="Qué importar">
+        <button type="button" role="tab" aria-selected={mode === 'epic'} className={`chip${mode === 'epic' ? ' active' : ''}`} onClick={() => switchTo('epic')}
+          title="Una épica con sus incidencias: quedan agrupadas en una fase del plan.">
+          Épica
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'jql'} className={`chip${mode === 'jql' ? ' active' : ''}`} onClick={() => switchTo('jql')}
+          title="Cualquier búsqueda de Jira escrita en JQL (un sprint, un filtro, una versión…).">
+          Consulta JQL
+        </button>
+      </div>
       <p className="muted small">
         Solo lectura: se consulta Jira y se crean o actualizan tareas en este plan. Cada tarea lleva la clave de su incidencia («WEB-12 · …»),
         así que importar de nuevo actualiza en lugar de duplicar. Todo se deshace con un solo Ctrl+Z.
       </p>
-      <div className="jira-query">
-        <label className="grow" title="Consulta en el lenguaje de búsqueda de Jira (JQL), la misma que en su buscador avanzado. Ejemplo: project = WEB AND sprint in openSprints()">
-          Consulta JQL
-          <input
-            autoFocus
-            value={jql}
-            onChange={(e) => setJql(e.target.value)}
-            spellCheck={false}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
-              e.preventDefault(); // Enter searches; importing is always the explicit button
-              if (jql.trim()) search();
-            }}
-          />
-        </label>
-        <label className="narrow" title="Número máximo de incidencias que se traen (hasta 500).">
-          Máximo
-          <input type="number" min={1} max={500} value={max} onChange={(e) => setMax(Number(e.target.value) || 200)} />
-        </label>
-        <button type="button" className="btn" onClick={search} disabled={!jql.trim() || searching}>
-          {searching ? 'Buscando…' : 'Buscar'}
-        </button>
-      </div>
+      {mode === 'epic' ? (
+        <div className="jira-query">
+          <label className="grow" title="La clave de la épica (WEB-120) o su enlace, tal como lo copias del navegador. Se traen las incidencias que contiene.">
+            Épica
+            <input
+              autoFocus
+              value={epicKey}
+              onChange={(e) => setEpicKey(e.target.value)}
+              placeholder="WEB-120  ·  https://jira…/browse/WEB-120"
+              spellCheck={false}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault(); // Enter searches; importing is always the explicit button
+                if (epicKey.trim()) searchEpic();
+              }}
+            />
+          </label>
+          <button type="button" className="btn" onClick={searchEpic} disabled={!epicKey.trim() || searching}>
+            {searching ? 'Buscando…' : 'Buscar'}
+          </button>
+        </div>
+      ) : (
+        <div className="jira-query">
+          <label className="grow" title="Consulta en el lenguaje de búsqueda de Jira (JQL), la misma que en su buscador avanzado. Ejemplo: project = WEB AND sprint in openSprints()">
+            Consulta JQL
+            <input
+              autoFocus
+              value={jql}
+              onChange={(e) => setJql(e.target.value)}
+              spellCheck={false}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault(); // Enter searches; importing is always the explicit button
+                if (jql.trim()) searchJql();
+              }}
+            />
+          </label>
+          <label className="narrow" title="Número máximo de incidencias que se traen (hasta 500).">
+            Máximo
+            <input type="number" min={1} max={500} value={max} onChange={(e) => setMax(Number(e.target.value) || 200)} />
+          </label>
+          <button type="button" className="btn" onClick={searchJql} disabled={!jql.trim() || searching}>
+            {searching ? 'Buscando…' : 'Buscar'}
+          </button>
+        </div>
+      )}
+
+      {mode === 'epic' && epic && (
+        <div className="jira-epic">
+          <div className="ellipsis">
+            <a href={epic.epic.url} target="_blank" rel="noreferrer noopener">{epic.epic.key}</a> <strong>{epic.epic.summary}</strong>{' '}
+            <span className="muted small">{[epic.epic.type, epic.epic.status].filter(Boolean).join(' · ')}</span>
+          </div>
+          {epic.items.length > 0 && (
+            <>
+              <label className="jira-target" title="La tarea del plan que representa a la épica (por ejemplo, un placeholder «Checkout»): las incidencias se crean dentro de ella. O una fase nueva al final del plan.">
+                Van dentro de
+                <select value={target} onChange={(e) => chooseTarget(e.target.value)}>
+                  <option value="">Una fase nueva: «{epic.group}»</option>
+                  {tasks.map((t) => (
+                    <option key={t.uid} value={t.uid}>
+                      {'\u00a0\u00a0'.repeat(t.level)}{t.id} · {t.name}
+                      {String(t.uid) === String(epic.taskUid) ? (epic.matchedBy === 'key' ? '  (tiene la clave de la épica)' : '  (mismo nombre que la épica)') : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="muted small">{where}{counts.update + counts.same > 0 ? ' Las que ya están en el plan se actualizan donde están.' : ''}</p>
+              {linkable && (
+                <label className="check-row" title="Así la sección Jira compara las fechas de la fase con las de la épica, e importar de nuevo la encuentra aunque cambie de nombre.">
+                  <input type="checkbox" checked={link} onChange={(e) => setLink(e.target.checked)} />
+                  Vincularla a la épica: pasa a llamarse «{epic.epic.key} · {targetTask!.name.trim()}»
+                </label>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {items && (items.length === 0 ? (
-        <p className="muted">La consulta no devolvió incidencias.</p>
+        <p className="muted">{mode === 'epic' ? 'La épica no tiene incidencias, o no tienes permiso para verlas.' : 'La consulta no devolvió incidencias.'}</p>
       ) : (
         <div className="jira-results">
           <table className="data-table">
@@ -440,7 +577,7 @@ export function JiraImportDialog(props: {
                       <a href={i.issue.url} target="_blank" rel="noreferrer noopener">{i.issue.key}</a> {i.issue.summary}
                     </div>
                     <div className="muted small">
-                      {[i.issue.status, ...i.changes]
+                      {[i.issue.type, i.issue.status, ...i.changes]
                         .filter(Boolean)
                         .join(' · ')}
                     </div>
@@ -459,10 +596,17 @@ export function JiraImportDialog(props: {
 
       {items && items.length > 0 && (
         <div className="jira-options">
-          <label title="Nombre de una fase del plan donde colocar las tareas nuevas. Si no existe, se crea. Vacío: se añaden al final del plan.">
-            Tareas nuevas bajo la tarea resumen
-            <input value={group} onChange={(e) => setGroup(e.target.value)} placeholder="(vacío: al final del plan)" />
-          </label>
+          {mode === 'epic' ? (
+            <label title="Cada tarea nueva queda con la restricción «No comenzar antes de» ese día, para que la épica quede en su lugar del roadmap. Vacío: empiezan cuanto antes (al inicio del proyecto o tras sus predecesoras). Las tareas que ya estaban en el plan no cambian de fecha.">
+              Las tareas nuevas no empiezan antes del
+              <input type="date" value={startNotBefore} onChange={(e) => setStartNotBefore(e.target.value)} />
+            </label>
+          ) : (
+            <label title="Nombre de una fase del plan donde colocar las tareas nuevas. Si no existe, se crea. Vacío: se añaden al final del plan.">
+              Tareas nuevas bajo la tarea resumen
+              <input value={group} onChange={(e) => setGroup(e.target.value)} placeholder="(vacío: al final del plan)" />
+            </label>
+          )}
           <label className="check-row" title="Si el responsable de una incidencia no existe como recurso en el plan, se crea con su nombre y se le asigna la tarea.">
             <input type="checkbox" checked={createResources} onChange={(e) => setCreateResources(e.target.checked)} />
             Crear los responsables que no existan como recursos

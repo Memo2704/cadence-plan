@@ -53,6 +53,7 @@ export function App() {
   const [jiraOpen, setJiraOpen] = useState(false);
   /** Importar de Jira opened from the Jira section, with these tickets */
   const [jiraImportJql, setJiraImportJql] = useState<string | undefined>(undefined);
+  const [jiraImportMode, setJiraImportMode] = useState<'epic' | 'jql' | undefined>(undefined);
   const [jiraRefreshOpen, setJiraRefreshOpen] = useState(false);
   const [integrations, setIntegrations] = useState<IntegrationSettings | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -462,6 +463,11 @@ export function App() {
                 setJiraImportJql(jql);
                 setJiraOpen(true);
               }}
+              onImportEpic={() => {
+                setJiraImportJql(undefined);
+                setJiraImportMode('epic');
+                setJiraOpen(true);
+              }}
             />
           )}
           {section === 'mywork' && (
@@ -514,13 +520,16 @@ export function App() {
           snapshot={snapshot}
           run={run}
           initialJql={jiraImportJql}
+          initialMode={jiraImportMode}
           onCancel={() => {
             setJiraOpen(false);
             setJiraImportJql(undefined);
+            setJiraImportMode(undefined);
           }}
           onImport={(body) => {
             setJiraOpen(false);
             setJiraImportJql(undefined);
+            setJiraImportMode(undefined);
             run(async () => {
               apply(await api.jiraImport(id, body));
               setToast({ kind: 'ok', text: `${body.issues.length} incidencias de Jira en el plan. Ctrl+Z deshace la importación completa.` });

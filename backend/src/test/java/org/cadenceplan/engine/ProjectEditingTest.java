@@ -267,4 +267,35 @@ public class ProjectEditingTest {
 				byName(ops.updateTask(id, plan.uid(), Map.of("duration", "1.5d")), "Create business plan").duration());
 		assertEquals("1.000 stays a thousands group", "1.000h", Ops.localDecimals("1.000h"));
 	}
+
+	/** Effort-driven: taking resources off gives the work back to the others, or to the task's duration (D-41). */
+	@Test
+	public void removingResourcesKeepsTheWork() {
+		String id = engine.create("Esfuerzo " + System.nanoTime()).id();
+		for (String r : new String[] { "Ana", "Luis", "Eva" }) ops.addResource(id, r);
+		long uid = byName(ops.addTask(id, "Informe", null, null), "Informe").uid();
+		Dto.Task t = byName(ops.updateTask(id, uid, Map.of("duration", "60d")), "Informe");
+		long sixty = t.duration();
+		assertEquals(480.0, t.workHours(), 0.01);
+
+		// one at a time, as when they are typed in the cell: the work is shared and the task shortens
+		ops.updateTask(id, uid, Map.of("resourceNames", "Ana"));
+		ops.updateTask(id, uid, Map.of("resourceNames", "Ana;Luis"));
+		t = byName(ops.updateTask(id, uid, Map.of("resourceNames", "Ana;Luis;Eva")), "Informe");
+		assertEquals(480.0, t.workHours(), 0.01);
+		assertEquals("three people: a third of the time", sixty / 3, t.duration());
+
+		t = byName(ops.updateTask(id, uid, Map.of("resourceNames", "Ana")), "Informe");
+		assertEquals("the one left does all the work", 480.0, t.workHours(), 0.01);
+		assertEquals(sixty, t.duration());
+
+		ops.updateTask(id, uid, Map.of("resourceNames", "Ana;Luis;Eva"));
+		t = byName(ops.updateTask(id, uid, Map.of("resourceNames", "")), "Informe");
+		assertEquals("no resources: back to 60 days", sixty, t.duration());
+		assertEquals(480.0, t.workHours(), 0.01);
+
+		Dto.Task undone = byName(ops.undo(id), "Informe");
+		assertEquals("one undo step: the three are back", sixty / 3, undone.duration());
+		assertEquals("Ana;Eva;Luis", java.util.Arrays.stream(undone.resourceNames().split(";")).sorted().collect(Collectors.joining(";")));
+	}
 }

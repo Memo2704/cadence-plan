@@ -239,6 +239,10 @@ final class Api {
 			ctx.json(jiraSync.preview(id(ctx), jira.search(str(b, "jql"), max == null ? 200 : max.intValue())));
 		});
 		app.post("/api/projects/{id}/jira/import", ctx -> ctx.json(jiraSync.apply(id(ctx), ctx.bodyAsClass(Dto.JiraImport.class))));
+		app.post("/api/projects/{id}/jira/epic", ctx -> { // an epic and its issues (GET only), as a preview
+			JiraClient.Epic e = jira.epic(str(body(ctx), "key"));
+			ctx.json(jiraSync.epicPreview(id(ctx), e.epic(), e.children()));
+		});
 		// refresh the plan's Jira tasks: read their issues (GET only), preview, then apply
 		app.post("/api/projects/{id}/jira/progress", ctx -> {
 			List<String> keys = jiraSync.keys(id(ctx));

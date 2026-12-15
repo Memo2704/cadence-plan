@@ -34,7 +34,9 @@ final class Mapper {
 		walk(model, (Node) model.getRoot(), null, 0, tasks, assignments);
 		List<Dto.Resource> resources = new ArrayList<>();
 		for (ResourceImpl r : resources(p)) resources.add(resource(r));
-		return new Dto.Snapshot(info(op), tasks, resources, assignments, Engine.get().drainMessages(), op.takeFocus());
+		List<Dto.Message> messages = new ArrayList<>(op.takeNotes());
+		messages.addAll(Engine.get().drainMessages());
+		return new Dto.Snapshot(info(op), tasks, resources, assignments, messages, op.takeFocus());
 	}
 
 	static Dto.ProjectInfo info(OpenProject op) {

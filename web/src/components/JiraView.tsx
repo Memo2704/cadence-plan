@@ -23,6 +23,8 @@ interface Props {
   onOpenTask: (uid: number) => void;
   /** opens Importar de Jira with this query */
   onImport: (jql: string) => void;
+  /** opens Importar de Jira on its epic tab */
+  onImportEpic: () => void;
 }
 
 /** last answer per plan, so going to another section and back does not ask Jira again */
@@ -31,7 +33,7 @@ const DUE = 'duedate';
 
 const roadmapKey = (name: string) => `cadence.jira.roadmap.${name}`;
 
-export function JiraView({ snapshot, version, run, integrations, onIntegrations, onSettings, onOpenTask, onImport }: Props) {
+export function JiraView({ snapshot, version, run, integrations, onIntegrations, onSettings, onOpenTask, onImport, onImportEpic }: Props) {
   const p = snapshot.project;
   const cached = cache.get(p.id);
   const [data, setData] = useState<JiraDates | null>(cached?.data ?? null);
@@ -152,6 +154,13 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
           </label>
           <button className="btn primary" onClick={() => query()} disabled={loading || (withKey === 0 && !jql.trim())}>
             <Icon name="refresh" /> {loading ? 'Consultando…' : 'Consultar Jira'}
+          </button>
+          <button
+            className="btn"
+            onClick={onImportEpic}
+            title="Trae una épica con sus incidencias como tareas del plan, por ejemplo dentro de un placeholder del roadmap. Muestra una vista previa y no cambia nada hasta que confirmes."
+          >
+            <Icon name="download" /> Importar épica…
           </button>
         </div>
         <div className="jira-controls-row">

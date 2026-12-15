@@ -144,8 +144,26 @@ public final class Engine {
 					throw new EngineException("Ya está abierto el mismo proyecto desde otro archivo («" + o.project().getName()
 							+ "»). Ciérralo antes de abrir " + file.getFileName() + ".");
 				}
-			return register(project, keepFile && isPod(file) ? file.toAbsolutePath() : null);
+			OpenProject p = register(project, keepFile && isPod(file) ? file.toAbsolutePath() : null);
+			reportAligned(p, Calendars.alignExceptions(p));
+			return p;
 		});
+	}
+
+	/** Tells the user which holidays opening the file made count (D-40); the plan then has unsaved changes. */
+	private static void reportAligned(OpenProject p, Map<String, List<Long>> moved) {
+		if (moved.isEmpty()) return;
+		p.touch();
+		java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(java.time.ZoneOffset.UTC);
+		for (Map.Entry<String, List<Long>> e : moved.entrySet()) {
+			List<Long> days = e.getValue();
+			StringBuilder list = new StringBuilder();
+			for (int i = 0; i < Math.min(days.size(), 12); i++) list.append(i == 0 ? "" : ", ").append(f.format(java.time.Instant.ofEpochMilli(days.get(i))));
+			if (days.size() > 12) list.append(" y ").append(days.size() - 12).append(" más");
+			p.note(new Dto.Message("warning", "El calendario «" + e.getKey() + "» tenía feriados que se veían en la lista pero el motor no aplicaba"
+					+ " (guardados a una hora distinta de medianoche). Ahora cuentan " + (days.size() == 1 ? "este día" : "estos " + days.size() + " días")
+					+ ": " + list + ". Las fechas se recalcularon; revisa esos días en Calendarios y guarda el plan para conservar el arreglo."));
+		}
 	}
 
 	/**

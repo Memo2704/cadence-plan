@@ -180,7 +180,7 @@ export function AssignDialog(props: {
         </button>
       </div>
       <p className="muted small">
-        El motor recibe: <code>{text || '(sin recursos)'}</code>. En tareas con esfuerzo fijo, añadir recursos acorta la duración, igual que en la versión de escritorio.
+        El motor recibe: <code>{text || '(sin recursos)'}</code>. En tareas con esfuerzo fijo el trabajo total se mantiene: añadir recursos acorta la duración y quitarlos la vuelve a alargar.
       </p>
       {risky.length > 0 && <p className="warn-text">Los nombres con «;» o corchetes ({risky.map((r) => r.name).join(', ')}) pueden confundir al motor.</p>}
       <Actions onCancel={props.onCancel} submit="Asignar" />

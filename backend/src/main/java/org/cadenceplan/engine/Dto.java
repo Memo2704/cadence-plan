@@ -221,6 +221,20 @@ public final class Dto {
 			Snapshot scenario) {
 	}
 
-	public record JiraImport(List<JiraIssue> issues, String group, boolean createResources) {
+	/**
+	 * startNotBefore: new tasks start no earlier than that day (null: as soon as possible). groupUid:
+	 * a plan task to put the new tasks in instead of the group by name, such as an epic's placeholder
+	 * (D-42); groupKey: the epic's key, added to that task's name when it has none.
+	 */
+	public record JiraImport(List<JiraIssue> issues, String group, boolean createResources, Long startNotBefore, Long groupUid,
+			String groupKey) {
+	}
+
+	/**
+	 * An epic's issues ready to import (D-42): what each would do, and where they could go. taskUid: the
+	 * plan task suggested for them, found by the epic's key or, for a placeholder, by name (matchedBy
+	 * "key" or "name"); null when none. group: the name of a new phase for the epic.
+	 */
+	public record JiraEpic(JiraIssue epic, List<JiraPreviewItem> items, Long taskUid, String matchedBy, String group) {
 	}
 }

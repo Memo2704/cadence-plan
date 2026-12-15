@@ -405,6 +405,58 @@ public final class Calendars {
 	}
 
 	/**
+	 * Holidays the engine cannot see (D-40). The engine keys each exception on its day's midnight UTC
+	 * and finds a day only by that exact key. Some files carry exceptions stored at another hour
+	 * (06:00 UTC, for instance): the calendar still lists them, but scheduling never matches them, so
+	 * those holidays move no task. This moves each one to midnight of the day it is listed on, keeping
+	 * its hours, and drops it when that day already has an exception the engine applies. Returns, per
+	 * calendar name, the days that now count; it recalculates the plan only when there are some.
+	 */
+	static Map<String, List<Long>> alignExceptions(OpenProject p) {
+		Set<WorkingCalendar> cals = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+		withBases(cals, p.project().getWorkCalendar());
+		for (ResourceImpl r : Mapper.resources(p.project())) withBases(cals, r.getWorkCalendar());
+		for (java.util.Iterator<?> i = p.project().getTaskOutlineIterator(); i.hasNext();)
+			if (i.next() instanceof com.projity.pm.task.NormalTask t) withBases(cals, t.getWorkCalendar());
+		CalendarService service = CalendarService.getInstance();
+		Map<String, List<Long>> moved = new java.util.LinkedHashMap<>();
+		for (WorkingCalendar cal : cals) {
+			WorkDay[] days = cal.getExceptionDays();
+			if (days == null) continue;
+			Set<Long> taken = new HashSet<>();
+			List<WorkDay> stray = new ArrayList<>();
+			for (WorkDay d : days) {
+				if (d == null || d.getStart() <= 0 || d.getStart() >= Long.MAX_VALUE / 2) continue; // the engine's sentinels
+				if (Math.floorMod(d.getStart(), DAY) == 0) taken.add(d.getStart());
+				else stray.add(d);
+			}
+			for (WorkDay d : stray) {
+				long day = Math.floorDiv(d.getStart(), DAY) * DAY;
+				cal.removeException(d);
+				if (!taken.add(day)) continue; // that day has its own exception already
+				WorkDay fixed = new WorkDay(day, day);
+				fixed.setWorkingHours((WorkingHours) d.getWorkingHours().clone());
+				cal.addOrReplaceException(fixed);
+				// listed per day the week would otherwise work: weekends change nothing
+				int dayNum = java.time.Instant.ofEpochMilli(day).atZone(java.time.ZoneOffset.UTC).getDayOfWeek().getValue() % 7 + 1;
+				if (service.getWeekDay(cal, dayNum).isWorking())
+					moved.computeIfAbsent(cal.getName() == null ? "(sin nombre)" : cal.getName(), k -> new ArrayList<>()).add(day);
+			}
+			if (!stray.isEmpty()) cal.notifyChanged();
+		}
+		if (!moved.isEmpty()) {
+			p.project().setGroupDirty(true);
+			refresh(p);
+		}
+		return moved;
+	}
+
+	private static void withBases(Set<WorkingCalendar> out, WorkCalendar cal) {
+		for (WorkCalendar c = cal; c instanceof WorkingCalendar wc && out.add(wc); c = wc.getBaseCalendar()) {
+		}
+	}
+
+	/**
 	 * CalendarService.saveAndUpdate only reschedules the users registered on the calendar, and that
 	 * registry is empty for calendars loaded from a .pod. Project.invalidateCalendar also keeps each
 	 * task's cached schedule, so dependency lags kept the old calendar until the file was reopened

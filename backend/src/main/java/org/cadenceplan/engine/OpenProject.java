@@ -24,6 +24,8 @@ public final class OpenProject {
 	private List<Long> focus;
 	/** set when this project is a scenario copy of another open project (see Scenarios) */
 	private Scenarios.Link scenario;
+	/** notices for the next snapshot, such as what opening the file repaired */
+	private final List<Dto.Message> notes = new java.util.ArrayList<>();
 
 	OpenProject(String id, Project project, Path file) {
 		this.id = id;
@@ -54,6 +56,16 @@ public final class OpenProject {
 
 	void touch() {
 		changes++;
+	}
+
+	void note(Dto.Message m) {
+		notes.add(m);
+	}
+
+	List<Dto.Message> takeNotes() {
+		List<Dto.Message> out = List.copyOf(notes);
+		notes.clear();
+		return out;
 	}
 
 	public boolean dirty() {
