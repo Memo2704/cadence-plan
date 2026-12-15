@@ -122,6 +122,34 @@ public class LevelingTest {
 		assertEquals(before.project().finish(), ops.undo(id).project().finish());
 	}
 
+	/** D-39: a finished task is not an overallocation risk, and leveling neither counts nor moves it. */
+	@Test
+	public void finishedTasksAreNotOverallocated() {
+		String id = engine.create("Terminadas " + System.nanoTime()).id();
+		ops.addResource(id, "Ana");
+		Dto.Snapshot s = ops.addTask(id, "A", null, null);
+		s = ops.addTask(id, "B", null, byName(s, "A").uid());
+		s = ops.addTask(id, "C", null, byName(s, "B").uid());
+		for (String n : new String[] { "A", "B", "C" })
+			ops.updateTask(id, byName(ops.snapshot(id), n).uid(), Map.of("duration", "2d", "resourceNames", "Ana"));
+		long a = byName(ops.snapshot(id), "A").uid(), b = byName(ops.snapshot(id), "B").uid(), c = byName(ops.snapshot(id), "C").uid();
+		assertEquals("three tasks for Ana on the same days", java.util.Set.of(a, b, c),
+				new java.util.HashSet<>(leveling.overallocations(id).taskUids()));
+
+		ops.updateTask(id, a, Map.of("percentComplete", 1.0));
+		Dto.Overallocation o = leveling.overallocations(id);
+		assertEquals("the finished task is not flagged", java.util.Set.of(b, c), new java.util.HashSet<>(o.taskUids()));
+		assertEquals("and its hours do not count: 16 h on an 8 h day", 16.0, o.resources().get(0).periods().get(0).peakHours(), 0.01);
+
+		ops.updateTask(id, b, Map.of("percentComplete", 1.0));
+		assertTrue("one pending task alone fits the day", leveling.overallocations(id).resources().isEmpty());
+
+		Dto.Snapshot levelled = leveling.level(id, null);
+		assertEquals("nothing left to level", "No hacía falta retrasar ninguna tarea.", levelled.messages().stream()
+				.filter(m -> m.text().startsWith("No hacía falta") || m.text().startsWith("Se retrasaron")).findFirst().orElseThrow().text());
+		for (long uid : new long[] { a, b, c }) assertEquals(0, task(levelled, uid).levelingDelay());
+	}
+
 	private static Dto.Task byName(Dto.Snapshot s, String name) {
 		return s.tasks().stream().filter(t -> t.name().equals(name)).findFirst().orElseThrow();
 	}

@@ -296,3 +296,9 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
   Las direcciones `*.atlassian.net` usan la API 3 y la búsqueda que Cloud mantiene (`/rest/api/3/search/jql`, paginada con `nextPageToken`). Cloud no tiene `validateQuery=false`, así que si una clave no existe se pregunta clave por clave.
 - **Errores:** un 401 da un consejo según la configuración: token sin usuario, Cloud sin correo, posible SSO. `X-Seraph-LoginReason: AUTHENTICATION_DENIED` se explica como CAPTCHA por intentos fallidos. Una página HTML en vez de JSON se explica como página de inicio de sesión de la empresa o dirección incompleta (`…/jira`). Ningún mensaje incluye credenciales.
 - **Límites:** el SSO por navegador (SAML/OIDC) no se admite: Jira tiene que aceptar un token o una contraseña por su API. La parte de Cloud sigue la documentación de Atlassian y no se probó contra un Jira Cloud real.
+
+## D-39 · Las tareas terminadas no cuentan como sobreasignación
+
+- **Contexto:** el aviso de sobreasignación de la vista Proyecto, su filtro y la columna de la tabla marcaban también tareas al 100 %. Su trabajo ya está hecho: no es un riesgo y redistribuir no puede moverlo. La vista Riesgo ya las dejaba fuera (D-36), pero el informe del que salen esas marcas no.
+- **Decisión:** la carga de un recurso en un día es su trabajo programado menos el de sus tareas terminadas, y esas tareas no se listan. «Redistribuir ahora» usa la misma carga y tampoco cuenta ni mueve tareas terminadas, así que lo que corrige coincide con lo que marca el aviso. Una tarea empezada pero sin terminar sigue contando entera, como antes.
+

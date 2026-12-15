@@ -29,7 +29,9 @@ import com.projity.undo.ModelFieldEdit;
  * computed by the engine.
  *
  * Overallocation is reported per day, like the desktop resource usage view: a resource's
- * scheduled work (ResourceImpl.work) above its calendar capacity × max units.
+ * scheduled work (ResourceImpl.work) above its calendar capacity × max units. Finished tasks
+ * (100 %) do not count: their work is done, so it is no longer a risk and nothing can move it
+ * (D-39). The report and the automatic leveling use the same load, {@link #pendingHours}.
  */
 public final class Leveling {
 	private static final long DAY = 86_400_000L;
@@ -55,17 +57,19 @@ public final class Leveling {
 			for (ResourceImpl r : Mapper.resources(p.project())) {
 				if (!r.isLabor()) continue; // material resources have no capacity
 				WorkCalendar cal = r.getEffectiveWorkCalendar();
+				List<Assignment> finished = finishedAssignments(r);
 				List<Dto.OverloadPeriod> periods = new ArrayList<>();
 				Set<Long> rTasks = new LinkedHashSet<>();
 				Dto.OverloadPeriod open = null;
 				for (long d = start; d < end; d += DAY) {
-					double work = r.work(d, d + DAY) / HOUR;
+					double work = pendingHours(r, finished, d);
 					double cap = capacity(r, cal, d);
 					if (work > cap + EPS) {
 						open = open == null ? new Dto.OverloadPeriod(d, d, work, cap)
 								: new Dto.OverloadPeriod(open.start(), d, Math.max(open.peakHours(), work), Math.min(open.capacityHours(), cap));
 						for (Object o : r.getAssignments())
-							if (o instanceof Assignment a && a.getTask() instanceof NormalTask t && a.work(d, d + DAY) > 0) rTasks.add(t.getUniqueId());
+							if (o instanceof Assignment a && a.getTask() instanceof NormalTask t && !t.isComplete() && a.work(d, d + DAY) > 0)
+								rTasks.add(t.getUniqueId());
 					} else if (open != null) {
 						periods.add(open);
 						open = null;
@@ -79,6 +83,21 @@ public final class Leveling {
 			}
 			return new Dto.Overallocation(resources, new ArrayList<>(tasks));
 		});
+	}
+
+	/** The resource's assignments on finished tasks, whose work no longer counts (D-39). */
+	private static List<Assignment> finishedAssignments(ResourceImpl r) {
+		List<Assignment> out = new ArrayList<>();
+		for (Object o : r.getAssignments())
+			if (o instanceof Assignment a && a.getTask() != null && a.getTask().isComplete()) out.add(a);
+		return out;
+	}
+
+	/** Hours the resource still has to work that day: its scheduled work minus that of finished tasks. */
+	private static double pendingHours(ResourceImpl r, List<Assignment> finished, long day) {
+		long work = r.work(day, day + DAY);
+		for (Assignment a : finished) work -= a.work(day, day + DAY);
+		return Math.max(0, work) / HOUR;
 	}
 
 	private static double capacity(ResourceImpl r, WorkCalendar cal, long day) {
@@ -169,7 +188,7 @@ public final class Leveling {
 			// tasks with work for this resource on this day, best precedence first
 			List<NormalTask> involved = new ArrayList<>();
 			for (Object o : c.resource().getAssignments())
-				if (o instanceof Assignment a && a.getTask() instanceof NormalTask t && !t.isWbsParent()
+				if (o instanceof Assignment a && a.getTask() instanceof NormalTask t && !t.isWbsParent() && !t.isComplete()
 						&& a.work(day, day + DAY) > 0 && !involved.contains(t))
 					involved.add(t);
 			involved.sort(PRECEDENCE);
@@ -226,10 +245,12 @@ public final class Leveling {
 	}
 
 	private static Conflict firstConflict(List<ResourceImpl> resources, long from, long to, Set<String> skip) {
+		Map<ResourceImpl, List<Assignment>> finished = new HashMap<>();
+		for (ResourceImpl r : resources) finished.put(r, finishedAssignments(r));
 		for (long d = from; d < to; d += DAY)
 			for (ResourceImpl r : resources) {
 				if (skip.contains(r.getUniqueId() + "@" + d)) continue;
-				if (r.work(d, d + DAY) / HOUR > capacity(r, r.getEffectiveWorkCalendar(), d) + TOLERANCE_HOURS) return new Conflict(r, d);
+				if (pendingHours(r, finished.get(r), d) > capacity(r, r.getEffectiveWorkCalendar(), d) + TOLERANCE_HOURS) return new Conflict(r, d);
 			}
 		return null;
 	}
