@@ -58,16 +58,16 @@ public final class JiraClient {
 		Settings.Jira j = settings.jira();
 		if (status != 401 && status != 403) return "";
 		if (j.cloud() && !j.basic())
-			return " Jira Cloud no acepta tokens solos: escribe tu correo en «Usuario o correo» y usa un token de API (id.atlassian.com → Seguridad → Tokens de API).";
-		if (j.cloud()) return " En Jira Cloud el usuario es tu correo y la contraseña es un token de API, no la contraseña de tu cuenta.";
+			return " Jira Cloud does not accept a token alone: write your email in «User or email» and use an API token (id.atlassian.com → Security → API tokens).";
+		if (j.cloud()) return " On Jira Cloud the user is your email and the password is an API token, not your account password.";
 		if (!j.basic())
-			return " Si tu Jira no tiene habilitados los tokens personales (Perfil → Tokens de acceso personal), prueba con tu usuario y contraseña en «Usuario o correo».";
-		return " Si la empresa entra a Jira con inicio de sesión único (SSO), la contraseña puede no servir aquí: pide que habiliten los tokens de acceso personal.";
+			return " If your Jira does not have personal tokens enabled (Profile → Personal access tokens), try your user and password in «User or email».";
+		return " If your company signs in to Jira with single sign-on (SSO), the password may not work here: ask for personal access tokens to be enabled.";
 	}
 
 	/** Issues matching a JQL query, at most {@code max} (paged GET search). */
 	public List<Dto.JiraIssue> search(String jql, int max) {
-		if (jql == null || jql.isBlank()) throw new EngineException("Escribe una consulta JQL");
+		if (jql == null || jql.isBlank()) throw new EngineException("Write a JQL query");
 		int limit = Math.max(1, Math.min(max <= 0 ? 200 : max, MAX));
 		String base = base();
 		List<Dto.JiraIssue> out = new ArrayList<>();
@@ -109,7 +109,7 @@ public final class JiraClient {
 		for (int from = 0; from < all.size(); from += KEYS_PER_QUERY) {
 			List<String> chunk = all.subList(from, Math.min(all.size(), from + KEYS_PER_QUERY));
 			for (String k : chunk)
-				if (!k.matches("[A-Z][A-Z0-9_]*-[0-9]+")) throw new EngineException("Clave de Jira no válida: " + k);
+				if (!k.matches("[A-Z][A-Z0-9_]*-[0-9]+")) throw new EngineException("Invalid Jira key: " + k);
 			String jql = "key in (" + String.join(",", chunk) + ")";
 			if (settings.jira().cloud()) {
 				try {
@@ -146,9 +146,9 @@ public final class JiraClient {
 	 */
 	public Epic epic(String keyOrLink) {
 		String k = keyIn(keyOrLink);
-		if (k == null) throw new EngineException("Escribe la clave de la épica (por ejemplo WEB-120) o pega su enlace de Jira");
+		if (k == null) throw new EngineException("Write the epic's key (for example WEB-120) or paste its Jira link");
 		List<Dto.JiraIssue> found = byKeys(List.of(k));
-		if (found.isEmpty()) throw new EngineException.NotFound("No se encontró " + k + " en Jira (o no tienes permiso para verla)");
+		if (found.isEmpty()) throw new EngineException.NotFound(k + " was not found in Jira (or you are not allowed to see it)");
 		for (String jql : List.of("parent = " + k + " ORDER BY Rank", "\"Epic Link\" = " + k + " ORDER BY Rank", "parent = " + k,
 				"\"Epic Link\" = " + k)) {
 			try {
@@ -254,7 +254,7 @@ public final class JiraClient {
 
 	private String base() {
 		Settings.Jira j = settings.jira();
-		if (!j.configured()) throw new EngineException("Configura la dirección y el token de Jira primero (Ajustes → Jira)");
+		if (!j.configured()) throw new EngineException("Set up the Jira address and token first (Settings → Jira)");
 		return j.baseUrl();
 	}
 

@@ -36,13 +36,13 @@ export function Portfolio(props: Props) {
   return (
     <div className="portfolio scroll">
       <div className="toolbar">
-        <button className="btn primary" onClick={props.onCreate} title="Crea un proyecto vacío. Se guarda en la carpeta de proyectos al usar Archivo → Guardar."><Icon name="plus" /> Nuevo proyecto</button>
+        <button className="btn primary" onClick={props.onCreate} title="Creates an empty plan. It is saved in the plans folder with File → Save."><Icon name="plus" /> New plan</button>
         <button
           className="btn"
           onClick={() => upload.current?.click()}
-          title={'Abre un archivo de tu equipo.\n.pod: ProjectLibre / OpenProj · .mpp: Microsoft Project · .xml: Microsoft Project XML.\nSe copia a la carpeta de proyectos; el archivo original no se modifica.'}
+          title={'Opens a file from your computer.\n.pod: ProjectLibre / OpenProj · .mpp: Microsoft Project · .xml: Microsoft Project XML.\nIt is copied to the plans folder; the original file is not changed.'}
         >
-          <Icon name="upload" /> Subir .pod, .mpp o .xml…
+          <Icon name="upload" /> Upload .pod, .mpp or .xml…
         </button>
         <input
           ref={upload}
@@ -59,20 +59,20 @@ export function Portfolio(props: Props) {
 
       {recovery.length > 0 && (
         <section className="cards recovery" aria-labelledby="recovery-title">
-          <h2 id="recovery-title">Trabajo sin guardar recuperable</h2>
+          <h2 id="recovery-title">Unsaved work you can recover</h2>
           <p className="muted">
-            Copias automáticas de proyectos que tenían cambios sin guardar cuando se cerró la aplicación. «Recuperar» abre la copia como un archivo nuevo en la carpeta de proyectos; tu archivo original no se toca.
+            Automatic copies of plans that had unsaved changes when the app closed. «Recover» opens the copy as a new file in the plans folder; your original file is not touched.
           </p>
           <table className="file-table">
             <tbody>
               {recovery.map((f) => (
                 <tr key={f.name}>
                   <td className="ellipsis" title={f.name}>{f.name}</td>
-                  <td className="muted">{new Date(f.modified).toLocaleString('es')}</td>
+                  <td className="muted">{new Date(f.modified).toLocaleString('en-GB')}</td>
                   <td>
                     <button
                       className="btn"
-                      title="Borra esta copia de recuperación. No afecta a tus archivos guardados."
+                      title="Deletes this recovery copy. Your saved files are not affected."
                       onClick={() =>
                         props.run(async () => {
                           await api.discardRecovery(f.name);
@@ -80,10 +80,10 @@ export function Portfolio(props: Props) {
                         })
                       }
                     >
-                      Descartar
+                      Discard
                     </button>
                   </td>
-                  <td><button className="btn primary" onClick={() => props.onOpenRecovery(f.name)} title="Abre la copia con los cambios que no se habían guardado.">Recuperar</button></td>
+                  <td><button className="btn primary" onClick={() => props.onOpenRecovery(f.name)} title="Opens the copy with the changes that had not been saved.">Recover</button></td>
                 </tr>
               ))}
             </tbody>
@@ -92,30 +92,30 @@ export function Portfolio(props: Props) {
       )}
 
       <section className="cards">
-        <h2>Abiertos en esta sesión</h2>
-        {props.open.length === 0 && <p className="muted">Ningún proyecto abierto.</p>}
+        <h2>Open in this session</h2>
+        {props.open.length === 0 && <p className="muted">No plans open.</p>}
         <div className="card-grid">
           {props.open.map((p) => (
             <button key={p.id} className={`card${p.id === props.activeId ? ' active' : ''}`} onClick={() => props.onActivate(p.id)}>
               <strong className="ellipsis" title={p.name}>{p.name}</strong>
               <span className="muted">{formatDate(p.start)} → {formatDate(p.finish)}</span>
-              <span className="muted ellipsis">{p.file ?? 'Sin guardar'}{p.dirty ? ' · cambios sin guardar' : ''}</span>
+              <span className="muted ellipsis">{p.file ?? 'Not saved'}{p.dirty ? ' · unsaved changes' : ''}</span>
             </button>
           ))}
         </div>
       </section>
 
       <section className="cards">
-        <h2>Carpeta de proyectos</h2>
-        {files.length === 0 && <p className="muted">No hay archivos .pod en la carpeta de proyectos todavía.</p>}
+        <h2>Plans folder</h2>
+        {files.length === 0 && <p className="muted">No .pod files in the plans folder yet.</p>}
         <table className="file-table">
           <tbody>
             {files.map((f) => (
               <tr key={f.name}>
                 <td className="ellipsis" title={f.name}>{f.name}</td>
                 <td className="muted">{(f.size / 1024).toFixed(0)} KB</td>
-                <td className="muted">{new Date(f.modified).toLocaleString('es')}</td>
-                <td><button className="btn" onClick={() => props.onOpenFile(f.name)}>Abrir</button></td>
+                <td className="muted">{new Date(f.modified).toLocaleString('en-GB')}</td>
+                <td><button className="btn" onClick={() => props.onOpenFile(f.name)}>Open</button></td>
               </tr>
             ))}
           </tbody>
@@ -124,8 +124,8 @@ export function Portfolio(props: Props) {
 
       {samples.length > 0 && (
         <section className="cards">
-          <h2>Ejemplos incluidos</h2>
-          <p className="muted">Se copian a la carpeta de proyectos antes de abrirse; los originales no se modifican.</p>
+          <h2>Bundled samples</h2>
+          <p className="muted">They are copied to the plans folder before opening; the originals are not changed.</p>
           <table className="file-table">
             <tbody>
               {samples.map((f) => (
@@ -133,7 +133,7 @@ export function Portfolio(props: Props) {
                   <td className="ellipsis" title={f.name}>{f.name}</td>
                   <td className="muted">{(f.size / 1024).toFixed(0)} KB</td>
                   <td />
-                  <td><button className="btn" onClick={() => props.onOpenSample(f.name)} title="Abre una copia del ejemplo para explorarlo o practicar; el ejemplo original queda intacto.">Abrir copia</button></td>
+                  <td><button className="btn" onClick={() => props.onOpenSample(f.name)} title="Opens a copy of the sample to explore or practise; the original sample stays as it is.">Open a copy</button></td>
                 </tr>
               ))}
             </tbody>

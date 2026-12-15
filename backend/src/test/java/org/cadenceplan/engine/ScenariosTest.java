@@ -77,7 +77,7 @@ public class ScenariosTest {
 		assertTrue(c.tasks().stream().anyMatch(t -> t.status().equals("changed") && t.finish() > t.baseFinish()));
 
 		// one undo in the scenario reverts the leveling, another the resource changes
-		assertEquals("Redistribuir recursos", sc.project().undoLabel());
+		assertEquals("Level work", sc.project().undoLabel());
 
 		String baseName = before.project().name();
 		Dto.Snapshot adopted = scenarios.adopt(id);

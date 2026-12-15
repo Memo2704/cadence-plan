@@ -99,7 +99,7 @@ final class TextFieldEdit extends AbstractUndoableEdit {
 		try {
 			muted(() -> field.setText(node, model, text, null));
 		} catch (FieldParseException e) {
-			throw new EngineException("No se pudo restaurar " + field.getName() + ": " + e.getMessage(), e);
+			throw new EngineException("Could not restore " + field.getName() + ": " + e.getMessage(), e);
 		}
 	}
 

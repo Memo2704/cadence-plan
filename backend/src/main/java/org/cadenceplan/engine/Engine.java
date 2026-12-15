@@ -99,12 +99,12 @@ public final class Engine {
 	public OpenProject create(String name) {
 		return call(() -> {
 			CreateOptions opt = new CreateOptions();
-			opt.setName(uniqueName(name == null || name.isBlank() ? "Nuevo proyecto" : name.trim()));
+			opt.setName(uniqueName(name == null || name.isBlank() ? "New project" : name.trim()));
 			opt.setLocal(true);
 			opt.setSync(true);
 			opt.setAddResources(false);
 			Project project = ProjectFactory.getInstance().createProject(opt);
-			if (project == null) throw new EngineException("No se pudo crear el proyecto");
+			if (project == null) throw new EngineException("Could not create the plan");
 			project.setName(opt.getName());
 			return register(project, null);
 		});
@@ -123,9 +123,34 @@ public final class Engine {
 		return open(file, false);
 	}
 
+	/**
+	 * Reads a plan file only to look at it (D-50: Compare with the saved version or another file).
+	 * The portfolio refuses two projects with the same name, and the saved copy of an open plan has
+	 * its name, so the open plans are renamed while the file is read and the copy gets a name of
+	 * its own. Renaming does not count as a change. The caller closes it.
+	 */
+	OpenProject openAside(Path file) {
+		return call(() -> {
+			Map<OpenProject, String> names = new java.util.HashMap<>();
+			for (OpenProject o : open.values()) {
+				names.put(o, o.project().getName());
+				o.project().setName(o.project().getName() + " \u2060" + o.id());
+			}
+			OpenProject p;
+			try {
+				p = open(file, false);
+				p.project().setName("\u2060compare " + p.id());
+			} finally {
+				names.forEach((o, n) -> o.project().setName(n));
+			}
+			p.takeNotes();
+			return p;
+		});
+	}
+
 	private OpenProject open(Path file, boolean keepFile) {
 		return call(() -> {
-			if (!Files.isRegularFile(file)) throw new EngineException("No existe el archivo: " + file);
+			if (!Files.isRegularFile(file)) throw new EngineException("No such file: " + file);
 			if (keepFile)
 				for (OpenProject o : open.values()) // same file already open: reuse it, keep unsaved edits
 					if (file.toAbsolutePath().equals(o.file())) return o;
@@ -135,17 +160,18 @@ public final class Engine {
 			opt.setSync(true);
 			opt.setImporter(isPod(file) ? LocalSession.LOCAL_PROJECT_IMPORTER : LocalSession.MICROSOFT_PROJECT_IMPORTER);
 			Project project = ProjectFactory.getInstance().openProject(opt);
-			if (project == null) throw new EngineException("El motor no pudo leer " + file.getFileName());
+			if (project == null) throw new EngineException("The engine could not read " + file.getFileName());
 			// The portfolio refuses a second copy of the same project (desktop: "project already exists"),
 			// leaving the new instance orphaned (it could not be saved or closed), so refuse it here.
 			for (OpenProject o : open.values())
 				if (o.project() != project && o.project().equals(project)) { // Project.equals compares names
 					drainMessages();
-					throw new EngineException("Ya está abierto el mismo proyecto desde otro archivo («" + o.project().getName()
-							+ "»). Ciérralo antes de abrir " + file.getFileName() + ".");
+					throw new EngineException("The same plan is already open from another file («" + o.project().getName()
+							+ "»). Close it before opening " + file.getFileName() + ".");
 				}
 			OpenProject p = register(project, keepFile && isPod(file) ? file.toAbsolutePath() : null);
 			reportAligned(p, Calendars.alignExceptions(p));
+			Calendars.unifyTwins(p);
 			return p;
 		});
 	}
@@ -159,10 +185,10 @@ public final class Engine {
 			List<Long> days = e.getValue();
 			StringBuilder list = new StringBuilder();
 			for (int i = 0; i < Math.min(days.size(), 12); i++) list.append(i == 0 ? "" : ", ").append(f.format(java.time.Instant.ofEpochMilli(days.get(i))));
-			if (days.size() > 12) list.append(" y ").append(days.size() - 12).append(" más");
-			p.note(new Dto.Message("warning", "El calendario «" + e.getKey() + "» tenía feriados que se veían en la lista pero el motor no aplicaba"
-					+ " (guardados a una hora distinta de medianoche). Ahora cuentan " + (days.size() == 1 ? "este día" : "estos " + days.size() + " días")
-					+ ": " + list + ". Las fechas se recalcularon; revisa esos días en Calendarios y guarda el plan para conservar el arreglo."));
+			if (days.size() > 12) list.append(" and ").append(days.size() - 12).append(" more");
+			p.note(new Dto.Message("warning", "Calendar «" + e.getKey() + "» had holidays that showed in the list but the engine did not apply"
+					+ " (saved at a time other than midnight). Now " + (days.size() == 1 ? "this day counts" : "these " + days.size() + " days count")
+					+ ": " + list + ". The dates were recalculated; check those days in Calendars and save the plan to keep the fix."));
 		}
 	}
 
@@ -207,8 +233,8 @@ public final class Engine {
 			opt.setImporter(isPod(target) ? LocalSession.LOCAL_PROJECT_IMPORTER : LocalSession.MICROSOFT_PROJECT_IMPORTER);
 			ProjectFactory.getInstance().saveProject(p.project(), opt);
 			String problem = isPod(target) ? SaveCheck.pod(tmp) : SaveCheck.xml(tmp);
-			if (problem != null) throw new EngineException("No se guardó «" + target.getFileName() + "»: " + problem
-					+ SaveCheck.cause(p.project()) + ". El archivo anterior no se tocó y los cambios siguen abiertos en la app: no la cierres.");
+			if (problem != null) throw new EngineException("«" + target.getFileName() + "» was not saved: " + problem
+					+ SaveCheck.cause(p.project()) + ". The previous file was not touched and the changes are still open in the app: do not close it.");
 			try {
 				Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
 			} catch (java.nio.file.AtomicMoveNotSupportedException e) {
@@ -227,7 +253,7 @@ public final class Engine {
 	/** Writes the project to a temporary file and returns its bytes (download / export / autosave). */
 	public byte[] bytes(OpenProject p, String extension) throws IOException {
 		Path dir = Files.createTempDirectory("cadence-");
-		Path tmp = dir.resolve("proyecto" + extension);
+		Path tmp = dir.resolve("plan" + extension);
 		try {
 			call(() -> {
 				write(p, tmp); // neither changes where "Save" writes nor counts as saved
@@ -314,7 +340,7 @@ public final class Engine {
 	private Path recoveryFile(OpenProject p) {
 		String base = p.file() != null ? p.file().getFileName().toString().replaceFirst("(?i)\\.pod$", "") : p.project().getName();
 		String safe = base.replaceAll("[^\\p{L}\\p{N} ._-]", "").trim();
-		return recoveryDir.resolve((safe.isEmpty() ? "proyecto" : safe) + ".pod");
+		return recoveryDir.resolve((safe.isEmpty() ? "plan" : safe) + ".pod");
 	}
 
 	private void deleteRecovery(OpenProject p) {
@@ -342,7 +368,7 @@ public final class Engine {
 	public OpenProject find(String id) {
 		synchronized (lock) {
 			OpenProject p = open.get(id);
-			if (p == null) throw new EngineException.NotFound("Proyecto no abierto: " + id);
+			if (p == null) throw new EngineException.NotFound("Plan not open: " + id);
 			return p;
 		}
 	}
@@ -365,7 +391,7 @@ public final class Engine {
 
 	public static Path resolveInside(Path dir, String name) {
 		Path p = dir.resolve(new File(name).getName()).normalize();
-		if (!p.startsWith(dir.normalize())) throw new EngineException("Nombre de archivo no válido");
+		if (!p.startsWith(dir.normalize())) throw new EngineException("Invalid file name");
 		return p;
 	}
 }

@@ -16,7 +16,8 @@ import { ResourcesView } from './components/ResourcesView';
 import { MyWorkView } from './components/MyWorkView';
 import { RiskView } from './components/RiskView';
 import { TeamView } from './components/TeamView';
-import { type Section, Sidebar } from './components/Sidebar';
+import { ITEMS, type Section, Sidebar } from './components/Sidebar';
+import { type Command, CommandPalette } from './components/CommandPalette';
 import { formatDate } from './time';
 
 type Theme = 'light' | 'dark';
@@ -51,11 +52,12 @@ export function App() {
   const [discardOpen, setDiscardOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [jiraOpen, setJiraOpen] = useState(false);
-  /** Importar de Jira opened from the Jira section, with these tickets */
+  /** Import from Jira opened from the Jira section, with these tickets */
   const [jiraImportJql, setJiraImportJql] = useState<string | undefined>(undefined);
   const [jiraImportMode, setJiraImportMode] = useState<'epic' | 'jql' | undefined>(undefined);
   const [jiraImportEpic, setJiraImportEpic] = useState<string | undefined>(undefined);
   const [jiraRefreshOpen, setJiraRefreshOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [integrations, setIntegrations] = useState<IntegrationSettings | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistant, setAssistant] = useState<AssistantState>(() => emptyAssistant());
@@ -146,7 +148,7 @@ export function App() {
   /** the open project is the assistant's proposal: it changes only through the assistant (see Assistant.accept) */
   const isProposal = !!assistant.session && snapshot?.project.id === assistant.scenarioId;
   const proposalNote = () =>
-    setToast({ kind: 'warn', text: 'Esto es una propuesta del asistente: pídele los ajustes en el panel, o descártala.' });
+    setToast({ kind: 'warn', text: "This is the assistant's proposal: ask it for changes in the panel, or discard it." });
   const undo = () => (isProposal ? proposalNote() : snapshot?.project.undoLabel && mutate(() => api.undo(id)));
   const redo = () => (isProposal ? proposalNote() : snapshot?.project.redoLabel && mutate(() => api.redo(id)));
 
@@ -181,18 +183,18 @@ export function App() {
     assistant.session &&
     run(async () => {
       const s = await api.assistantAccept(assistant.session!);
-      setAssistant((a) => emptyAssistant([...a.messages, { role: 'note', text: `Aplicado a «${a.baseName}». Ctrl+Z lo deshace de una vez.` }]));
+      setAssistant((a) => emptyAssistant([...a.messages, { role: 'note', text: `Applied to «${a.baseName}». Ctrl+Z undoes it in one step.` }]));
       apply(s);
       await refreshOpen();
       setSection('project');
-      setToast({ kind: 'ok', text: 'Propuesta aplicada al plan. Ctrl+Z la deshace de una vez.' });
+      setToast({ kind: 'ok', text: 'Proposal applied to the plan. Ctrl+Z undoes it in one step.' });
     });
 
   const discardAssistant = () =>
     assistant.session &&
     run(async () => {
       const s = await api.assistantDiscard(assistant.session!);
-      setAssistant((a) => emptyAssistant([...a.messages, { role: 'note', text: 'Propuesta descartada: el plan no cambió.' }]));
+      setAssistant((a) => emptyAssistant([...a.messages, { role: 'note', text: 'Proposal discarded: the plan did not change.' }]));
       apply(s);
       await refreshOpen();
       setSection('project');
@@ -204,6 +206,12 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key.toLowerCase() === 'k' && !e.shiftKey) {
+        // the command palette (D-53) opens from anywhere, text fields included
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        return;
+      }
       const el = e.target as HTMLElement;
       if (el.closest('input, textarea, [contenteditable="true"]')) return;
       const k = e.key.toLowerCase();
@@ -223,7 +231,7 @@ export function App() {
     run(async () => {
       const s = await api.save(id, file);
       apply(s);
-      setToast({ kind: 'ok', text: `Guardado en projects/${s.project.file}` });
+      setToast({ kind: 'ok', text: `Saved to projects/${s.project.file}` });
     });
 
   const download = (url: string) => {
@@ -257,15 +265,67 @@ export function App() {
       }
     });
 
+  const openTask = (uid: number) => {
+    if (!snapshot) return;
+    setSnapshot({ ...snapshot, focus: [uid] });
+    setSection('project');
+  };
+  const commands = (): Command[] => {
+    const out: Command[] = [];
+    const act = (cmd: Omit<Command, 'group'>) => out.push({ ...cmd, group: 'Actions' });
+    if (snapshot) {
+      const p = snapshot.project;
+      act({ id: 'save', label: 'Save', icon: 'download', hint: p.file ?? 'not saved yet', run: () => save() });
+      act({ id: 'save-as', label: 'Save as…', icon: 'download', run: () => setSaveAs(true) });
+      if (p.undoLabel) act({ id: 'undo', label: `Undo: ${p.undoLabel}`, icon: 'undo', hint: 'Ctrl+Z', run: undo });
+      if (p.redoLabel) act({ id: 'redo', label: `Redo: ${p.redoLabel}`, icon: 'redo', hint: 'Ctrl+Y', run: redo });
+      act({ id: 'jira-epic', label: 'Import a Jira epic…', icon: 'ticket', keywords: 'jira epic tasks', run: () => {
+        if (!integrations?.jira.configured) return setSettingsOpen(true);
+        setJiraImportJql(undefined);
+        setJiraImportMode('epic');
+        setJiraImportEpic(undefined);
+        setJiraOpen(true);
+      } });
+      act({ id: 'jira-import', label: 'Import tickets from Jira…', icon: 'ticket', keywords: 'jira jql', run: () => {
+        if (!integrations?.jira.configured) return setSettingsOpen(true);
+        setJiraImportMode('jql');
+        setJiraOpen(true);
+      } });
+      if (hasJiraTasks) act({ id: 'jira-refresh', label: 'Update progress from Jira…', icon: 'refresh', keywords: 'jira refresh status hours', run: openJiraRefresh });
+      act({ id: 'baseline', label: 'Save baseline', icon: 'target', keywords: 'baseline approved plan', run: () => mutate(() => api.saveBaseline(id)) });
+      act({ id: 'scenario', label: 'New scenario…', icon: 'compare', keywords: 'what if copy', run: () => setScenarioOpen(true) });
+      act({ id: 'report', label: 'Print or export to PDF…', icon: 'file', keywords: 'report pdf print', run: () => setReportOpen(true) });
+      act({ id: 'info', label: 'Project information…', icon: 'pencil', keywords: 'start date status date manager notes', run: () => setInfoOpen(true) });
+      act({ id: 'recalc', label: 'Recalculate the schedule', icon: 'refresh', run: () => mutate(() => api.recalculate(id)) });
+      act({ id: 'close', label: 'Close plan', icon: 'close', run: closeProject });
+    }
+    act({ id: 'new', label: 'New plan', icon: 'plus', run: () => load(() => api.create('New project')) });
+    act({ id: 'open', label: 'Open a plan…', icon: 'folder', keywords: 'portfolio file', run: () => setSection('portfolio') });
+    act({ id: 'assistant', label: assistantOpen ? 'Close the assistant' : 'Open the assistant', icon: 'sparkle', run: () => setAssistantOpen(!assistantOpen) });
+    act({ id: 'settings', label: 'Settings: Jira and assistant…', icon: 'sliders', keywords: 'token connection', run: () => setSettingsOpen(true) });
+    act({ id: 'theme', label: theme === 'dark' ? 'Light theme' : 'Dark theme', icon: theme === 'dark' ? 'sun' : 'moon', run: () => setTheme(theme === 'dark' ? 'light' : 'dark') });
+    for (const it of ITEMS)
+      if (snapshot || it.id === 'portfolio' || it.id === 'mywork' || it.id === 'team')
+        out.push({ id: `go-${it.id}`, label: it.label, group: 'Go to', icon: it.icon, run: () => setSection(it.id) });
+    if (snapshot) {
+      for (const t of snapshot.tasks)
+        out.push({ id: `task-${t.uid}`, label: t.name || '(no name)', group: 'Tasks', hint: `#${t.id} · ${formatDate(t.finish)}`, keywords: t.resourceNames ?? '', run: () => openTask(t.uid) });
+      for (const r of snapshot.resources)
+        out.push({ id: `person-${r.uid}`, label: r.name, group: 'People', icon: 'user', run: () => setSection('resources') });
+    }
+    return out;
+  };
+
   return (
     <div className="app">
       <Tooltips />
-      <Sidebar section={section} hasProject={!!snapshot} isScenario={!!snapshot?.project.scenarioOf} onSelect={setSection} />
+      {paletteOpen && <CommandPalette commands={commands()} onClose={() => setPaletteOpen(false)} />}
+      <Sidebar section={section} hasProject={!!snapshot} onSelect={setSection} />
       <div className="main">
         <header className="topbar">
           <FileMenu
             hasProject={!!snapshot}
-            onNew={() => load(() => api.create('Nuevo proyecto'))}
+            onNew={() => load(() => api.create('New project'))}
             onOpen={() => setSection('portfolio')}
             onSave={() => save()}
             onSaveAs={() => setSaveAs(true)}
@@ -288,23 +348,23 @@ export function App() {
             <div className="title">
               <ProjectName value={snapshot.project.name} onChange={(name) => mutate(() => api.rename(id, name))} />
               {snapshot.project.scenarioOf && (
-                <button className="scenario-pill" onClick={() => setSection('compare')} title="Ver la comparación con el plan base">
+                <button className="scenario-pill" onClick={() => setSection('compare')} title="See the comparison with the base plan">
                   <Icon name={isProposal ? 'sparkle' : 'compare'} size={13} />{' '}
-                  {isProposal ? 'Propuesta del asistente para' : 'Escenario de'} «{snapshot.project.scenarioBaseName}»
+                  {isProposal ? 'Assistant proposal for' : 'Scenario of'} «{snapshot.project.scenarioBaseName}»
                 </button>
               )}
               <span className="muted meta">
-                <button className="link-btn" onClick={() => setInfoOpen(true)} title="Inicio y fin del proyecto. Clic para ver o cambiar la información del proyecto: fecha de inicio, fecha de estado, responsable y notas.">
+                <button className="link-btn" onClick={() => setInfoOpen(true)} title="The plan's start and finish. Click to see or change the project information: start date, status date, manager and notes.">
                   {formatDate(snapshot.project.start)} → {formatDate(snapshot.project.finish)}
                 </button>{' '}
-                · {snapshot.tasks.length} tareas · {snapshot.project.file ?? 'sin guardar'}
+                · {snapshot.tasks.length} tasks · {snapshot.project.file ?? 'not saved'}
                 {snapshot.project.dirty && (
-                  <span className="dot" title="Hay cambios sin guardar en el archivo. Se guardan copias de recuperación cada minuto, pero para conservarlos usa Guardar." aria-label="Cambios sin guardar" />
+                  <span className="dot" title="There are unsaved changes. A recovery copy is kept every minute, but use Save to keep them." aria-label="Unsaved changes" />
                 )}
               </span>
             </div>
           ) : (
-            <div className="title"><span className="muted">Abre o crea un proyecto para empezar</span></div>
+            <div className="title"><span className="muted">Open or create a plan to start</span></div>
           )}
           <div className="topbar-right">
             {busy > 0 && <span className="spinner" role="status" aria-label="Trabajando" />}
@@ -314,8 +374,8 @@ export function App() {
                   className="btn icon"
                   onClick={undo}
                   disabled={!snapshot.project.undoLabel}
-                  title={snapshot.project.undoLabel ? `Deshacer: ${snapshot.project.undoLabel} (Ctrl+Z)` : 'Nada que deshacer'}
-                  aria-label="Deshacer"
+                  title={snapshot.project.undoLabel ? `Undo: ${snapshot.project.undoLabel} (Ctrl+Z)` : 'Nothing to undo'}
+                  aria-label="Undo"
                 >
                   <Icon name="undo" />
                 </button>
@@ -323,8 +383,8 @@ export function App() {
                   className="btn icon"
                   onClick={redo}
                   disabled={!snapshot.project.redoLabel}
-                  title={snapshot.project.redoLabel ? `Rehacer: ${snapshot.project.redoLabel} (Ctrl+Y)` : 'Nada que rehacer'}
-                  aria-label="Rehacer"
+                  title={snapshot.project.redoLabel ? `Redo: ${snapshot.project.redoLabel} (Ctrl+Y)` : 'Nothing to redo'}
+                  aria-label="Redo"
                 >
                   <Icon name="redo" />
                 </button>
@@ -334,20 +394,23 @@ export function App() {
               <button
                 className="btn primary"
                 onClick={() => save()}
-                title={snapshot.project.file ? `Guarda los cambios en ${snapshot.project.file} (carpeta de proyectos)` : 'Guarda el proyecto como .pod en la carpeta de proyectos'}
+                title={snapshot.project.file ? `Saves the changes to ${snapshot.project.file} (projects folder)` : 'Saves the plan as .pod in the projects folder'}
               >
-                Guardar
+                Save
               </button>
             )}
+            <button className="btn palette-btn" onClick={() => setPaletteOpen(true)} title="Search tasks, people, sections and actions (Ctrl+K)." aria-keyshortcuts="Control+K">
+              <Icon name="search" /> <span className="palette-btn-text">Search</span> <kbd>Ctrl K</kbd>
+            </button>
             <button
               className={`btn ${assistantOpen ? 'active' : ''}`}
               onClick={() => setAssistantOpen(!assistantOpen)}
               aria-pressed={assistantOpen}
-              title={'Asistente de planificación: pide cambios al plan con tus palabras (por ejemplo, «asigna estas tareas a Ana en enero»).\nPrepara una propuesta en una copia; nada cambia hasta que la apliques.'}
+              title={'Planning assistant: ask for changes to the plan in your own words (for example, «assign these tasks to Ana in January»).\nIt prepares a proposal on a copy; nothing changes until you apply it.'}
             >
-              <Icon name="sparkle" /> Asistente{assistant.session && assistant.changes.length > 0 && <span className="dot" aria-label="Propuesta pendiente" />}
+              <Icon name="sparkle" /> Assistant{assistant.session && assistant.changes.length > 0 && <span className="dot" aria-label="Proposal pending" />}
             </button>
-            <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Ajustes de integraciones" title="Ajustes: conexión con Jira (solo lectura) y con el modelo del asistente. Los tokens se guardan solo en este equipo.">
+            <button className="btn icon" onClick={() => setSettingsOpen(true)} aria-label="Integration settings" title="Settings: the Jira connection (read only) and the assistant's model. Tokens are kept only on this computer.">
               <Icon name="sliders" />
             </button>
             <button
@@ -368,7 +431,7 @@ export function App() {
               activeId={snapshot?.project.id ?? null}
               run={run}
               onActivate={(pid) => load(() => api.snapshot(pid))}
-              onCreate={() => load(() => api.create('Nuevo proyecto'))}
+              onCreate={() => load(() => api.create('New project'))}
               onOpenFile={(f) => load(() => api.open(f))}
               onOpenSample={(f) => load(() => api.openSample(f))}
               onUpload={(f) => load(() => api.upload(f))}
@@ -386,6 +449,7 @@ export function App() {
               onIndent={(uids, delta) => mutate(() => api.indentTasks(id, uids, delta))}
               onMove={(uids, target, where) => mutate(() => api.moveTasks(id, uids, target, where))}
               onAddResource={(name) => mutate(() => api.addResource(id, name))}
+              onAssignPeople={(uids, people, mode) => mutate(() => api.assignPeople(id, uids, people, mode))}
               onClearLeveling={() => mutate(() => api.clearLeveling(id))}
               onLevel={(resourceUid) => mutate(() => api.level(id, resourceUid))}
             />
@@ -410,14 +474,14 @@ export function App() {
               snapshot={snapshot}
               version={version}
               onAdd={() => mutate(() => api.addResource(id))}
-              onDelete={(uid) => mutate(() => api.deleteResource(id, uid))}
+              onDelete={(uid, reassignTo) => mutate(() => api.deleteResource(id, uid, reassignTo))}
               onEdit={editResource}
             />
           )}
           {section === 'calendars' && snapshot && (
             <CalendarsView key={snapshot.project.id} snapshot={snapshot} version={version} run={run} mutate={mutate} />
           )}
-          {section === 'compare' && snapshot?.project.scenarioOf && (
+          {section === 'compare' && snapshot && (
             <CompareView
               key={snapshot.project.id}
               snapshot={snapshot}
@@ -426,15 +490,10 @@ export function App() {
               onShowGantt={() => setSection('project')}
               onAdopt={isProposal ? acceptAssistant : () => setAdoptOpen(true)}
               onDiscard={isProposal ? discardAssistant : () => setDiscardOpen(true)}
-              adoptLabel={isProposal ? 'Aplicar al plan' : undefined}
-              discardLabel={isProposal ? 'Descartar propuesta' : undefined}
+              onSaveBaseline={() => mutate(() => api.saveBaseline(id))}
+              adoptLabel={isProposal ? 'Apply to the plan' : undefined}
+              discardLabel={isProposal ? 'Discard proposal' : undefined}
             />
-          )}
-          {section === 'compare' && !snapshot?.project.scenarioOf && (
-            <div className="not-available">
-              <h2>Comparar escenarios</h2>
-              <p className="muted">Crea un escenario desde Archivo → Nuevo escenario… para ver cómo quedaría el plan con otros recursos.</p>
-            </div>
           )}
           {section === 'risk' && snapshot && (
             <RiskView
@@ -539,10 +598,10 @@ export function App() {
               apply(await api.jiraImport(id, body));
               const n = body.issues.length, gone = body.removeUids?.length ?? 0;
               const what = [
-                n ? `${n} ${n === 1 ? 'incidencia' : 'incidencias'} de Jira en el plan` : '',
-                gone ? `${gone} ${gone === 1 ? 'tarea quitada: ya no estaba' : 'tareas quitadas: ya no estaban'} en la épica` : '',
+                n ? `${n} Jira ${n === 1 ? 'issue' : 'issues'} in the plan` : '',
+                gone ? `${gone} ${gone === 1 ? 'task removed: it was' : 'tasks removed: they were'} no longer in the epic` : '',
               ].filter(Boolean);
-              setToast({ kind: 'ok', text: `${what.join('; ')}. Ctrl+Z lo deshace todo.` });
+              setToast({ kind: 'ok', text: `${what.join('; ')}. Ctrl+Z undoes it all.` });
             });
           }}
         />
@@ -556,7 +615,7 @@ export function App() {
             setJiraRefreshOpen(false);
             run(async () => {
               apply(await api.jiraProgressApply(id, body));
-              setToast({ kind: 'ok', text: `${body.issues.length} ${body.issues.length === 1 ? 'tarea actualizada' : 'tareas actualizadas'} desde Jira. Ctrl+Z lo deshace.` });
+              setToast({ kind: 'ok', text: `${body.issues.length} ${body.issues.length === 1 ? 'task updated' : 'tasks updated'} from Jira. Ctrl+Z undoes it.` });
             });
           }}
         />
@@ -583,7 +642,7 @@ export function App() {
               apply(await api.adopt(id));
               await refreshOpen();
               setSection('project');
-              setToast({ kind: 'ok', text: 'El escenario es ahora el plan. Guarda para escribirlo en el archivo.' });
+              setToast({ kind: 'ok', text: 'The scenario is now the plan. Save to write it to the file.' });
             });
           }}
         />
@@ -630,11 +689,11 @@ export function App() {
 /** Engine dialogs arrive with the snapshot; confirmations were auto-answered, so say so and point to undo. */
 function engineToast(s: Snapshot): { kind: 'error' | 'warn' | 'ok'; text: string } {
   const lines = s.messages.map((m) => {
-    if (m.level === 'answered-ok') return `El motor aceptó automáticamente: «${m.text}»`;
-    if (m.level === 'answered-no') return `El motor respondió «No» a: «${m.text}»`;
+    if (m.level === 'answered-ok') return `The engine answered yes automatically: «${m.text}»`;
+    if (m.level === 'answered-no') return `The engine answered «No» to: «${m.text}»`;
     return m.text;
   });
-  const undoHint = s.project.undoLabel && s.messages.some((m) => m.level === 'answered-ok') ? ' Puedes deshacerlo con Ctrl+Z.' : '';
+  const undoHint = s.project.undoLabel && s.messages.some((m) => m.level === 'answered-ok') ? ' Ctrl+Z undoes it.' : '';
   const kind = s.messages.some((m) => m.level === 'error') ? 'error' : s.messages.every((m) => m.level === 'info') ? 'ok' : 'warn';
   return { kind, text: lines.join('\n') + undoHint };
 }
@@ -685,37 +744,37 @@ function FileMenu(props: {
   );
   return (
     <div className="file-menu" ref={ref}>
-      <button className="btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>Archivo <Icon name="chevronDown" size={14} /></button>
+      <button className="btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>File <Icon name="chevronDown" size={14} /></button>
       {open && (
         <div className="menu" role="menu">
-          {item('Nuevo proyecto', props.onNew, false, undefined, true, 'Crea un proyecto vacío que empieza hoy.')}
-          {item('Abrir…', props.onOpen, false, undefined, true, 'Va a la Cartera: proyectos de la carpeta, ejemplos y subir un archivo .pod, .mpp o .xml.')}
+          {item('New plan', props.onNew, false, undefined, true, 'Creates an empty plan that starts today.')}
+          {item('Open…', props.onOpen, false, undefined, true, 'Goes to Plans: plans in the folder, samples, and uploading a .pod, .mpp or .xml file.')}
           <hr />
-          {item('Información del proyecto…', props.onInfo, true, undefined, true, 'Nombre, fecha de inicio, fecha de estado (la fecha a la que se mide el avance), responsable y notas.')}
-          {item('Nuevo escenario…', props.onScenario, true, undefined, true, 'Una copia del plan para probar cambios de recursos («¿y si Ana no está en marzo?») sin tocar el original, y compararla con él.')}
-          {item('Importar de Jira…', props.onJira, true, undefined, true, 'Trae incidencias de Jira como tareas, con vista previa. Solo lee de Jira: nunca crea ni cambia nada allí.')}
+          {item('Project information…', props.onInfo, true, undefined, true, 'Name, start date, status date (the date progress is measured at), manager and notes.')}
+          {item('New scenario…', props.onScenario, true, undefined, true, 'A copy of the plan to try changes in people («what if Ana is away in March?») without touching the original, and compare it with it.')}
+          {item('Import from Jira…', props.onJira, true, undefined, true, 'Brings Jira issues in as tasks, with a preview. Only reads from Jira: it never creates or changes anything there.')}
           {item(
-            'Actualizar desde Jira…',
+            'Update from Jira…',
             props.onJiraRefresh,
             true,
             undefined,
             props.hasJiraTasks,
             props.hasJiraTasks
-              ? 'Consulta el estado y las horas cargadas de las incidencias que ya están en el plan y actualiza el avance de sus tareas, con vista previa. Solo lee de Jira.'
-              : 'Actualiza el avance de las tareas que vienen de Jira. El plan todavía no tiene ninguna: usa «Importar de Jira…» primero.',
+              ? "Reads the status and logged hours of the issues already in the plan and updates their tasks' progress, with a preview. Only reads from Jira."
+              : "Updates the progress of the tasks that come from Jira. The plan has none yet: use «Import from Jira…» first.",
           )}
           <hr />
-          {item('Guardar', props.onSave, true, '.pod', true, 'Guarda en la carpeta de proyectos, en formato .pod (el de ProjectLibre).')}
-          {item('Guardar como…', props.onSaveAs, true, undefined, true, 'Guarda una copia con otro nombre en la carpeta de proyectos.')}
-          {item('Descargar .pod', props.onDownload, true, undefined, true, 'Descarga el archivo a tu equipo, por ejemplo para enviarlo. No cuenta como guardar.')}
-          {item('Exportar a PDF…', props.onReport, true, 'informe', true, 'Informe imprimible con cifras clave, cronograma simplificado, hitos y plan detallado.')}
-          {item('Exportar MS Project XML', props.onExport, true, undefined, true, 'Descarga el plan en el formato XML de Microsoft Project, para abrirlo en MS Project u otras herramientas.')}
+          {item('Save', props.onSave, true, '.pod', true, "Saves to the projects folder in .pod format (ProjectLibre's).")}
+          {item('Save as…', props.onSaveAs, true, undefined, true, 'Saves a copy with another name in the projects folder.')}
+          {item('Download .pod', props.onDownload, true, undefined, true, 'Downloads the file to your computer, for instance to send it. It does not count as saving.')}
+          {item('Export to PDF…', props.onReport, true, 'report', true, 'A printable report with key figures, a simplified timeline, milestones and the detailed plan.')}
+          {item('Export MS Project XML', props.onExport, true, undefined, true, "Downloads the plan in Microsoft Project's XML format, to open it in MS Project or other tools.")}
           <hr />
-          {item(props.undoLabel ? `Deshacer: ${props.undoLabel}` : 'Deshacer', props.onUndo, true, 'Ctrl+Z', !!props.undoLabel)}
-          {item(props.redoLabel ? `Rehacer: ${props.redoLabel}` : 'Rehacer', props.onRedo, true, 'Ctrl+Y', !!props.redoLabel)}
+          {item(props.undoLabel ? `Undo: ${props.undoLabel}` : 'Undo', props.onUndo, true, 'Ctrl+Z', !!props.undoLabel)}
+          {item(props.redoLabel ? `Redo: ${props.redoLabel}` : 'Redo', props.onRedo, true, 'Ctrl+Y', !!props.redoLabel)}
           <hr />
-          {item('Recalcular', props.onRecalculate, true, undefined, true, 'Vuelve a calcular todas las fechas del plan. Normalmente no hace falta: el plan se recalcula con cada cambio.')}
-          {item('Cerrar proyecto', props.onClose, true, undefined, true, 'Cierra el proyecto. Si hay cambios sin guardar, pregunta antes.')}
+          {item('Recalculate', props.onRecalculate, true, undefined, true, "Calculates every date of the plan again. Usually not needed: the plan recalculates with every change.")}
+          {item('Close plan', props.onClose, true, undefined, true, 'Closes the plan. If there are unsaved changes, it asks first.')}
         </div>
       )}
     </div>
@@ -726,7 +785,7 @@ function ProjectName({ value, onChange }: { value: string; onChange: (v: string)
   const [draft, setDraft] = useState<string | null>(null);
   if (draft == null)
     return (
-      <button className="project-name" title="Renombrar proyecto" onClick={() => setDraft(value)}>
+      <button className="project-name" title="Rename the plan" onClick={() => setDraft(value)}>
         {value}
       </button>
     );
@@ -745,7 +804,7 @@ function ProjectName({ value, onChange }: { value: string; onChange: (v: string)
         if (e.key === 'Escape') done(false);
       }}
       onBlur={() => done(true)}
-      aria-label="Nombre del proyecto"
+      aria-label="Plan name"
     />
   );
 }
@@ -762,14 +821,14 @@ function SaveAsDialog(props: { initial: string; onSave: (name: string) => void; 
           if (name.trim()) props.onSave(name.trim());
         }}
       >
-        <h2 id="saveas-title">Guardar como</h2>
+        <h2 id="saveas-title">Save as</h2>
         <label>
-          Nombre del archivo en la carpeta de proyectos
+          File name in the projects folder
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <div className="dialog-actions">
-          <button type="button" className="btn" onClick={props.onCancel}>Cancelar</button>
-          <button type="submit" className="btn primary">Guardar</button>
+          <button type="button" className="btn" onClick={props.onCancel}>Cancel</button>
+          <button type="submit" className="btn primary">Save</button>
         </div>
       </form>
     </div>

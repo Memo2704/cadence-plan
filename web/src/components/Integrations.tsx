@@ -89,7 +89,7 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
         await saveAi();
         const found = await api.aiModels();
         setModels(found);
-        if (found.length === 0) setAiResult({ ok: false, text: 'El servicio no devolvió modelos de chat.' });
+        if (found.length === 0) setAiResult({ ok: false, text: 'The service returned no chat models.' });
         else if (!found.some((m) => m.id === aiModel.trim())) setAiModel(found.find((m) => m.tools !== false)?.id ?? found[0].id);
       } catch (e) {
         setAiResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
@@ -110,28 +110,28 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
 
   if (!settings) return null;
   return (
-    <Modal title="Ajustes de integraciones" wide onCancel={props.onCancel} onSubmit={() => run(async () => { await saveJira(); await saveAi(); props.onCancel(); })}>
+    <Modal title="Integration settings" wide onCancel={props.onCancel} onSubmit={() => run(async () => { await saveJira(); await saveAi(); props.onCancel(); })}>
       <p className="muted small">
-        Opcionales y apagadas mientras no las configures. Los tokens se guardan en <code>{settings.file}</code>, fuera del proyecto y del
-        repositorio, y el navegador nunca los recibe de vuelta.
+        Optional, and off until you set them up. Tokens are kept in <code>{settings.file}</code>, outside the plan and the
+        repository, and the browser never gets them back.
       </p>
       <fieldset className="settings-group">
-        <legend>Jira · solo lectura</legend>
-        <label title="La dirección con la que abres Jira en el navegador, sin la parte de /browse/… Si Jira está en una subcarpeta (https://empresa.com/jira), inclúyela.">
-          Dirección de Jira
-          <input value={jiraUrl} onChange={(e) => setJiraUrl(e.target.value)} placeholder="https://jira.empresa.com o https://empresa.atlassian.net" inputMode="url" />
+        <legend>Jira · read only</legend>
+        <label title="The address you open Jira with in the browser, without the /browse/… part. If Jira is in a subfolder (https://company.com/jira), include it.">
+          Jira address
+          <input value={jiraUrl} onChange={(e) => setJiraUrl(e.target.value)} placeholder="https://jira.company.com or https://company.atlassian.net" inputMode="url" />
         </label>
-        <label title="Vacío: se usa un token de acceso personal (Jira Data Center / Server). Con un usuario, se entra con usuario y contraseña (o token): en Jira Cloud es tu correo con un token de API.">
-          Usuario o correo <span className="muted">(opcional)</span>
+        <label title="Empty: a personal access token is used (Jira Data Center / Server). With a user, it signs in with user and password (or token): on Jira Cloud that is your email with an API token.">
+          User or email <span className="muted">(optional)</span>
           <input
             value={jiraUser}
             onChange={(e) => setJiraUser(e.target.value)}
             autoComplete="off"
-            placeholder={cloud ? 'Tu correo de Atlassian (obligatorio en Jira Cloud)' : 'Vacío si usas un token de acceso personal'}
+            placeholder={cloud ? 'Your Atlassian email (required on Jira Cloud)' : 'Empty if you use a personal access token'}
           />
         </label>
         <label>
-          {cloud ? 'Token de API' : jiraUser.trim() ? 'Contraseña o token' : 'Token de acceso personal'}
+          {cloud ? 'API token' : jiraUser.trim() ? 'Password or token' : 'Personal access token'}
           <input
             type="password"
             autoComplete="off"
@@ -139,21 +139,21 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
             onChange={(e) => setJiraToken(e.target.value)}
             placeholder={
               settings.jira.hasToken
-                ? 'Hay uno guardado; escribe otro para reemplazarlo'
+                ? 'One is saved; type another to replace it'
                 : cloud
-                  ? 'id.atlassian.com → Seguridad → Tokens de API'
-                  : 'Perfil de Jira → Tokens de acceso personal'
+                  ? 'id.atlassian.com → Security → API tokens'
+                  : 'Jira profile → Personal access tokens'
             }
           />
         </label>
         <p className="muted small">
           {cloud
-            ? 'Jira Cloud: tu correo como usuario y un token de API como contraseña. La contraseña de tu cuenta no sirve.'
-            : 'Jira Data Center / Server: deja el usuario vacío y pega un token de acceso personal. Si tu empresa no los tiene habilitados, escribe tu usuario y tu contraseña.'}
+            ? "Jira Cloud: your email as the user and an API token as the password. Your account's password does not work."
+            : "Jira Data Center / Server: leave the user empty and paste a personal access token. If your company has them turned off, type your user and password."}
         </p>
         <div className="settings-actions">
           <button type="button" className="btn" onClick={testJira} disabled={!jiraUrl.trim() || (!jiraToken && !settings.jira.hasToken)}>
-            Probar conexión
+            Test connection
           </button>
           {settings.jira.hasToken && (
             <button
@@ -166,69 +166,69 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
                 setResult(null);
               })}
             >
-              Quitar token
+              Remove token
             </button>
           )}
           {result && <span className={`pill ${result.ok ? 'good' : 'bad'}`}>{result.text}</span>}
         </div>
-        <p className="muted small">Cadence Plan solo consulta Jira (peticiones GET): nunca crea ni modifica incidencias.</p>
+        <p className="muted small">Cadence Plan only reads from Jira (GET requests): it never creates or changes issues.</p>
       </fieldset>
       <fieldset className="settings-group">
-        <legend>Asistente de planificación</legend>
-        <label title="A qué servicio de modelos se conecta el asistente.">
-          Proveedor
+        <legend>Planning assistant</legend>
+        <label title="Which model service the assistant connects to.">
+          Provider
           <select value={provider} onChange={(e) => changeProvider(e.target.value as AiProvider)}>
-            <option value="openai">Compatible con OpenAI (Azure OpenAI, OpenAI, Ollama…)</option>
-            <option value="copilot">GitHub Copilot (con tu licencia)</option>
+            <option value="openai">OpenAI compatible (Azure OpenAI, OpenAI, Ollama…)</option>
+            <option value="copilot">GitHub Copilot (with your license)</option>
           </select>
         </label>
         {provider === 'copilot' ? (
           <details className="help-details">
-            <summary>Cómo conectar con GitHub Copilot</summary>
+            <summary>How to connect to GitHub Copilot</summary>
             <ul className="small">
               <li>
-                <strong>Token:</strong> uno de GitHub de una cuenta con licencia de Copilot. Lo más directo, si tienes GitHub CLI: en una terminal,{' '}
-                <code>gh auth token</code> (empieza por <code>gho_</code>). Los tokens personales clásicos (<code>ghp_</code>) no funcionan.
+                <strong>Token:</strong> a GitHub token from an account with a Copilot license. The simplest way, if you have GitHub CLI: in a terminal,{' '}
+                <code>gh auth token</code> (it starts with <code>gho_</code>). Classic personal tokens (<code>ghp_</code>) do not work.
               </li>
               <li>
-                <strong>Dirección:</strong> <code>{COPILOT_URL}</code>. Si tu plan lo pide, la de Copilot Business (<code>https://api.business.githubcopilot.com</code>)
-                o Enterprise (<code>https://api.enterprise.githubcopilot.com</code>); si tu empresa usa GHE.com, <code>https://copilot-api.SUBDOMINIO.ghe.com</code>.
+                <strong>Address:</strong> <code>{COPILOT_URL}</code>. If your plan needs it, Copilot Business's (<code>https://api.business.githubcopilot.com</code>)
+                or Enterprise's (<code>https://api.enterprise.githubcopilot.com</code>); if your company uses GHE.com, <code>https://copilot-api.SUBDOMAIN.ghe.com</code>.
               </li>
               <li>
-                <strong>Modelo:</strong> pulsa «Ver modelos» para elegir entre los que permiten tu licencia y tu organización. El asistente necesita uno que use
-                herramientas.
+                <strong>Model:</strong> press «See models» to choose among the ones your license and organization allow. The assistant needs one that can use
+                tools.
               </li>
               <li>
-                Es la API que usan herramientas como n8n, LiteLLM o Docker, pero GitHub no la publica para otras apps: puede cambiar sin aviso. Cada mensaje
-                cuenta para tu cuota de Copilot. Usa una cuenta y un uso que tu empresa permita.
+                It is the API that tools such as n8n, LiteLLM or Docker use, but GitHub does not publish it for other apps: it may change without notice. Each message
+                counts toward your Copilot quota. Use an account and a usage your company allows.
               </li>
             </ul>
           </details>
         ) : (
           <details className="help-details">
-            <summary>¿Qué servicio puedo usar?</summary>
+            <summary>Which service can I use?</summary>
             <ul className="small">
               <li>
-                Cualquiera con la API de OpenAI (<code>/chat/completions</code>) y llamadas a herramientas: el Azure OpenAI o Azure AI Foundry de tu empresa
-                (<code>https://RECURSO.openai.azure.com/openai/v1</code>, con su clave), OpenAI (<code>https://api.openai.com/v1</code>) o un modelo local con
-                Ollama (<code>http://localhost:11434/v1</code>; el token puede ser cualquier texto).
+                Any with the OpenAI API (<code>/chat/completions</code>) and tool calls: your company's Azure OpenAI or Azure AI Foundry
+                (<code>https://RESOURCE.openai.azure.com/openai/v1</code>, with its key), OpenAI (<code>https://api.openai.com/v1</code>) or a local model with
+                Ollama (<code>http://localhost:11434/v1</code>; the token can be any text).
               </li>
-              <li>Para usar tu licencia de GitHub Copilot, elige ese proveedor arriba.</li>
+              <li>To use your GitHub Copilot license, choose that provider above.</li>
             </ul>
           </details>
         )}
         <label
           title={
             provider === 'copilot'
-              ? 'La API de Copilot. Cambia solo si tu plan (Business / Enterprise) o tu empresa (GHE.com) usan otra.'
-              : 'Dirección de una API compatible con OpenAI, hasta la versión (…/v1). Se le añade /chat/completions.'
+              ? "Copilot's API. Change it only if your plan (Business / Enterprise) or your company (GHE.com) uses another one."
+              : 'Address of an OpenAI-compatible API, up to the version (…/v1). /chat/completions is added to it.'
           }
         >
-          Dirección base
+          Base address
           <input
             value={aiUrl}
             onChange={(e) => setAiUrl(e.target.value)}
-            placeholder={provider === 'copilot' ? COPILOT_URL : 'https://…/v1 (se añade /chat/completions)'}
+            placeholder={provider === 'copilot' ? COPILOT_URL : 'https://…/v1 (/chat/completions is added)'}
             inputMode="url"
           />
         </label>
@@ -242,34 +242,34 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
               onChange={(e) => setAiToken(e.target.value)}
               placeholder={
                 settings.ai.hasToken
-                  ? 'Hay un token guardado; escribe otro para reemplazarlo'
+                  ? 'A token is saved; type another to replace it'
                   : provider === 'copilot'
-                    ? 'Token de GitHub (p. ej. el de «gh auth token»)'
-                    : 'Clave de API o token del servicio'
+                    ? 'GitHub token (e.g. the one from «gh auth token»)'
+                    : "The service's API key or token"
               }
             />
           </label>
           <label>
-            Modelo
+            Model
             {models && models.length > 0 ? (
               <select value={aiModel} onChange={(e) => setAiModel(e.target.value)}>
                 {!models.some((m) => m.id === aiModel) && aiModel && <option value={aiModel}>{aiModel}</option>}
                 {models.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name !== m.id ? `${m.name} (${m.id})` : m.id}
-                    {m.tools === false ? ' · sin herramientas' : ''}
+                    {m.tools === false ? ' · no tools' : ''}
                   </option>
                 ))}
               </select>
             ) : (
-              <input value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder="p. ej. gpt-4.1, o «Ver modelos»" spellCheck={false} />
+              <input value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder="e.g. gpt-4.1, or «See models»" spellCheck={false} />
             )}
           </label>
         </div>
         {provider === 'copilot' && (
           <details className="help-details">
-            <summary>Avanzado</summary>
-            <label title="Cabecera que la API de Copilot exige para identificar la integración. Cámbiala solo si tu token es rechazado y tu empresa usa otra.">
+            <summary>Advanced</summary>
+            <label title="Header Copilot's API requires to identify the integration. Change it only if your token is refused and your company uses another one.">
               Copilot-Integration-Id
               <input value={integrationId} onChange={(e) => setIntegrationId(e.target.value)} placeholder={`${COPILOT_INTEGRATION_ID} (por defecto)`} spellCheck={false} />
             </label>
@@ -282,16 +282,16 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
             onClick={testAi}
             disabled={!aiUrl.trim() || !aiModel.trim() || (!aiToken && !settings.ai.hasToken)}
           >
-            Probar conexión
+            Test connection
           </button>
           <button
             type="button"
             className="btn"
             onClick={listModels}
             disabled={!aiUrl.trim() || (!aiToken && !settings.ai.hasToken)}
-            title="Guarda la dirección y el token y pide al servicio la lista de modelos de chat disponibles."
+            title="Saves the address and the token and asks the service for its list of chat models."
           >
-            Ver modelos
+            See models
           </button>
           {settings.ai.hasToken && (
             <button
@@ -304,22 +304,22 @@ export function SettingsDialog(props: { run: Run; onSaved: (s: IntegrationSettin
                 setAiResult(null);
               })}
             >
-              Quitar token
+              Remove token
             </button>
           )}
           {aiResult && <span className={`pill ${aiResult.ok ? 'good' : 'bad'}`}>{aiResult.text}</span>}
         </div>
         <p className="muted small">
-          Al usar el asistente se envían al modelo los nombres, fechas, duraciones, dependencias y recursos del plan abierto. Los cambios
-          se proponen en una copia y solo llegan al plan si los aplicas.
+          Using the assistant sends the open plan's names, dates, durations, dependencies and people to the model. Changes
+          are proposed on a copy and reach the plan only if you apply them.
         </p>
       </fieldset>
-      <Actions onCancel={props.onCancel} submit="Guardar" />
+      <Actions onCancel={props.onCancel} submit="Save" />
     </Modal>
   );
 }
 
-const ACTION: Record<JiraPreviewItem['action'], string> = { new: 'Nueva', update: 'Actualiza', same: 'Sin cambios' };
+const ACTION: Record<JiraPreviewItem['action'], string> = { new: 'New', update: 'Updates', same: 'No changes' };
 
 type ImportMode = 'epic' | 'jql';
 
@@ -436,11 +436,11 @@ export function JiraImportDialog(props: {
   const where = !epic
     ? ''
     : !targetTask
-      ? `Se crea la fase «${epic.group}» al final del plan y las tareas nuevas van dentro. Luego puedes moverla arrastrando su número de fila.`
+      ? `A phase «${epic.group}» is created at the end of the plan with the new tasks in it. You can then move it by dragging its row number.`
       : targetTask.summary
-        ? `Las tareas nuevas van dentro de la fase «${targetTask.name}» (fila ${targetTask.id}).`
-        : `«${targetTask.name}» (fila ${targetTask.id}) pasa a ser una fase con estas tareas: sus fechas y su trabajo saldrán de ellas` +
-          (targetTask.resourceNames ? `, y deja de estar asignada a ${targetTask.resourceNames} para no contar dos veces ese trabajo.` : '.');
+        ? `The new tasks go into the phase «${targetTask.name}» (row ${targetTask.id}).`
+        : `«${targetTask.name}» (row ${targetTask.id}) becomes a phase with these tasks: its dates and work will come from them` +
+          (targetTask.resourceNames ? `, and it is no longer assigned to ${targetTask.resourceNames}, so that work is not counted twice.` : '.');
   const linkable = !!epic && !!targetTask && !JIRA_KEY.test(targetTask.name);
   /** a placeholder's finish is lost once it is a phase: it can stay as its deadline (D-43) */
   const keepable = !!epic && !!targetTask && !targetTask.summary && targetTask.deadline == null;
@@ -457,7 +457,7 @@ export function JiraImportDialog(props: {
 
   return (
     <Modal
-      title="Importar de Jira"
+      title="Import from Jira"
       wide
       onCancel={props.onCancel}
       onSubmit={() => {
@@ -478,24 +478,24 @@ export function JiraImportDialog(props: {
         else props.onImport({ issues, group: group.trim(), createResources });
       }}
     >
-      <div className="chips jira-modes" role="tablist" aria-label="Qué importar">
+      <div className="chips jira-modes" role="tablist" aria-label="What to import">
         <button type="button" role="tab" aria-selected={mode === 'epic'} className={`chip${mode === 'epic' ? ' active' : ''}`} onClick={() => switchTo('epic')}
-          title="Una épica con sus incidencias: quedan agrupadas en una fase del plan.">
-          Épica
+          title="An epic with its issues: they are grouped in a phase of the plan.">
+          Epic
         </button>
         <button type="button" role="tab" aria-selected={mode === 'jql'} className={`chip${mode === 'jql' ? ' active' : ''}`} onClick={() => switchTo('jql')}
-          title="Cualquier búsqueda de Jira escrita en JQL (un sprint, un filtro, una versión…).">
-          Consulta JQL
+          title="Any Jira search written in JQL (a sprint, a filter, a version…).">
+          JQL query
         </button>
       </div>
       <p className="muted small">
-        Solo lectura: se consulta Jira y se crean o actualizan tareas en este plan. Cada tarea lleva la clave de su incidencia («WEB-12 · …»),
-        así que importar de nuevo actualiza en lugar de duplicar. Todo se deshace con un solo Ctrl+Z.
+        Read only: Jira is queried and tasks are created or updated in this plan. Each task carries its issue's key («WEB-12 · …»),
+        so importing again updates instead of duplicating. A single Ctrl+Z undoes it all.
       </p>
       {mode === 'epic' ? (
         <div className="jira-query">
-          <label className="grow" title="La clave de la épica (WEB-120) o su enlace, tal como lo copias del navegador. Se traen las incidencias que contiene.">
-            Épica
+          <label className="grow" title="The epic's key (WEB-120) or its link, as you copy it from the browser. Its issues are brought in.">
+            Epic
             <input
               autoFocus
               value={epicKey}
@@ -510,13 +510,13 @@ export function JiraImportDialog(props: {
             />
           </label>
           <button type="button" className="btn" onClick={() => searchEpic()} disabled={!epicKey.trim() || searching}>
-            {searching ? 'Buscando…' : 'Buscar'}
+            {searching ? 'Searching…' : 'Search'}
           </button>
         </div>
       ) : (
         <div className="jira-query">
-          <label className="grow" title="Consulta en el lenguaje de búsqueda de Jira (JQL), la misma que en su buscador avanzado. Ejemplo: project = WEB AND sprint in openSprints()">
-            Consulta JQL
+          <label className="grow" title="A query in Jira's search language (JQL), the same as in its advanced search. Example: project = WEB AND sprint in openSprints()">
+            JQL query
             <input
               autoFocus
               value={jql}
@@ -529,12 +529,12 @@ export function JiraImportDialog(props: {
               }}
             />
           </label>
-          <label className="narrow" title="Número máximo de incidencias que se traen (hasta 500).">
-            Máximo
+          <label className="narrow" title="Most issues to bring in (up to 500).">
+            Maximum
             <input type="number" min={1} max={500} value={max} onChange={(e) => setMax(Number(e.target.value) || 200)} />
           </label>
           <button type="button" className="btn" onClick={searchJql} disabled={!jql.trim() || searching}>
-            {searching ? 'Buscando…' : 'Buscar'}
+            {searching ? 'Searching…' : 'Search'}
           </button>
         </div>
       )}
@@ -547,29 +547,29 @@ export function JiraImportDialog(props: {
           </div>
           {epic.items.length > 0 && (
             <>
-              <label className="jira-target" title="La tarea del plan que representa a la épica (por ejemplo, un placeholder «Checkout»): las incidencias se crean dentro de ella. O una fase nueva al final del plan.">
-                Van dentro de
+              <label className="jira-target" title="The plan task that stands for the epic (for example, a placeholder «Checkout»): the issues are created inside it. Or a new phase at the end of the plan.">
+                They go inside
                 <select value={target} onChange={(e) => chooseTarget(e.target.value)}>
-                  <option value="">Una fase nueva: «{epic.group}»</option>
+                  <option value="">A new phase: «{epic.group}»</option>
                   {tasks.map((t) => (
                     <option key={t.uid} value={t.uid}>
                       {'\u00a0\u00a0'.repeat(t.level)}{t.id} · {t.name}
-                      {String(t.uid) === String(epic.taskUid) ? (epic.matchedBy === 'key' ? '  (tiene la clave de la épica)' : '  (mismo nombre que la épica)') : ''}
+                      {String(t.uid) === String(epic.taskUid) ? (epic.matchedBy === 'key' ? "  (has the epic's key)" : '  (same name as the epic)') : ''}
                     </option>
                   ))}
                 </select>
               </label>
-              <p className="muted small">{where}{counts.update + counts.same > 0 ? ' Las que ya están en el plan se actualizan donde están.' : ''}</p>
+              <p className="muted small">{where}{counts.update + counts.same > 0 ? ' The ones already in the plan are updated where they are.' : ''}</p>
               {linkable && (
-                <label className="check-row" title="Así la sección Jira compara las fechas de la fase con las de la épica, e importar de nuevo la encuentra aunque cambie de nombre.">
+                <label className="check-row" title="This way the Jira section compares the phase's dates with the epic's, and importing again finds it even if it is renamed.">
                   <input type="checkbox" checked={link} onChange={(e) => setLink(e.target.checked)} />
-                  Vincularla a la épica: pasa a llamarse «{epic.epic.key} · {targetTask!.name.trim()}»
+                  Link it to the epic: it is renamed «{epic.epic.key} · {targetTask!.name.trim()}»
                 </label>
               )}
               {keepable && (
-                <label className="check-row" title="Como fase, su fin saldrá de las tareas de la épica. Con la fecha límite no se pierde la fecha comprometida: el Gantt la marca y Riesgo avisa si la fase termina después. Se puede cambiar o borrar en la columna «Fecha límite» (vistas Seguimiento y Línea base).">
+                <label className="check-row" title="As a phase, its finish will come from the epic's tasks. With the deadline the committed date is not lost: the Gantt marks it and Risk warns if the phase finishes later. It can be changed or cleared in the «Deadline» column (Tracking and Baseline views).">
                   <input type="checkbox" checked={keepFinish} onChange={(e) => setKeepFinish(e.target.checked)} />
-                  Guardar su fin actual, {formatDate(targetTask!.finish)}, como fecha límite de la fase
+                  Keep its current finish, {formatDate(targetTask!.finish)}, as the phase's deadline
                 </label>
               )}
             </>
@@ -578,7 +578,7 @@ export function JiraImportDialog(props: {
       )}
 
       {items && (items.length === 0 ? (
-        gone.length === 0 && <p className="muted">{mode === 'epic' ? 'La épica no tiene incidencias, o no tienes permiso para verlas.' : 'La consulta no devolvió incidencias.'}</p>
+        gone.length === 0 && <p className="muted">{mode === 'epic' ? 'The epic has no issues, or you are not allowed to see them.' : 'The query returned no issues.'}</p>
       ) : (
         <div className="jira-results">
           <table className="data-table">
@@ -588,12 +588,12 @@ export function JiraImportDialog(props: {
                   <input
                     type="checkbox"
                     checked={all}
-                    aria-label="Seleccionar todas"
+                    aria-label="Select all"
                     onChange={() => setChecked(all ? new Set() : new Set(items.map((i) => i.issue.key)))}
                   />
                 </th>
-                <th>Incidencia y lo que cambia en el plan</th>
-                <th>Responsable</th>
+                <th>Issue and what changes in the plan</th>
+                <th>Assignee</th>
                 <th className="right">Estim.</th>
                 <th>Plan</th>
               </tr>
@@ -627,13 +627,13 @@ export function JiraImportDialog(props: {
       ))}
 
       {gone.length > 0 && (
-        <section className="jira-gone" aria-label="Ya no están en la épica">
+        <section className="jira-gone" aria-label="No longer in the epic">
           <h4>
-            Ya no están en la épica <span className="badge muted-badge">{gone.length}</span>
+            No longer in the epic <span className="badge muted-badge">{gone.length}</span>
           </h4>
           <p className="muted small">
-            Están en la fase pero Jira ya no las lista en la épica: se movieron a otra, se borraron o no tienes permiso para verlas. Las marcadas se quitan
-            del plan (Ctrl+Z las devuelve). Las que tienen avance no se marcan solas.
+            They are in the phase but Jira no longer lists them in the epic: they moved to another one, were deleted, or you are not allowed to see them. The checked ones are removed
+            from the plan (Ctrl+Z brings them back). The ones with progress are not checked by default.
           </p>
           <ul>
             {gone.map((g) => (
@@ -654,19 +654,19 @@ export function JiraImportDialog(props: {
       {items && items.length > 0 && (
         <div className="jira-options">
           {mode === 'epic' ? (
-            <label title="Cada tarea nueva queda con la restricción «No comenzar antes de» ese día, para que la épica quede en su lugar del roadmap. Vacío: empiezan cuanto antes (al inicio del proyecto o tras sus predecesoras). Las tareas que ya estaban en el plan no cambian de fecha.">
-              Las tareas nuevas no empiezan antes del
+            <label title="Each new task gets the constraint «Start no earlier than» that day, so the epic keeps its place in the roadmap. Empty: they start as soon as possible (at the plan's start or after their predecessors). Tasks already in the plan keep their dates.">
+              New tasks start no earlier than
               <input type="date" value={startNotBefore} onChange={(e) => setStartNotBefore(e.target.value)} />
             </label>
           ) : (
-            <label title="Nombre de una fase del plan donde colocar las tareas nuevas. Si no existe, se crea. Vacío: se añaden al final del plan.">
-              Tareas nuevas bajo la tarea resumen
-              <input value={group} onChange={(e) => setGroup(e.target.value)} placeholder="(vacío: al final del plan)" />
+            <label title="Name of a phase of the plan to put the new tasks in. If it does not exist, it is created. Empty: they are added at the end of the plan.">
+              New tasks under the summary task
+              <input value={group} onChange={(e) => setGroup(e.target.value)} placeholder="(empty: at the end of the plan)" />
             </label>
           )}
-          <label className="check-row" title="Si el responsable de una incidencia no existe como recurso en el plan, se crea con su nombre y se le asigna la tarea.">
+          <label className="check-row" title="If an issue's assignee is not among the plan's people, they are created with their name and assigned the task.">
             <input type="checkbox" checked={createResources} onChange={(e) => setCreateResources(e.target.checked)} />
-            Crear los responsables que no existan como recursos
+            Add to the plan the assignees who are not among its people
           </label>
         </div>
       )}
@@ -674,10 +674,10 @@ export function JiraImportDialog(props: {
         onCancel={props.onCancel}
         submit={
           !items
-            ? 'Buscar'
+            ? 'Search'
             : mode === 'epic' && epic?.matchedBy === 'key' && targetTask?.uid === epic.taskUid
-              ? `Traer ${total} ${total === 1 ? 'cambio' : 'cambios'}`
-              : `Importar ${checked.size}${checked.size ? ` (${counts.new} nuevas, ${counts.update + counts.same} existentes)` : ''}`
+              ? `Bring ${total} ${total === 1 ? 'change' : 'changes'}`
+              : `Import ${checked.size}${checked.size ? ` (${counts.new} new, ${counts.update + counts.same} existing)` : ''}`
         }
         disabled={items != null && total === 0}
       />
@@ -748,7 +748,7 @@ export function JiraRefreshDialog(props: {
 
   return (
     <Modal
-      title="Actualizar desde Jira"
+      title="Update from Jira"
       wide
       onCancel={props.onCancel}
       onSubmit={() =>
@@ -757,16 +757,16 @@ export function JiraRefreshDialog(props: {
       }
     >
       <p className="muted small">
-        Consulta en Jira el estado actual de las incidencias que ya están en el plan (las tareas «WEB-12 · …») y lo pasa al avance de cada tarea. Solo lee
-        de Jira: no cambia nada allí. Todo se deshace con un solo Ctrl+Z.
+        Reads from Jira the current status of the issues already in the plan (the tasks «WEB-12 · …») and turns it into each task's progress. It only reads
+        from Jira: nothing changes there. A single Ctrl+Z undoes it all.
       </p>
       <details className="help-details">
-        <summary>¿Cómo se calcula el avance?</summary>
+        <summary>How is progress worked out?</summary>
         <ul className="small">
-          <li><strong>Terminada</strong> en Jira (categoría «Done»): 100 %.</li>
-          <li><strong>Con tiempo cargado</strong>: cargado ÷ (cargado + restante), igual que la barra de progreso de Jira. Sin terminar, nunca pasa de 99 %.</li>
-          <li><strong>Por hacer</strong> sin tiempo cargado: 0 %.</li>
-          <li><strong>En curso</strong> sin tiempo cargado: el avance no cambia (Jira no dice cuánto falta).</li>
+          <li><strong>Done</strong> in Jira (category «Done»): 100 %.</li>
+          <li><strong>With time logged</strong>: logged ÷ (logged + remaining), like Jira's progress bar. While not done, it never goes past 99 %.</li>
+          <li><strong>To do</strong> with no time logged: 0 %.</li>
+          <li><strong>In progress</strong> with no time logged: progress does not change (Jira does not say how much is left).</li>
         </ul>
       </details>
 
@@ -782,19 +782,19 @@ export function JiraRefreshDialog(props: {
                     type="checkbox"
                     checked={all}
                     disabled={selectable.length === 0}
-                    aria-label="Seleccionar todas"
+                    aria-label="Select all"
                     onChange={() => setChecked(all ? new Set() : new Set(selectable.map((i) => i.key)))}
                   />
                 </th>
-                <th>Tarea</th>
-                <th>En Jira</th>
-                <th className="changes">Qué cambia en el plan</th>
+                <th>Task</th>
+                <th>In Jira</th>
+                <th className="changes">What changes in the plan</th>
               </tr>
             </thead>
             <tbody>
               {items.map((i) => {
                 const can = changes(i);
-                const words = i.changes.filter((c) => updateWork || !c.startsWith('trabajo '));
+                const words = i.changes.filter((c) => updateWork || !c.startsWith('work '));
                 return (
                   <tr key={i.key} className={can && checked.has(i.key) ? '' : 'unchecked'}>
                     <td className="num">
@@ -813,26 +813,26 @@ export function JiraRefreshDialog(props: {
                             {i.issue.status ?? '—'}
                           </span>
                           <div className="muted small">
-                            {i.issue.spentHours ? `${hText(i.issue.spentHours)} cargadas` : 'nada cargado'}
-                            {i.issue.remainingHours != null && i.issue.statusCategory !== 'done' ? ` · ${hText(i.issue.remainingHours)} restantes` : ''}
+                            {i.issue.spentHours ? `${hText(i.issue.spentHours)} logged` : 'nothing logged'}
+                            {i.issue.remainingHours != null && i.issue.statusCategory !== 'done' ? ` · ${hText(i.issue.remainingHours)} remaining` : ''}
                           </div>
                         </>
                       ) : (
-                        <span className="pill bad">No encontrada</span>
+                        <span className="pill bad">Not found</span>
                       )}
                     </td>
                     <td className="changes">
                       {can ? (
-                        words.filter((c) => c.startsWith('avance ') || c.startsWith('trabajo ')).join(' · ')
+                        words.filter((c) => c.startsWith('progress ') || c.startsWith('work ')).join(' · ')
                       ) : (
                         <span className="muted small">
-                          {i.action === 'same' || (i.issue && !can && words.every((c) => c.startsWith('trabajo ')))
-                            ? `Sin cambios (${pctText(i.percentBefore)})`
+                          {i.action === 'same' || (i.issue && !can && words.every((c) => c.startsWith('work ')))
+                            ? `No changes (${pctText(i.percentBefore)})`
                             : words.join(' · ')}
                         </span>
                       )}
-                      {can && words.some((c) => !c.startsWith('avance ') && !c.startsWith('trabajo ')) && (
-                        <div className="muted small">{words.filter((c) => !c.startsWith('avance ') && !c.startsWith('trabajo ')).join(' · ')}</div>
+                      {can && words.some((c) => !c.startsWith('progress ') && !c.startsWith('work ')) && (
+                        <div className="muted small">{words.filter((c) => !c.startsWith('progress ') && !c.startsWith('work ')).join(' · ')}</div>
                       )}
                     </td>
                   </tr>
@@ -844,22 +844,22 @@ export function JiraRefreshDialog(props: {
       )}
       {missing > 0 && (
         <p className="muted small">
-          {missing === 1 ? '1 tarea no se encontró' : `${missing} tareas no se encontraron`} en Jira: puede que se haya borrado o movido a otro proyecto, o que tu
-          usuario no la pueda ver. Se dejan como están.
+          {missing === 1 ? '1 task was not found' : `${missing} tasks were not found`} in Jira: it may have been deleted or moved to another project, or your
+          user may not be allowed to see it. They are left as they are.
         </p>
       )}
 
-      <label className="check-row" title="Además del avance, cambia el trabajo (horas) de cada tarea a lo cargado + lo restante en Jira, para que el trabajo real del plan coincida con las horas cargadas. En tareas de unidades fijas cambia también la duración. Solo en tareas con recursos.">
+      <label className="check-row" title="Besides progress, sets each task's work (hours) to logged + remaining in Jira, so the plan's actual work matches the logged hours. On fixed-units tasks the duration changes too. Only on tasks with people.">
         <input type="checkbox" checked={updateWork} onChange={(e) => toggleWork(e.target.checked)} />
-        Actualizar también el trabajo: horas cargadas + restantes en Jira
+        Also update the work: hours logged + remaining in Jira
       </label>
-      <label className="check-row" title="El seguimiento compara lo hecho con lo que debería estar hecho a la fecha de estado. Si traes el avance de hoy, conviene que la fecha de estado sea hoy.">
+      <label className="check-row" title="Tracking compares what is done with what should be done by the status date. If you bring in today's progress, the status date should be today.">
         <input type="checkbox" checked={setStatus} onChange={(e) => setSetStatus(e.target.checked)} />
-        Poner la fecha de estado en hoy ({formatDate(today)}){status != null && !statusIsToday ? `; ahora es ${formatDate(status)}` : ''}
+        Set the status date to today ({formatDate(today)}){status != null && !statusIsToday ? `; it is ${formatDate(status)} now` : ''}
       </label>
       <Actions
         onCancel={props.onCancel}
-        submit={selected.length ? `Actualizar ${selected.length} ${selected.length === 1 ? 'tarea' : 'tareas'}` : 'Nada que actualizar'}
+        submit={selected.length ? `Update ${selected.length} ${selected.length === 1 ? 'task' : 'tasks'}` : 'Nothing to update'}
         disabled={selected.length === 0}
       />
     </Modal>

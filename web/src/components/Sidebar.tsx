@@ -1,43 +1,40 @@
+import { Logo } from './Logo';
 import { Icon, type IconName } from '../icons';
 
 export type Section = 'portfolio' | 'project' | 'tracking' | 'resources' | 'calendars' | 'compare' | 'risk' | 'jira' | 'mywork' | 'team';
 
-const ITEMS: { id: Section; label: string; icon: IconName; help: string }[] = [
-  { id: 'portfolio', label: 'Cartera', icon: 'folder', help: 'Abrir, crear o subir proyectos (.pod, .mpp, .xml) y recuperar trabajo sin guardar.' },
-  { id: 'project', label: 'Proyecto', icon: 'gantt', help: 'Las tareas del plan: tabla editable y diagrama de Gantt.' },
-  { id: 'tracking', label: 'Seguimiento', icon: 'target', help: 'Panel de estado: avance real frente al previsto, curva S, fases retrasadas y tareas que requieren atención.' },
-  { id: 'resources', label: 'Recursos', icon: 'user', help: 'Personas, equipos y materiales del plan: capacidad, tarifas y carga de trabajo.' },
-  { id: 'calendars', label: 'Calendarios', icon: 'calendar', help: 'Días y horas laborables del proyecto y de cada recurso: festivos, vacaciones, jornadas.' },
-  { id: 'compare', label: 'Comparar', icon: 'compare', help: 'Diferencias entre un escenario y su plan base: fin, costo, trabajo y tareas que cambian.' },
-  { id: 'risk', label: 'Riesgo', icon: 'alert', help: 'Puntos débiles del cronograma: fechas límite, tareas vencidas, ruta crítica, sobreasignación, tareas sin vínculos…' },
-  { id: 'jira', label: 'Jira', icon: 'ticket', help: 'Fechas del plan frente a las de sus tickets de Jira: cuáles no coinciden y en cuáles ya pasaron días. Solo lee de Jira: no cambia las fechas del plan.' },
-  { id: 'mywork', label: 'Mi trabajo', icon: 'check', help: 'Tus tareas en todos los proyectos abiertos (vencidas, en curso, próximas), con el avance editable.' },
-  { id: 'team', label: 'Mi equipo', icon: 'users', help: 'Carga semanal de cada persona sumando todos los proyectos abiertos: quién está sobreasignado y quién tiene hueco.' },
+export const ITEMS: { id: Section; label: string; icon: IconName; help: string }[] = [
+  { id: 'portfolio', label: 'Plans', icon: 'folder', help: 'Open, create or upload plans (.pod, .mpp, .xml) and recover unsaved work.' },
+  { id: 'project', label: 'Project', icon: 'gantt', help: "The plan's tasks: editable table and Gantt chart." },
+  { id: 'tracking', label: 'Tracking', icon: 'target', help: 'Status dashboard: actual progress against planned, S-curve, late phases and tasks that need attention.' },
+  { id: 'resources', label: 'People', icon: 'user', help: 'Who works on the plan (also equipment and materials): capacity, rates and workload.' },
+  { id: 'calendars', label: 'Calendars', icon: 'calendar', help: 'Working days and hours of the project and of each person: holidays, time off, working hours.' },
+  { id: 'compare', label: 'Compare', icon: 'compare', help: 'What changed: the plan against its last save, its baseline, another file or, for a scenario, its base plan. With a summary to copy.' },
+  { id: 'risk', label: 'Risk', icon: 'alert', help: "The schedule's weak spots: deadlines, overdue tasks, critical path, overallocation, tasks without links…" },
+  { id: 'jira', label: 'Jira', icon: 'ticket', help: "The plan's dates against its Jira tickets': which ones differ and which are past due. Only reads from Jira: the plan's dates do not change." },
+  { id: 'mywork', label: 'My work', icon: 'check', help: 'Your tasks across all open plans (overdue, in progress, coming up), with editable progress.' },
+  { id: 'team', label: 'My team', icon: 'users', help: "Each person's weekly load across all open plans: who is overallocated and who has room." },
 ];
 
 interface Props {
   section: Section;
   hasProject: boolean;
   /** the open project is a scenario: the comparison section applies */
-  isScenario: boolean;
   onSelect: (s: Section) => void;
 }
 
-export function Sidebar({ section, hasProject, isScenario, onSelect }: Props) {
+export function Sidebar({ section, hasProject, onSelect }: Props) {
   return (
-    <nav className="sidebar" aria-label="Secciones">
+    <nav className="sidebar" aria-label="Sections">
       <Attribution />
       <div className="brand">
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden>
-          <rect x="2" y="4" width="11" height="4" rx="2" className="brand-a" />
-          <rect x="7" y="12" width="11" height="4" rx="2" className="brand-b" />
-        </svg>
-        <span>Cadence Plan</span>
+        <Logo size={28} />
+        <span className="brand-name">Cadence<span>Plan</span></span>
       </div>
       <ul>
         {ITEMS.map((it) => {
           const disabled =
-            (!hasProject && (it.id === 'project' || it.id === 'tracking' || it.id === 'resources' || it.id === 'calendars' || it.id === 'risk' || it.id === 'jira')) || (it.id === 'compare' && !isScenario);
+            !hasProject && (it.id === 'project' || it.id === 'tracking' || it.id === 'resources' || it.id === 'calendars' || it.id === 'compare' || it.id === 'risk' || it.id === 'jira');
           return (
             <li key={it.id}>
               <button
@@ -46,10 +43,8 @@ export function Sidebar({ section, hasProject, isScenario, onSelect }: Props) {
                 disabled={disabled}
                 onClick={() => onSelect(it.id)}
                 title={
-                  it.id === 'compare' && !isScenario
-                    ? `${it.help}\nPrimero crea un escenario: Archivo → Nuevo escenario…`
-                    : disabled
-                      ? `${it.help}\nAbre o crea un proyecto para usarlo.`
+                  disabled
+                      ? `${it.help}\nOpen or create a plan to use it.`
                       : it.help
                 }
               >
@@ -71,14 +66,13 @@ export function Sidebar({ section, hasProject, isScenario, onSelect }: Props) {
  */
 function Attribution() {
   return (
-    <div className="attribution" aria-label="Atribución del motor original">
+    <div className="attribution" aria-label="Scheduling engine: ProjectLibre / OpenProj (CPAL 1.0)">
       <a href="http://www.projectlibre.com" target="_blank" rel="noreferrer" title="ProjectLibre, the updated version of OpenProj">
         <img src="/attribution/projectlibre-logo.png" width={144} height={31} alt="ProjectLibre" />
       </a>
       <a href="http://www.projity.com" target="_blank" rel="noreferrer" title="Powered by OpenProj, an open source solution from Projity">
         <img src="/attribution/openproj_logo.png" width={104} height={26} alt="OpenProj" />
       </a>
-      <small>Motor de planificación: ProjectLibre / OpenProj (CPAL 1.0)</small>
     </div>
   );
 }

@@ -80,7 +80,7 @@ public final class Ops {
 	public Dto.Snapshot undo(String id) {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
-			if (!p.journal().undo()) throw new EngineException("No hay nada que deshacer");
+			if (!p.journal().undo()) throw new EngineException("Nothing to undo");
 			p.touch();
 			Calendars.refresh(p); // CalendarEdit.undo only reschedules registered calendar users
 			return Mapper.snapshot(p);
@@ -90,7 +90,7 @@ public final class Ops {
 	public Dto.Snapshot redo(String id) {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
-			if (!p.journal().redo()) throw new EngineException("No hay nada que rehacer");
+			if (!p.journal().redo()) throw new EngineException("Nothing to redo");
 			p.touch();
 			Calendars.refresh(p);
 			return Mapper.snapshot(p);
@@ -114,7 +114,7 @@ public final class Ops {
 	 * (Project.setStartDate moves the start constraint and the schedule follows). One undo step.
 	 */
 	public Dto.Snapshot updateProject(String id, Map<String, Object> changes) {
-		return mutate(id, "Editar proyecto", p -> {
+		return mutate(id, "Edit project", p -> {
 			for (Map.Entry<String, Object> c : changes.entrySet()) setProjectField(p, c.getKey(), c.getValue());
 			p.project().setGroupDirty(true);
 		});
@@ -124,21 +124,21 @@ public final class Ops {
 	void setProjectField(OpenProject p, String key, Object value) {
 		Project project = p.project();
 		String fieldId = PROJECT_FIELDS.get(key);
-		if (fieldId == null) throw new EngineException("Campo de proyecto no editable: " + key);
+		if (fieldId == null) throw new EngineException("Project field not editable: " + key);
 		if ("name".equals(key)) {
 			String name = value == null ? "" : value.toString().trim();
-			if (name.isEmpty()) throw new EngineException("El nombre no puede estar vacío");
-			if (engine.nameTaken(name, p)) throw new EngineException("Ya hay otro proyecto abierto llamado «" + name + "»");
+			if (name.isEmpty()) throw new EngineException("The name cannot be empty");
+			if (engine.nameTaken(name, p)) throw new EngineException("Another open plan is already called «" + name + "»");
 			value = name;
 		}
 		Field field = Configuration.getFieldFromId(fieldId);
-		if (field.isReadOnly(project, null)) throw new EngineException("Campo de solo lectura: " + field.getName());
+		if (field.isReadOnly(project, null)) throw new EngineException("Read-only field: " + field.getName());
 		Object old = field.getValue(project, null);
 		try {
 			if (field.isDate() && value instanceof Number n) field.setValue(project, this, Long.valueOf(n.longValue()), null);
 			else field.setText(project, value == null ? "" : value.toString(), null);
 		} catch (FieldParseException e) {
-			throw new EngineException("Valor no válido para " + field.getName() + ": " + value, e);
+			throw new EngineException("Invalid value for " + field.getName() + ": " + value, e);
 		}
 		Object now = field.getValue(project, null);
 		com.projity.undo.UndoController undo = project.getUndoController();
@@ -148,7 +148,7 @@ public final class Ops {
 
 	/** Inserts a task after {@code afterUid} (or at the end of {@code parentUid}'s children). */
 	public Dto.Snapshot addTask(String id, String name, Long parentUid, Long afterUid) {
-		return mutate(id, "Insertar tarea", p -> {
+		return mutate(id, "Insert task", p -> {
 			NodeModel model = p.project().getTaskOutline();
 			Node parent = parentUid == null ? (Node) model.getRoot() : taskNode(p.project(), parentUid);
 			int position = -1;
@@ -168,17 +168,17 @@ public final class Ops {
 		Node voidNode = blankRow(model, parent, position);
 		Field nameField = Configuration.getFieldFromId("Field.name");
 		return model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
-				name == null || name.isBlank() ? "Nueva tarea" : name, null, NodeModel.NORMAL);
+				name == null || name.isBlank() ? "New task" : name, null, NodeModel.NORMAL);
 	}
 
 	public Dto.Snapshot updateTask(String id, long uid, Map<String, Object> changes) {
-		return mutate(id, "Editar tarea", p -> {
+		return mutate(id, "Edit task", p -> {
 			Node node = taskNode(p.project(), uid);
 			NodeModel model = p.project().getTaskOutline();
 			long work = keepsWork(node, changes) ? Math.round(((NormalTask) node.getImpl()).getWork()) : -1;
 			for (Map.Entry<String, Object> c : changes.entrySet()) {
 				String fieldId = TASK_FIELDS.get(c.getKey());
-				if (fieldId == null) throw new EngineException("Campo de tarea no editable: " + c.getKey());
+				if (fieldId == null) throw new EngineException("Task field not editable: " + c.getKey());
 				setField(model, node, fieldId, c.getValue());
 			}
 			if (work >= 0) restoreWork(model, node, work);
@@ -213,7 +213,7 @@ public final class Ops {
 	}
 
 	public Dto.Snapshot deleteTasks(String id, List<Long> uids) {
-		return mutate(id, "Eliminar tarea", p -> {
+		return mutate(id, "Delete task", p -> {
 			List<Node> nodes = new ArrayList<>();
 			for (Long uid : uids) nodes.add(taskNode(p.project(), uid));
 			p.project().getTaskOutline().remove(nodes, NodeModel.NORMAL);
@@ -221,7 +221,7 @@ public final class Ops {
 	}
 
 	public Dto.Snapshot indentTasks(String id, List<Long> uids, int delta) {
-		return mutate(id, "Cambiar sangría", p -> {
+		return mutate(id, "Change indent", p -> {
 			NodeModel model = p.project().getTaskOutline();
 			List<Node> nodes = new ArrayList<>();
 			for (Long uid : uids) nodes.add(taskNode(p.project(), uid));
@@ -236,14 +236,14 @@ public final class Ops {
 	 * them). Moved tasks get new unique ids, like a cut and paste on the desktop.
 	 */
 	public Dto.Snapshot moveTasks(String id, List<Long> uids, long targetUid, String where) {
-		return mutate(id, "Mover tareas", p -> {
+		return mutate(id, "Move tasks", p -> {
 			NodeModel model = p.project().getTaskOutline();
 			Node target = taskNode(p.project(), targetUid);
 			List<Node> nodes = new ArrayList<>();
 			for (Long uid : uids) {
 				Node n = taskNode(p.project(), uid);
 				if (n == target || isAncestor(model, n, target))
-					throw new EngineException("No se puede mover una tarea dentro de sí misma");
+					throw new EngineException("A task cannot be moved inside itself");
 				nodes.add(n);
 			}
 			if (nodes.isEmpty()) return;
@@ -264,7 +264,7 @@ public final class Ops {
 			if ("into".equals(where)) position = parent.getChildCount();
 			else {
 				int idx = parent.getIndex(target);
-				if (idx < 0) throw new EngineException("Destino no válido");
+				if (idx < 0) throw new EngineException("Invalid destination");
 				position = "after".equals(where) ? idx + 1 : idx;
 			}
 			model.paste(parent, pasted, position, NodeModel.NORMAL);
@@ -280,7 +280,7 @@ public final class Ops {
 	}
 
 	public Dto.Snapshot addResource(String id, String name) {
-		return mutate(id, "Añadir recurso", p -> newResource(p, name));
+		return mutate(id, "Add person", p -> newResource(p, name));
 	}
 
 	/**
@@ -316,18 +316,18 @@ public final class Ops {
 		Node voidNode = blankRow(model, root, -1);
 		Field nameField = Configuration.getFieldFromId("Field.name");
 		Node created = model.replaceImplAndSetFieldValue(voidNode, null, nameField, this,
-				name == null || name.isBlank() ? "Nuevo recurso" : name.strip(), null, NodeModel.NORMAL);
+				name == null || name.isBlank() ? "New person" : name.strip(), null, NodeModel.NORMAL);
 		p.project().setGroupDirty(true);
 		return created;
 	}
 
 	public Dto.Snapshot updateResource(String id, long uid, Map<String, Object> changes) {
-		return mutate(id, "Editar recurso", p -> {
+		return mutate(id, "Edit person", p -> {
 			NodeModel model = p.project().getResourcePool().getResourceOutline();
 			Node node = resourceNode(p.project(), uid);
 			for (Map.Entry<String, Object> c : changes.entrySet()) {
 				String fieldId = RESOURCE_FIELDS.get(c.getKey());
-				if (fieldId == null) throw new EngineException("Campo de recurso no editable: " + c.getKey());
+				if (fieldId == null) throw new EngineException("Person field not editable: " + c.getKey());
 				Object value = c.getValue();
 				if ("Field.standardRate".equals(fieldId) && node.getImpl() instanceof ResourceImpl r) value = rateWithUnit(r, value);
 				setField(model, node, fieldId, value);
@@ -352,11 +352,111 @@ public final class Ops {
 	}
 
 	public Dto.Snapshot deleteResource(String id, long uid) {
-		return mutate(id, "Eliminar recurso", p -> {
-			NodeModel model = p.project().getResourcePool().getResourceOutline();
-			model.remove(resourceNode(p.project(), uid), NodeModel.NORMAL);
+		return deleteResource(id, uid, null);
+	}
+
+	/**
+	 * Deletes a person and takes them off every task first, the way an edit of the task's people does:
+	 * an effort-driven task keeps its work (D-41) instead of losing their share. With reassignTo their
+	 * tasks go to that person instead, at the same units (D-45). One undo step.
+	 */
+	public Dto.Snapshot deleteResource(String id, long uid, Long reassignTo) {
+		return mutate(id, "Delete person", p -> {
+			ResourceImpl gone = (ResourceImpl) resourceNode(p.project(), uid).getImpl();
+			ResourceImpl to = reassignTo == null || reassignTo == uid ? null : (ResourceImpl) resourceNode(p.project(), reassignTo).getImpl();
+			NodeModel tasks = p.project().getTaskOutline();
+			for (NormalTask t : tasksOf(p.project())) {
+				java.util.LinkedHashMap<ResourceImpl, Double> people = people(t);
+				Double units = people.remove(gone);
+				if (units == null) continue;
+				if (to != null) people.putIfAbsent(to, units);
+				setPeople(tasks, taskNode(p.project(), t.getUniqueId()), namesText(people));
+			}
+			p.project().getResourcePool().getResourceOutline().remove(resourceNode(p.project(), uid), NodeModel.NORMAL);
 			p.project().setGroupDirty(true);
 		});
+	}
+
+	/**
+	 * Saves the current dates, work and cost of every task as the baseline (D-50), as the desktop's
+	 * Tools > Save Baseline does for the whole project. Replaces the previous one; one undo step.
+	 */
+	public Dto.Snapshot saveBaseline(String id) {
+		return mutate(id, "Save baseline", p -> p.project().saveCurrentToSnapshot(Integer.valueOf(0), true, null, true));
+	}
+
+	/**
+	 * People on several tasks in one undo step (D-46). mode "add": these join each task (at their
+	 * usual units, up to full time); "remove": they leave it; "replace": each task keeps only these.
+	 * Phases are skipped (their people come from their tasks), and every change keeps an
+	 * effort-driven task's work, as an edit of one task does (D-41).
+	 */
+	public Dto.Snapshot assignPeople(String id, List<Long> uids, List<Long> resourceUids, String mode) {
+		if (!List.of("add", "remove", "replace").contains(mode)) throw new EngineException("Invalid assignment mode: " + mode);
+		return mutate(id, "Assign people (" + uids.size() + (uids.size() == 1 ? " task)" : " tasks)"), p -> {
+			List<ResourceImpl> chosen = new ArrayList<>();
+			for (Long r : resourceUids) chosen.add((ResourceImpl) resourceNode(p.project(), r).getImpl());
+			NodeModel model = p.project().getTaskOutline();
+			List<Long> touched = new ArrayList<>();
+			for (Long uid : uids) {
+				Node n = taskNode(p.project(), uid);
+				if (!(n.getImpl() instanceof NormalTask t) || t.isWbsParent()) continue;
+				java.util.LinkedHashMap<ResourceImpl, Double> people = people(t);
+				String before = namesText(people);
+				if (mode.equals("replace")) {
+					java.util.LinkedHashMap<ResourceImpl, Double> only = new java.util.LinkedHashMap<>();
+					for (ResourceImpl r : chosen) only.put(r, people.getOrDefault(r, usual(r)));
+					people = only;
+				} else {
+					for (ResourceImpl r : chosen)
+						if (mode.equals("add")) people.putIfAbsent(r, usual(r));
+						else people.remove(r);
+				}
+				String after = namesText(people);
+				if (after.equals(before)) continue;
+				setPeople(model, n, after);
+				touched.add(uid);
+			}
+			p.setFocus(touched);
+			p.project().setGroupDirty(true);
+		});
+	}
+
+	private static List<NormalTask> tasksOf(Project project) {
+		List<NormalTask> out = new ArrayList<>();
+		for (java.util.Iterator<?> it = project.getTaskOutlineIterator(); it.hasNext();)
+			if (it.next() instanceof NormalTask t) out.add(t);
+		return out;
+	}
+
+	/** a task's people and their units, in order (the engine's placeholder assignment left out) */
+	private static java.util.LinkedHashMap<ResourceImpl, Double> people(NormalTask t) {
+		java.util.LinkedHashMap<ResourceImpl, Double> out = new java.util.LinkedHashMap<>();
+		for (Object a : t.getAssignments())
+			if (a instanceof Assignment as && as.getResource() instanceof ResourceImpl r && !as.isDefault()) out.put(r, as.getUnits());
+		return out;
+	}
+
+	/** full time, or less for someone who works part time (like the assignment dialog) */
+	private static double usual(ResourceImpl r) {
+		return r.getResourceType() == com.projity.pm.resource.ResourceType.MATERIAL || r.getMaximumUnits() <= 0 ? 1.0 : Math.min(1.0, r.getMaximumUnits());
+	}
+
+	/** «Ana;Luis[50%]», as the people cell is typed (materials by name, like the assignment dialog) */
+	private static String namesText(Map<ResourceImpl, Double> people) {
+		List<String> out = new ArrayList<>();
+		for (Map.Entry<ResourceImpl, Double> e : people.entrySet()) {
+			boolean plain = e.getKey().getResourceType() == com.projity.pm.resource.ResourceType.MATERIAL || Math.abs(e.getValue() - 1) < 0.005;
+			out.add(plain ? e.getKey().getName() : e.getKey().getName() + "[" + Math.round(e.getValue() * 100) + "%]");
+		}
+		return String.join(";", out);
+	}
+
+	/** A task's people, set like an edit of its people cell: an effort-driven task keeps its work (D-41). */
+	private void setPeople(NodeModel model, Node node, String names) throws FieldParseException {
+		long work = keepsWork(node, Map.of("resourceNames", names)) ? Math.round(((NormalTask) node.getImpl()).getWork()) : -1;
+		setField(model, node, "Field.resourceNames", names);
+		if (work >= 0) restoreWork(model, node, work);
 	}
 
 	public Dto.Snapshot recalculate(String id) {
@@ -371,7 +471,7 @@ public final class Ops {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			if (end <= start || step <= 0 || (end - start) / step > 2000)
-				throw new EngineException("Rango de histograma no válido");
+				throw new EngineException("Invalid histogram range");
 			return Mapper.histogram((ResourceImpl) resourceNode(p.project(), uid).getImpl(), start, end, step);
 		});
 	}
@@ -413,7 +513,7 @@ public final class Ops {
 	void setField(NodeModel model, Node node, String fieldId, Object value) throws FieldParseException {
 		Field field = Configuration.getFieldFromId(fieldId);
 		if (field == null) throw new EngineException("Campo desconocido: " + fieldId);
-		if (field.isReadOnly(node, model, null)) throw new EngineException("Campo de solo lectura: " + fieldId);
+		if (field.isReadOnly(node, model, null)) throw new EngineException("Read-only field: " + fieldId);
 		if ("Field.deadline".equals(fieldId) && node.getImpl() instanceof NormalTask t) {
 			setDeadline(model, field, t, value instanceof Number n ? n.longValue() : 0L);
 			return;
@@ -425,7 +525,7 @@ public final class Ops {
 				model.setFieldValue(field, node, this, n.doubleValue(), null, NodeModel.NORMAL);
 			} else if ("Field.taskType".equals(fieldId)) {
 				int type = value instanceof Number n ? n.intValue() : -1;
-				if (type < 0 || type > 2) throw new EngineException("Tipo de tarea no válido: " + value + " (0 unidades fijas, 1 duración fija, 2 trabajo fijo)");
+				if (type < 0 || type > 2) throw new EngineException("Invalid task type: " + value + " (0 fixed units, 1 fixed duration, 2 fixed work)");
 				model.setFieldValue(field, node, this, Integer.valueOf(type), null, NodeModel.NORMAL);
 			} else if (value instanceof Boolean b) {
 				model.setFieldValue(field, node, this, b, null, NodeModel.NORMAL);
@@ -449,7 +549,7 @@ public final class Ops {
 			}
 		} catch (FieldParseException e) {
 			String why = e.getMessage() == null || e.getMessage().isBlank() ? "" : " (" + e.getMessage() + ")";
-			throw new EngineException("Valor no válido para " + field.getName() + ": " + value + why, e);
+			throw new EngineException("Invalid value for " + field.getName() + ": " + value + why, e);
 		}
 	}
 
@@ -511,7 +611,7 @@ public final class Ops {
 			Node n = (Node) i.next();
 			if (n.getImpl() instanceof NormalTask t && t.getUniqueId() == uid) return n;
 		}
-		throw new EngineException.NotFound("Tarea no encontrada: " + uid);
+		throw new EngineException.NotFound("Task not found: " + uid);
 	}
 
 	static Node resourceNode(Project project, long uid) {
@@ -520,6 +620,6 @@ public final class Ops {
 			Node n = (Node) i.next();
 			if (n.getImpl() instanceof ResourceImpl r && r.getUniqueId() == uid) return n;
 		}
-		throw new EngineException.NotFound("Recurso no encontrado: " + uid);
+		throw new EngineException.NotFound("Person not found: " + uid);
 	}
 }

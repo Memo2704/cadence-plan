@@ -51,7 +51,7 @@ public final class Leveling {
 			OpenProject p = engine.find(id);
 			long start = Math.floorDiv(p.project().getStart(), DAY) * DAY;
 			long end = Math.floorDiv(p.project().getEnd(), DAY) * DAY + DAY;
-			if ((end - start) / DAY > 3700) throw new EngineException("Proyecto demasiado largo para revisar día a día");
+			if ((end - start) / DAY > 3700) throw new EngineException("The plan is too long to check day by day");
 			List<Dto.ResourceOverload> resources = new ArrayList<>();
 			Set<Long> tasks = new LinkedHashSet<>();
 			for (ResourceImpl r : Mapper.resources(p.project())) {
@@ -106,7 +106,7 @@ public final class Leveling {
 
 	/** Sets every task's leveling delay back to zero (one undoable step), like MS Project's "Clear leveling". */
 	public Dto.Snapshot clear(String id) {
-		return ops.mutate(id, "Quitar redistribución", p -> {
+		return ops.mutate(id, "Clear leveling", p -> {
 			NodeModel model = p.project().getTaskOutline();
 			Field field = Configuration.getFieldFromId("Field.levelingDelay");
 			for (java.util.Iterator<?> i = model.iterator(); i.hasNext();) {
@@ -144,7 +144,7 @@ public final class Leveling {
 	 */
 	public Dto.Snapshot level(String id, Long resourceUid) {
 		List<String> report = new ArrayList<>();
-		Dto.Snapshot result = ops.mutate(id, "Redistribuir recursos", p -> levelIn(p, resourceUid, report));
+		Dto.Snapshot result = ops.mutate(id, "Level work", p -> levelIn(p, resourceUid, report));
 		List<Dto.Message> messages = new ArrayList<>(result.messages());
 		for (String r : report) messages.add(new Dto.Message("info", r));
 		return new Dto.Snapshot(result.project(), result.tasks(), result.resources(), result.assignments(), messages, result.focus());
@@ -168,7 +168,7 @@ public final class Leveling {
 		List<ResourceImpl> resources = new ArrayList<>();
 		for (ResourceImpl r : Mapper.resources(p.project()))
 			if (r.isLabor() && (resourceUid == null || r.getUniqueId() == resourceUid)) resources.add(r);
-		if (resourceUid != null && resources.isEmpty()) throw new EngineException("Recurso no encontrado o no es de trabajo");
+		if (resourceUid != null && resources.isEmpty()) throw new EngineException("Person not found, or it is a material");
 
 		Map<Long, Integer> delayDays = new HashMap<>();
 		Set<Long> immovable = new HashSet<>();
@@ -182,7 +182,7 @@ public final class Leveling {
 			if (c == null) break;
 			day = c.day();
 			if (++steps > MAX_STEPS || System.currentTimeMillis() - started > TIME_LIMIT_MS) {
-				report.add("Se alcanzó el límite de pasos; la redistribución quedó a medias. Revisa los conflictos restantes.");
+				report.add("The step limit was reached; leveling stopped halfway. Check the remaining conflicts.");
 				break;
 			}
 			// tasks with work for this resource on this day, best precedence first
@@ -233,12 +233,12 @@ public final class Leveling {
 		}
 
 		int moved = (int) delayDays.values().stream().filter(v -> v > 0).count();
-		report.add(0, moved == 0 ? "No hacía falta retrasar ninguna tarea."
-				: "Se retrasaron " + moved + " tarea" + (moved > 1 ? "s" : "") + "; el fin del proyecto pasa de "
-						+ Mapper.dateText(finishBefore) + " a " + Mapper.dateText(p.project().getEnd()) + ".");
+		report.add(0, moved == 0 ? "No task needed delaying."
+				: "Delayed " + moved + " task" + (moved > 1 ? "s" : "") + "; the plan's finish moves from "
+						+ Mapper.dateText(finishBefore) + " to " + Mapper.dateText(p.project().getEnd()) + ".");
 		if (!unresolved.isEmpty())
-			report.add(unresolved.size() + " día" + (unresolved.size() > 1 ? "s" : "") + " con sobreasignación que retrasar no resuelve "
-					+ "(una sola tarea supera la capacidad, o las tareas ya empezaron o tienen restricciones).");
+			report.add(unresolved.size() + " day" + (unresolved.size() > 1 ? "s" : "") + " of overallocation that delaying does not solve "
+					+ "(a single task is over capacity, or the tasks have started or have constraints).");
 	}
 
 	private record Conflict(ResourceImpl resource, long day) {

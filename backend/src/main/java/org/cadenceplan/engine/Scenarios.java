@@ -84,7 +84,7 @@ public final class Scenarios {
 	}
 
 	private void applyResourceChanges(String id, List<Dto.ResourceChange> changes) {
-		ops.mutate(id, "Cambios del escenario", p -> {
+		ops.mutate(id, "Scenario changes", p -> {
 			Link link = link(p);
 			Map<Long, Long> scenarioUidOfBase = invert(link.baseUidOfResource());
 			for (Dto.ResourceChange c : changes) {
@@ -92,7 +92,7 @@ public final class Scenarios {
 				if (c.maxUnits() != null && !c.maxUnits().isBlank())
 					setResourceField(p, r, "Field.maximumUnits", c.maxUnits());
 				ResourceImpl target = c.reassignTo() == null ? null : resource(p, scenarioUidOfBase, c.reassignTo());
-				if (target == r) throw new EngineException("No se puede reasignar un recurso a sí mismo");
+				if (target == r) throw new EngineException("A person's tasks cannot be handed to that same person");
 				if (target != null || c.remove()) reassign(p, r, target);
 			}
 			for (Dto.ResourceChange c : changes)
@@ -146,7 +146,7 @@ public final class Scenarios {
 			try {
 				base = engine.find(link.baseId());
 			} catch (EngineException.NotFound e) {
-				throw new EngineException("El plan base («" + link.baseName() + "») ya no está abierto");
+				throw new EngineException("The base plan («" + link.baseName() + "») is no longer open");
 			}
 			Dto.Snapshot b = Mapper.snapshot(base), s = Mapper.snapshot(sc);
 			Map<Long, Dto.Task> baseTasks = new HashMap<>();
@@ -158,19 +158,19 @@ public final class Scenarios {
 				Dto.Task bt = buid == null ? null : baseTasks.get(buid);
 				if (bt == null) {
 					deltas.add(new Dto.TaskDelta(t.uid(), null, t.id(), t.name(), t.summary(), null, null, t.start(), t.finish(),
-							null, t.resourceNames(), "added"));
+							null, t.resourceNames(), "added", null, t.percentComplete()));
 					continue;
 				}
 				matched.add(bt.uid());
 				boolean same = bt.start() == t.start() && bt.finish() == t.finish() && bt.name().equals(t.name())
 						&& java.util.Objects.equals(bt.resourceNames(), t.resourceNames());
 				deltas.add(new Dto.TaskDelta(t.uid(), bt.uid(), t.id(), t.name(), t.summary(), bt.start(), bt.finish(), t.start(),
-						t.finish(), bt.resourceNames(), t.resourceNames(), same ? "same" : "changed"));
+						t.finish(), bt.resourceNames(), t.resourceNames(), same ? "same" : "changed", bt.percentComplete(), t.percentComplete()));
 			}
 			for (Dto.Task bt : b.tasks())
 				if (!matched.contains(bt.uid()))
 					deltas.add(new Dto.TaskDelta(null, bt.uid(), bt.id(), bt.name(), bt.summary(), bt.start(), bt.finish(), null, null,
-							bt.resourceNames(), null, "removed"));
+							bt.resourceNames(), null, "removed", bt.percentComplete(), null));
 
 			Set<String> overBase = overallocatedNames(base.id()), overSc = overallocatedNames(sc.id());
 			Map<String, double[]> work = new LinkedHashMap<>();
@@ -188,7 +188,7 @@ public final class Scenarios {
 				res.add(new Dto.ResourceDelta(e.getKey(), e.getValue()[0], e.getValue()[1], overBase.contains(e.getKey()),
 						overSc.contains(e.getKey()), inBase.contains(e.getKey()), inSc.contains(e.getKey())));
 			return new Dto.Comparison(base.id(), base.project().getName(), sc.id(), sc.project().getName(), totals(b), totals(s),
-					deltas, res);
+					deltas, res, "scenario", null);
 		});
 	}
 
@@ -221,7 +221,7 @@ public final class Scenarios {
 		return out;
 	}
 
-	private static Dto.Totals totals(Dto.Snapshot s) {
+	static Dto.Totals totals(Dto.Snapshot s) {
 		double cost = 0, work = 0;
 		int n = 0;
 		for (Dto.Task t : s.tasks())
@@ -234,13 +234,13 @@ public final class Scenarios {
 	}
 
 	private static Link link(OpenProject p) {
-		if (p.scenario() == null) throw new EngineException("«" + p.project().getName() + "» no es un escenario");
+		if (p.scenario() == null) throw new EngineException("«" + p.project().getName() + "» is not a scenario");
 		return p.scenario();
 	}
 
 	private static ResourceImpl resource(OpenProject p, Map<Long, Long> scenarioUidOfBase, long baseUid) {
 		Long uid = scenarioUidOfBase.get(baseUid);
-		if (uid == null) throw new EngineException.NotFound("Recurso no encontrado: " + baseUid);
+		if (uid == null) throw new EngineException.NotFound("Person not found: " + baseUid);
 		return (ResourceImpl) Ops.resourceNode(p.project(), uid).getImpl();
 	}
 
@@ -260,7 +260,7 @@ public final class Scenarios {
 	/** The importer keeps the outline order, so the n-th task of the copy is the n-th of the base. */
 	private static Map<Long, Long> pair(List<Long> base, List<Long> copy) {
 		if (base.size() != copy.size())
-			throw new EngineException("La copia del escenario no coincide con el plan (" + base.size() + " / " + copy.size() + ")");
+			throw new EngineException("The scenario copy does not match the plan (" + base.size() + " / " + copy.size() + ")");
 		Map<Long, Long> out = new HashMap<>();
 		for (int i = 0; i < base.size(); i++) out.put(copy.get(i), base.get(i));
 		return out;

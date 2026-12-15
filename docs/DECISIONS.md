@@ -343,3 +343,74 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
   - El avance sale del estado: cerrada en Jira es 100 %, y con tiempo cargado es cargado ÷ (cargado + restante), como en «Actualizar desde Jira» (D-34). Las fases no se tocan: su avance sale de sus tareas.
   - Las tareas de la fase cuya incidencia ya no está en la épica se pueden quitar del plan. Vienen marcadas, salvo las que tienen avance, que se marcan a mano. Si Jira no devuelve ninguna incidencia para la épica, no se propone quitar nada: no se puede distinguir una épica vacía de una consulta que no encontró nada.
 - **Lo que no cambia:** las fechas de las tareas que ya estaban en el plan y la fecha límite de la fase (D-43). Después de aplicar, la sección vuelve a revisar las épicas.
+
+## D-45 · Eliminar a una persona avisa en qué tareas está
+
+- **Necesidad:** al importar una épica puede entrar alguien que ya no está en el equipo. Eliminarlo tiene que quitarlo de todas sus tareas, y conviene ver antes cuáles son.
+- **Diálogo:** «Eliminar» en Personas abre un aviso con sus tareas (las terminadas marcadas) y dos opciones: quitarla de esas tareas, o pasarlas a otra persona del mismo tipo, con la misma dedicación. Si no está en ninguna tarea, el aviso lo dice.
+- **Motor:** `Ops.deleteResource(id, uid, reassignTo)` primero cambia la gente de cada tarea como lo haría una edición de la celda (D-41: en las tareas condicionadas por el esfuerzo el trabajo se conserva y la duración se ajusta) y después borra a la persona. Todo es un paso de deshacer. `DELETE /resources/{uid}?reassignTo=…`.
+- Antes la persona se borraba directamente y el motor la sacaba de las tareas perdiendo su parte del trabajo.
+
+## D-46 · Asignar personas a varias tareas a la vez
+
+- **Dónde:** con varias tareas seleccionadas (Ctrl o Mayús + clic), «Personas…» abre la asignación en bloque. Con una sola tarea sigue abriendo el selector de siempre, con dedicación por persona.
+- **Modos:** Agregar (se suman a quienes ya están), Quitar (salen de donde estén) y Reemplazar (cada tarea queda solo con las elegidas; sin elegir a nadie, las deja sin personas). Cada persona muestra en cuántas de las tareas elegidas está ya. Se puede crear una persona desde el diálogo.
+- **Motor:** `Ops.assignPeople(id, uids, resourceUids, mode)`, `POST /tasks/assign`. Las fases se saltean (su gente sale de sus tareas). Quien se agrega entra a jornada completa, o a su capacidad si es menor, como en el selector de una tarea. Cada cambio conserva el trabajo de las tareas condicionadas por el esfuerzo (D-41). Un paso de deshacer.
+
+## D-47 · «Personas» en lugar de «Recursos», y logo nuevo
+
+- **Palabra:** la interfaz dice «Personas» (sección, columna, botones, avisos, mensajes del motor y del asistente) en lugar de «Recursos», que suena corporativo. Los equipos y materiales siguen existiendo; la ayuda de la sección lo aclara. El código y la API siguen usando `resource`, igual que el motor.
+- **Logo:** una «C» blanca cuya línea de tiempo sale por la abertura hacia un hito, sobre un cuadrado azul con degradé (`components/Logo.tsx`, el mismo dibujo en `public/favicon.svg`). Aparece en la barra lateral, como ícono de la pestaña y en el pie del informe impreso. Es la marca propia de la app: los logos de ProjectLibre y OpenProj que exige la CPAL siguen arriba a la izquierda, encima.
+
+## D-48 · El acento de la app pasa al azul del logo
+
+- **Qué cambia:** el color de acento (botones principales, selección, foco, barras del Gantt e histograma de carga) pasa del verde azulado al azul del logo (D-47), en los dos temas. Las superficies neutras, el rojo de crítico y sobreasignado, el ámbar de hoy y el violeta de los hitos no cambian.
+- **Valores:** claro `#1d4ed8` (fuerte `#1e3a8a`, suave `#e7eefc`, barras `#5a86e0`); oscuro `#60a5fa` (fuerte `#93c5fd`, suave `#16233d`, texto sobre acento `#071631`, barras `#3b76d6`).
+- **Contraste:** el texto en acento queda en 6,7:1 sobre blanco y 6,9:1 sobre la superficie oscura; el texto sobre el botón, en 6,7:1 y 7,1:1; las barras, en más de 3:1 contra el fondo.
+
+## D-49 · The attribution block keeps only the two logos
+
+- **Request:** remove the attribution block at the top left. The CPAL 1.0 (Exhibit B and section 14) requires the original developers' attribution to stay visible on every screen, so it cannot go away.
+- **What changed:** the block keeps only what the licence asks for: the ProjectLibre logo (144×31) above the OpenProj logo (≥100×25), each linked to its site, at the top left. The explanatory text under them was removed; the link names and an `aria-label` ("Scheduling engine: ProjectLibre / OpenProj (CPAL 1.0)") say what they are. The print report keeps its own copy (D-31).
+
+## D-50 · Compare against the last save, the baseline or another file
+
+- **Before:** the Compare section only worked in a scenario (D-25), so it was greyed out most of the time.
+- **Now it is always on**, with four sources: the scenario's base plan (in a scenario), the **last saved** version of the plan, its **baseline**, or **another file** from the plans folder (an earlier copy).
+- **Engine:** `Compare.compare(id, against, file)`. The last save and other files are opened aside (`Engine.openAside`, which renames open plans for a moment because the engine does not allow two open plans with the same name) and closed afterwards; tasks and people are matched by name and, for repeated names, by order. The baseline comes from the plan's own baseline fields. `GET /comparison?against=scenario|saved|baseline|file&file=…`.
+- **Save baseline:** with no baseline, the view offers «Save the plan as baseline» (`Ops.saveBaseline`, `POST /baseline`, one undo step); it is also in the Ctrl+K palette.
+- **Summary:** a plain-text summary ready to copy (finish, work and cost; new, removed, finished and moved tasks; who is now or no longer overallocated), so the update can be pasted into an email or a chat.
+- **Limit:** matching by name means a renamed task shows as removed and new.
+
+## D-51 · Jira dates next to the Gantt bars
+
+- **Toolbar toggle «Jira dates»**, only when the plan has tasks with a Jira key. The choice is remembered in the browser.
+- Each task linked to a ticket gets a mark at its ticket's date (the date chosen in the Jira section: due date, *Target end*…), highlighted when it differs from the plan. The tooltip gives both dates and the difference in days.
+- It reuses the Jira section's query (`loadJiraDates`, with the roadmap JQL kept in the browser) and its cache, and a refresh button reads Jira again. **Read-only, and the plan's dates never change**, like the Jira section (D-38).
+
+## D-52 · Import holidays from an .ics file
+
+- **Where:** Calendars → Exceptions → «Import holidays (.ics)…».
+- **Reading the file:** in the browser (`parseIcs`), so the file is not uploaded. It unfolds lines, reads each `VEVENT` (`DTSTART`, `DTEND` exclusive for all-day events), expands yearly `RRULE`s with `COUNT` or `UNTIL`, and skips cancelled events. By default it only lists days from the plan's start on.
+- **Choosing:** each day has a checkbox; days that are already holidays or fall on a non-working day are marked and left unchecked. Buttons: all, working days only, none.
+- **Engine:** `Calendars.addHolidays(id, key, days)` sets each day as non-working at midnight UTC (D-40), 1000 days at most, in one undo step («Import N holidays»). `POST /calendars/{key}/holidays`.
+
+## D-53 · Search and commands with Ctrl+K
+
+- **Ctrl+K** (or the «Search» button in the top bar) opens a palette that finds actions (save, undo, import a Jira epic, save baseline, new scenario, export to PDF…), sections, tasks (by name or number) and people. Arrows move, Enter runs, Esc closes.
+- With no text it only shows actions and sections; the search ignores case and accents. It works inside text fields too, because Ctrl+K has no other use there.
+- ARIA combobox and listbox, so it can be used with a screen reader.
+
+## D-54 · Holidays reach people after reopening a plan
+
+- **Problem found while testing D-52:** after saving and reopening, people were based on a hidden copy of the project calendar with the same name and the same days. Holidays added to the visible project calendar did not reach them, so tasks with people did not move.
+- **Fix on open:** `Calendars.unifyTwins` bases those people on the project calendar itself when the copy has the same name, the same week and the same exceptions. It changes no date: the calendars are identical. Same-name twins stay hidden in the list.
+- **Second problem:** closing a plan left its people and tasks registered as users of shared base calendars; editing that calendar later failed inside the engine. `Calendars.forget` now removes the closed plan's objects from every calendar's users.
+- Covered by `CalendarTest` (holidays reach people directly and after save and reopen).
+
+## D-55 · The app is in English
+
+- **Request:** the user asked for the app in English only, with no language switch. Every screen, tooltip, dialog, engine message, undo label and the assistant's instructions and tools are in English. The assistant still answers in the user's language.
+- **Dates and numbers:** `en-GB` formats, so dates stay day/month/year (`15/12/26`) and weeks start on Monday.
+- **Docs:** the README is in English. This log stays in Spanish up to D-48; new entries are written in English.
+- **Not renamed:** the recovery folder keeps its name (`projects/.recuperacion/`) so existing copies are still found, and the code and API keep their English identifiers.

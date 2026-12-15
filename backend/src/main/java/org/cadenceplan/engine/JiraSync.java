@@ -51,18 +51,18 @@ public final class JiraSync {
 				NormalTask t = byKey.get(i.key());
 				List<String> changes = new ArrayList<>();
 				if (t == null) {
-					if (i.estimateHours() != null) changes.add("duración " + hours(i.estimateHours()) + " h");
+					if (i.estimateHours() != null) changes.add("duration " + hours(i.estimateHours()) + " h");
 					if (i.assignee() != null) changes.add(assigneeText(resources, i.assignee()));
-					if (i.dueDate() != null) changes.add("fecha límite " + Mapper.dateText(i.dueDate()));
+					if (i.dueDate() != null) changes.add("deadline " + Mapper.dateText(i.dueDate()));
 					out.add(new Dto.JiraPreviewItem(i, null, "new", changes));
 					continue;
 				}
-				if (!t.getName().equals(taskName(i))) changes.add("nombre");
+				if (!t.getName().equals(taskName(i))) changes.add("name");
 				if (i.assignee() != null && !Objects.equals(t.getResourceNames(), resourceName(i.assignee())))
-					changes.add(assigneeText(resources, i.assignee()).replace("asignada a", "reasignada a"));
+					changes.add(assigneeText(resources, i.assignee()).replace("assigned to", "reassigned to"));
 				if (i.estimateHours() != null && Math.abs(Duration.millis(t.getDuration()) / HOUR - hours(i.estimateHours())) > 0.01)
-					changes.add("duración " + fmt(Duration.millis(t.getDuration()) / HOUR) + " → " + hours(i.estimateHours()) + " h");
-				if (i.dueDate() != null && t.getDeadline() != i.dueDate()) changes.add("fecha límite " + Mapper.dateText(i.dueDate()));
+					changes.add("duration " + fmt(Duration.millis(t.getDuration()) / HOUR) + " → " + hours(i.estimateHours()) + " h");
+				if (i.dueDate() != null && t.getDeadline() != i.dueDate()) changes.add("deadline " + Mapper.dateText(i.dueDate()));
 				out.add(new Dto.JiraPreviewItem(i, t.getUniqueId(), changes.isEmpty() ? "same" : "update", changes));
 			}
 			// links count only between issues that end up in the plan
@@ -76,7 +76,7 @@ public final class JiraSync {
 					if (keys.contains(b) && (t == null || byKey.get(b) == null || !isPredecessor(byKey.get(b), t))) links.add(b);
 				if (links.isEmpty()) continue;
 				List<String> changes = new ArrayList<>(item.changes());
-				changes.add("después de " + String.join(", ", links));
+				changes.add("after " + String.join(", ", links));
 				out.set(k, new Dto.JiraPreviewItem(item.issue(), item.taskUid(), "same".equals(item.action()) ? "update" : item.action(), changes));
 			}
 			return out;
@@ -111,8 +111,8 @@ public final class JiraSync {
 		boolean done = "done".equals(item.issue().statusCategory());
 		if (t == null ? after <= 0.005 : Math.abs(after - before) <= 0.005) return item;
 		List<String> changes = new ArrayList<>(item.changes());
-		changes.add(t == null ? (done ? "cerrada en Jira: 100 %" : "avance " + percent(after))
-				: (done ? "cerrada en Jira: avance " : "avance ") + percent(before) + " → " + percent(after));
+		changes.add(t == null ? (done ? "closed in Jira: 100 %" : "progress " + percent(after))
+				: (done ? "closed in Jira: progress " : "progress ") + percent(before) + " → " + percent(after));
 		return new Dto.JiraPreviewItem(item.issue(), item.taskUid(), "same".equals(item.action()) ? "update" : item.action(), changes);
 	}
 
@@ -184,9 +184,9 @@ public final class JiraSync {
 	public Dto.Snapshot apply(String id, Dto.JiraImport req) {
 		List<Dto.JiraIssue> issues = req.issues() == null ? List.of() : req.issues();
 		List<Long> remove = req.removeUids() == null ? List.of() : req.removeUids();
-		if (issues.isEmpty() && remove.isEmpty()) throw new EngineException("No hay incidencias seleccionadas");
-		String label = remove.isEmpty() && req.progress() == null ? "Importar de Jira (" + issues.size() + ")"
-				: "Traer cambios de Jira (" + (issues.size() + remove.size()) + ")";
+		if (issues.isEmpty() && remove.isEmpty()) throw new EngineException("No issues selected");
+		String label = remove.isEmpty() && req.progress() == null ? "Import from Jira (" + issues.size() + ")"
+				: "Bring changes from Jira (" + (issues.size() + remove.size()) + ")";
 		return ops.mutate(id, label, p -> {
 			NodeModel model = p.project().getTaskOutline();
 			Map<String, NormalTask> byKey = tasksByKey(p);
@@ -292,8 +292,8 @@ public final class JiraSync {
 
 	/** Applies what {@link #progressPreview} shows for these issues, in one undoable step. */
 	public Dto.Snapshot applyProgress(String id, Dto.JiraProgressRequest req) {
-		if (req.issues() == null || req.issues().isEmpty()) throw new EngineException("No hay tareas seleccionadas");
-		return ops.mutate(id, "Actualizar desde Jira (" + req.issues().size() + ")", p -> {
+		if (req.issues() == null || req.issues().isEmpty()) throw new EngineException("No tasks selected");
+		return ops.mutate(id, "Update from Jira (" + req.issues().size() + ")", p -> {
 			NodeModel model = p.project().getTaskOutline();
 			Map<String, NormalTask> byKey = tasksByKey(p);
 			Map<Long, Dto.Task> tasks = new HashMap<>();
@@ -327,21 +327,21 @@ public final class JiraSync {
 		double pct = t.percentComplete(), work = t.workHours();
 		if (i == null)
 			return new Dto.JiraProgressItem(key, t.uid(), t.name(), null, pct, null, work, null, "missing",
-					List.of("no está en Jira (borrada, movida o sin permiso para verla)"));
+					List.of("not in Jira (deleted, moved or not allowed to see it)"));
 		if (t.summary())
 			return new Dto.JiraProgressItem(key, t.uid(), t.name(), i, pct, null, work, null, "skip",
-					List.of("es una fase: su avance sale de las tareas que contiene"));
+					List.of("it is a phase: its progress comes from the tasks it holds"));
 		Double after = percentFrom(i);
 		boolean hasWork = work > 0 && t.resourceNames() != null && !t.resourceNames().isBlank();
 		Double workAfter = hasWork ? workFrom(i) : null;
 		List<String> changes = new ArrayList<>();
-		if (after != null && Math.abs(after - pct) > 0.005) changes.add("avance " + percent(pct) + " → " + percent(after));
-		if (workAfter != null && Math.abs(workAfter - work) > 0.05) changes.add("trabajo " + fmt(work) + " → " + fmt(workAfter) + " h");
+		if (after != null && Math.abs(after - pct) > 0.005) changes.add("progress " + percent(pct) + " → " + percent(after));
+		if (workAfter != null && Math.abs(workAfter - work) > 0.05) changes.add("work " + fmt(work) + " → " + fmt(workAfter) + " h");
 		String action = changes.isEmpty() ? (after == null && workAfter == null ? "skip" : "same") : "update";
 		if (after == null) {
 			boolean logged = i.spentHours() != null && i.spentHours() > 0;
-			changes.add(logged ? "tiempo cargado sin estimación restante: el avance no se puede calcular"
-					: "en curso sin tiempo cargado: el avance no cambia");
+			changes.add(logged ? "time logged with no remaining estimate: progress cannot be worked out"
+					: "in progress with no time logged: progress does not change");
 		}
 		return new Dto.JiraProgressItem(key, t.uid(), t.name(), i, pct, after, work, workAfter, action, changes);
 	}
@@ -405,7 +405,7 @@ public final class JiraSync {
 
 	private static String assigneeText(Map<String, ResourceImpl> resources, String assignee) {
 		String name = resourceName(assignee);
-		return "asignada a " + name + (resources.containsKey(name.toLowerCase(Locale.ROOT)) ? "" : " (recurso nuevo)");
+		return "assigned to " + name + (resources.containsKey(name.toLowerCase(Locale.ROOT)) ? "" : " (new person)");
 	}
 
 	private static String fmt(double h) {

@@ -140,19 +140,19 @@ public class JiraTest {
 		assertTrue(sso, sso.contains("401") && sso.contains("SSO"));
 		settings.setJira(url, "wrong", "");
 		refused = failure();
-		assertTrue("advice for a personal token", refused.contains("usuario y contraseña"));
+		assertTrue("advice for a personal token", refused.contains("user and password"));
 		assertFalse(refused.contains("wrong"));
 
 		settings.setJira(url, "captcha", "");
 		assertTrue(failure().contains("CAPTCHA"));
 		settings.setJira(url, "sso", "");
-		assertTrue(failure().contains("página web"));
+		assertTrue(failure().contains("web page"));
 		assertTrue(requests.stream().allMatch(r -> r.startsWith("GET ")));
 
 		assertTrue(new Settings.Jira("https://empresa.atlassian.net", "t", null, null, null).cloud());
 		assertFalse(new Settings.Jira("https://jira.empresa.com/jira", "t", null, null, null).cloud());
 		settings.setJira("https://empresa.atlassian.net", "t", "");
-		assertTrue("Cloud needs the email", new JiraClient(settings).advice(401).contains("correo"));
+		assertTrue("Cloud needs the email", new JiraClient(settings).advice(401).contains("email"));
 	}
 
 	private String failure() {
@@ -264,8 +264,8 @@ public class JiraTest {
 
 		List<Dto.JiraPreviewItem> preview = sync.preview(id, found);
 		assertTrue(preview.stream().allMatch(p -> p.action().equals("new")));
-		assertTrue(preview.get(1).changes().toString(), preview.get(1).changes().contains("asignada a Ana Pérez (recurso nuevo)"));
-		assertTrue(preview.get(1).changes().contains("después de WEB-1"));
+		assertTrue(preview.get(1).changes().toString(), preview.get(1).changes().contains("assigned to Ana Pérez (new person)"));
+		assertTrue(preview.get(1).changes().contains("after WEB-1"));
 
 		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(found, "Jira", true, null, null, null, null, null, null));
 		Dto.Task t1 = task(s, "WEB-1"), t2 = task(s, "WEB-2"), t3 = task(s, "WEB-3");
@@ -279,7 +279,7 @@ public class JiraTest {
 		assertNull(t3.resourceNames() == null || t3.resourceNames().isBlank() ? null : t3.resourceNames());
 		assertEquals("Ana Pérez is new, Juan Pérez existed", base.resources().size() + 1, s.resources().size());
 		assertTrue(t1.notes().contains("/browse/WEB-1"));
-		assertEquals("one undo step", "Importar de Jira (3)", s.project().undoLabel());
+		assertEquals("one undo step", "Import from Jira (3)", s.project().undoLabel());
 
 		// Jira changed: new summary and estimate. Importing again updates, never duplicates.
 		issuesJson = issues(issue("WEB-1", "Login page v2", "Juan Pérez", 24 * 3600, "2026-12-15", null),
@@ -336,7 +336,7 @@ public class JiraTest {
 		assertEquals(1.0, p1.percentAfter(), 1e-9);
 		assertEquals("logged 4 of 4 + 12", 0.25, p2.percentAfter(), 1e-9);
 		assertEquals(16.0, p2.workAfter(), 1e-9);
-		assertTrue(p2.changes().toString(), p2.changes().contains("avance 0 % → 25 %"));
+		assertTrue(p2.changes().toString(), p2.changes().contains("progress 0 % → 25 %"));
 		assertEquals("missing", p3.action());
 
 		long statusDate = ops.snapshot(id).project().start() + 10 * 86_400_000L;
@@ -348,7 +348,7 @@ public class JiraTest {
 		assertEquals(16.0, t2.workHours(), 0.01);
 		assertEquals("untouched", 0.0, t3.percentComplete(), 1e-9);
 		assertTrue("status date set (the engine keeps the end of that day)", Math.abs(s.project().statusDate() - statusDate) < 86_400_000L);
-		assertEquals("one undo step", "Actualizar desde Jira (2)", s.project().undoLabel());
+		assertEquals("one undo step", "Update from Jira (2)", s.project().undoLabel());
 
 		// without updating work only the % changes; undo restores everything
 		Dto.Snapshot undone = ops.undo(id);
@@ -488,7 +488,7 @@ public class JiraTest {
 		for (Dto.JiraPreviewItem i : sync2.items()) byIssue.put(i.issue().key(), i);
 		assertEquals("new", byIssue.get("WEB-103").action());
 		assertEquals("update", byIssue.get("WEB-101").action());
-		assertTrue(byIssue.get("WEB-101").changes().toString(), byIssue.get("WEB-101").changes().contains("cerrada en Jira: avance 0 % → 100 %"));
+		assertTrue(byIssue.get("WEB-101").changes().toString(), byIssue.get("WEB-101").changes().contains("closed in Jira: progress 0 % → 100 %"));
 		assertEquals("no longer in the epic", List.of("WEB-102"), sync2.gone().stream().map(Dto.JiraEpicGone::key).toList());
 		long goneUid = sync2.gone().get(0).taskUid();
 		s = sync.apply(id, new Dto.JiraImport(sync2.items().stream().map(Dto.JiraPreviewItem::issue).toList(), null, true, null, uid, "WEB-100",

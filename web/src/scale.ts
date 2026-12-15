@@ -29,7 +29,7 @@ export function makeScale(start: number, finish: number, pxPerDay: number): Scal
   const bottom: Tick[] = [];
 
   if (pxPerDay >= 24) {
-    for (let w = t0; w < t1; w += 7 * DAY) top.push({ x: x(w), w: 7 * pxPerDay, label: `Semana del ${formatDayMonth(w)}` });
+    for (let w = t0; w < t1; w += 7 * DAY) top.push({ x: x(w), w: 7 * pxPerDay, label: `Week of ${formatDayMonth(w)}` });
     for (let d = t0; d < t1; d += DAY) bottom.push({ x: x(d), w: pxPerDay, label: String(new Date(d).getUTCDate()) });
   } else if (pxPerDay >= 8) {
     for (let m = startOfMonth(t0); m < t1; m = addMonths(m, 1)) top.push(span(m, addMonths(m, 1), formatMonth(m)));

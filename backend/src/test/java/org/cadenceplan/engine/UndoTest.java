@@ -157,14 +157,14 @@ public class UndoTest {
 		Dto.Snapshot before = ops.snapshot(id);
 		Dto.Task t = leaf(before);
 		Dto.Snapshot edited = ops.updateTask(id, t.uid(), Map.of("duration", "40d", "name", "Cambiada"));
-		assertEquals("Editar tarea", edited.project().undoLabel());
+		assertEquals("Edit task", edited.project().undoLabel());
 		assertTrue(edited.project().finish() != before.project().finish() || task(edited, t.uid()).duration() != t.duration());
 
 		Dto.Snapshot undone = ops.undo(id);
 		assertEquals(t.name(), task(undone, t.uid()).name());
 		assertEquals(t.duration(), task(undone, t.uid()).duration());
 		assertEquals(before.project().finish(), undone.project().finish());
-		assertEquals("Editar tarea", undone.project().redoLabel());
+		assertEquals("Edit task", undone.project().redoLabel());
 
 		Dto.Snapshot redone = ops.redo(id);
 		assertEquals("Cambiada", task(redone, t.uid()).name());

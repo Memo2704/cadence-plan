@@ -28,8 +28,8 @@ export const emptyAssistant = (messages: AssistantEntry[] = []): AssistantState 
 });
 
 const EXAMPLE =
-  'Ej.: tenemos estas 5 tareas refinadas: diseño de la API, endpoints, integración, pruebas y documentación. ' +
-  'Asígnalas a Juan, entre el 12 y el 30 de enero, una tras otra, y adapta el plan.';
+  'E.g.: we have these 5 refined tasks: API design, endpoints, integration, testing and docs. ' +
+  'Assign them to Ana, between 12 and 30 January, one after the other, and adjust the plan.';
 
 /**
  * Side panel to ask for plan changes in plain words. The model works on a copy: the panel shows
@@ -66,21 +66,21 @@ export function AssistantPanel(props: {
 
   const canSend = !!(state.session || props.target);
   return (
-    <aside className="assistant-panel" aria-label="Asistente de planificación">
+    <aside className="assistant-panel" aria-label="Planning assistant">
       <header className="assistant-head">
         <Icon name="sparkle" />
-        <strong>Asistente</strong>
+        <strong>Assistant</strong>
         {props.model && <span className="muted small ellipsis">{props.model}</span>}
-        <button className="btn icon ghost" onClick={props.onClose} aria-label="Cerrar el asistente" title="Cerrar (la propuesta se conserva)">
+        <button className="btn icon ghost" onClick={props.onClose} aria-label="Close the assistant" title="Close (the proposal is kept)">
           <Icon name="close" />
         </button>
       </header>
 
       {!props.configured ? (
         <div className="assistant-empty">
-          <p>Pide cambios al plan con tus palabras: el asistente los prepara en una copia, ves la comparación y el Gantt, y decides si se aplican.</p>
-          <p className="muted small">Necesita un modelo: tu licencia de GitHub Copilot, o un servicio compatible con OpenAI (Azure OpenAI de tu empresa, OpenAI u Ollama en tu equipo).</p>
-          <button className="btn primary" onClick={props.onSettings}>Configurar el asistente</button>
+          <p>Ask for changes to the plan in your own words: the assistant prepares them in a copy, you see the comparison and the Gantt, and you decide whether to apply them.</p>
+          <p className="muted small">It needs a model: your GitHub Copilot licence, or an OpenAI-compatible service (your company's Azure OpenAI, OpenAI, or Ollama on your computer).</p>
+          <button className="btn primary" onClick={props.onSettings}>Set up the assistant</button>
         </div>
       ) : (
         <>
@@ -88,7 +88,7 @@ export function AssistantPanel(props: {
             {state.messages.length === 0 && (
               <div className="assistant-hint muted small">
                 <p>
-                  {props.target ? <>Los cambios se prepararán sobre <strong>«{props.target}»</strong>, en una copia.</> : 'Abre un proyecto para empezar.'}
+                  {props.target ? <>Changes will be prepared on <strong>«{props.target}»</strong>, in a copy.</> : 'Open a plan to start.'}
                 </p>
                 <p>{EXAMPLE}</p>
               </div>
@@ -105,7 +105,7 @@ export function AssistantPanel(props: {
             ))}
             {thinking && (
               <div className="bubble assistant pending" role="status">
-                <span className="spinner" aria-hidden /> Preparando la propuesta…
+                <span className="spinner" aria-hidden /> Preparing the proposal…
               </div>
             )}
           </div>
@@ -113,29 +113,29 @@ export function AssistantPanel(props: {
           {state.session && (
             <div className="proposal-card">
               <div className="proposal-title">
-                <strong>Propuesta para «{state.baseName}»</strong>
+                <strong>Proposal for «{state.baseName}»</strong>
                 <span className="muted small">
-                  {state.changes.length === 0 ? 'sin cambios todavía' : `${state.changes.length} cambio${state.changes.length > 1 ? 's' : ''}`}
+                  {state.changes.length === 0 ? 'no changes yet' : `${state.changes.length} change${state.changes.length > 1 ? 's' : ''}`}
                 </span>
               </div>
               {state.changes.length > 0 && (
                 <>
                   <details>
-                    <summary>Qué cambia</summary>
+                    <summary>What changes</summary>
                     <ol className="change-list">
                       {state.changes.map((c, j) => <li key={j}>{c}</li>)}
                     </ol>
                   </details>
                   <div className="proposal-actions">
-                    <button className="btn" onClick={props.onShowCompare}><Icon name="compare" size={14} /> Comparación</button>
+                    <button className="btn" onClick={props.onShowCompare}><Icon name="compare" size={14} /> Comparison</button>
                     <button className="btn" onClick={props.onShowGantt}><Icon name="gantt" size={14} /> Gantt</button>
                   </div>
                 </>
               )}
               <div className="proposal-actions">
-                <button className="btn danger" onClick={props.onDiscard} disabled={thinking}>Descartar</button>
+                <button className="btn danger" onClick={props.onDiscard} disabled={thinking}>Discard</button>
                 <button className="btn primary" onClick={props.onAccept} disabled={thinking || state.changes.length === 0}>
-                  Aplicar al plan
+                  Apply to the plan
                 </button>
               </div>
             </div>
@@ -151,7 +151,7 @@ export function AssistantPanel(props: {
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder={state.session ? 'Pide un ajuste a la propuesta…' : 'Qué quieres cambiar en el plan…'}
+              placeholder={state.session ? 'Ask for a tweak to the proposal…' : 'What do you want to change in the plan…'}
               rows={3}
               disabled={!canSend}
               onKeyDown={(e) => {
@@ -161,11 +161,11 @@ export function AssistantPanel(props: {
                 }
               }}
             />
-            <button className="btn primary icon" type="submit" disabled={!canSend || thinking || !text.trim()} aria-label="Enviar" title="Enviar (Enter)">
+            <button className="btn primary icon" type="submit" disabled={!canSend || thinking || !text.trim()} aria-label="Send" title="Send (Enter)">
               <Icon name="send" />
             </button>
           </form>
-          <p className="muted tiny assistant-foot">Se envían al modelo los datos de este plan. Nada cambia hasta que aplicas la propuesta.</p>
+          <p className="muted tiny assistant-foot">This plan's data is sent to the model. Nothing changes until you apply the proposal.</p>
         </>
       )}
     </aside>

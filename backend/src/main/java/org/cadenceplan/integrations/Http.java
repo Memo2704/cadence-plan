@@ -98,7 +98,7 @@ final class Http {
 		try {
 			json = JSON.writeValueAsString(body);
 		} catch (IOException e) {
-			throw new EngineException("No se pudo preparar la petición: " + e.getMessage(), e);
+			throw new EngineException("Could not prepare the request: " + e.getMessage(), e);
 		}
 		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(timeout)
 				.header("Authorization", "Bearer " + token).header("Accept", "application/json")
@@ -112,41 +112,41 @@ final class Http {
 		try {
 			res = client().send(req, HttpResponse.BodyHandlers.ofString());
 		} catch (HttpConnectTimeoutException | ConnectException e) {
-			throw new EngineException(service + ": no se pudo conectar con " + req.uri().getHost()
-					+ " (¿VPN o proxy?)", e);
+			throw new EngineException(service + ": could not connect to " + req.uri().getHost()
+					+ " (VPN or proxy?)", e);
 		} catch (HttpTimeoutException e) {
-			throw new EngineException(service + ": no respondió a tiempo", e);
+			throw new EngineException(service + ": did not answer in time", e);
 		} catch (SSLHandshakeException e) {
-			throw new EngineException(service + ": certificado no confiable para " + req.uri().getHost()
-					+ ". Instala el certificado raíz de la empresa en Windows.", e);
+			throw new EngineException(service + ": untrusted certificate for " + req.uri().getHost()
+					+ ". Install your company's root certificate in Windows.", e);
 		} catch (IOException e) {
-			throw new EngineException(service + ": error de red (" + e.getMessage() + ")", e);
+			throw new EngineException(service + ": network error (" + e.getMessage() + ")", e);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
-			throw new EngineException(service + ": petición interrumpida", e);
+			throw new EngineException(service + ": request interrupted", e);
 		}
 		int s = res.statusCode();
 		// Jira Data Center says why it refused a login in this header (never the credentials)
 		String seraph = res.headers().firstValue("X-Seraph-LoginReason").orElse("");
 		if (seraph.contains("AUTHENTICATION_DENIED"))
-			throw new Status(s, service + " bloqueó el inicio de sesión por intentos fallidos y ahora pide un CAPTCHA. Entra una vez en "
-					+ req.uri().getHost() + " desde el navegador y vuelve a probar.");
-		if (s == 401) throw new Status(s, service + " rechazó las credenciales (401). Revisa el token (o el usuario y la contraseña) o genera uno nuevo.");
-		if (s == 403) throw new Status(s, service + ": sin permiso (403)." + detail(res.body()));
-		if (s == 404) throw new Status(s, service + ": dirección no encontrada (404): " + req.uri().getPath());
-		if (s >= 400) throw new Status(s, service + " respondió " + s + "." + detail(res.body()));
+			throw new Status(s, service + " blocked sign-in after failed attempts and now asks for a CAPTCHA. Sign in once at "
+					+ req.uri().getHost() + " from the browser and try again.");
+		if (s == 401) throw new Status(s, service + " rejected the credentials (401). Check the token (or the user and password) or create a new one.");
+		if (s == 403) throw new Status(s, service + ": not allowed (403)." + detail(res.body()));
+		if (s == 404) throw new Status(s, service + ": address not found (404): " + req.uri().getPath());
+		if (s >= 400) throw new Status(s, service + " answered " + s + "." + detail(res.body()));
 		String body = res.body();
 		if (body != null && body.stripLeading().startsWith("<")) {
 			String host = res.uri().getHost();
-			throw new Status(s, service + " devolvió una página web en lugar de datos"
-					+ (host != null && !host.equalsIgnoreCase(req.uri().getHost()) ? " (redirigió a " + host + ")" : "")
-					+ ". Suele ser la página de inicio de sesión de la empresa (SSO), que no acepta el acceso de otras aplicaciones, "
-					+ "o una dirección incompleta: si en el navegador Jira está en …/jira, la dirección debe terminar en /jira.");
+			throw new Status(s, service + " returned a web page instead of data"
+					+ (host != null && !host.equalsIgnoreCase(req.uri().getHost()) ? " (redirected to " + host + ")" : "")
+					+ ". Usually it is the company's sign-in page (SSO), which does not let other apps in, "
+					+ "or an incomplete address: if Jira is at …/jira in the browser, the address must end in /jira.");
 		}
 		try {
 			return body == null || body.isBlank() ? JSON.nullNode() : JSON.readTree(body);
 		} catch (IOException e) {
-			throw new EngineException(service + ": la respuesta no es JSON (¿la dirección es correcta?)", e);
+			throw new EngineException(service + ": the answer is not JSON (is the address right?)", e);
 		}
 	}
 
@@ -177,7 +177,7 @@ final class Http {
 					ks.load(null, null);
 					managers.add(trustManager(ks));
 				} catch (Exception e) {
-					System.err.println("Certificados de Windows no disponibles: " + e.getMessage());
+					System.err.println("Windows certificates not available: " + e.getMessage());
 				}
 			}
 			X509TrustManager any = new X509TrustManager() {
@@ -211,7 +211,7 @@ final class Http {
 			ctx.init(null, new TrustManager[] { any }, null);
 			return ctx;
 		} catch (Exception e) {
-			throw new IllegalStateException("No se pudo preparar TLS", e);
+			throw new IllegalStateException("Could not set up TLS", e);
 		}
 	}
 
@@ -220,6 +220,6 @@ final class Http {
 		f.init(ks);
 		for (TrustManager m : f.getTrustManagers())
 			if (m instanceof X509TrustManager x) return x;
-		throw new IllegalStateException("Sin X509TrustManager");
+		throw new IllegalStateException("No X509TrustManager");
 	}
 }

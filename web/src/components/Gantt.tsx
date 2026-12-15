@@ -1,5 +1,5 @@
 import { forwardRef, useMemo, useRef, useState } from 'react';
-import type { Task } from '../api';
+import type { JiraDateItem, Task } from '../api';
 import { ROW_H, type Row, windowOf } from '../rows';
 import type { Scale } from '../scale';
 import { DAY, formatDate } from '../time';
@@ -15,6 +15,8 @@ interface Props {
   showBaseline: boolean;
   /** scenario view: where each changed task sat in the base plan ('added' for new tasks) */
   ghost?: Map<number, { start: number; finish: number } | 'added'>;
+  /** Jira's end date of each task with a ticket (D-51), from the last Jira query */
+  jira?: Map<number, JiraDateItem>;
   onScroll: (top: number, left: number) => void;
   onSelect: (uid: number, mode: SelectMode) => void;
   onDrag: (task: Task, kind: DragKind, days: number) => void;
@@ -46,10 +48,10 @@ const HEAD = 52;
 const BAR_H = 14;
 
 const LINK_TYPE: Record<string, string> = {
-  FS: 'Fin → Comienzo: la segunda empieza cuando termina la primera',
-  SS: 'Comienzo → Comienzo: empiezan a la vez',
-  FF: 'Fin → Fin: terminan a la vez',
-  SF: 'Comienzo → Fin: la segunda termina cuando empieza la primera',
+  FS: 'Finish → Start: the second starts when the first finishes',
+  SS: 'Start → Start: they start together',
+  FF: 'Finish → Finish: they finish together',
+  SF: 'Start → Finish: the second finishes when the first starts',
 };
 
 export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref) {
@@ -100,7 +102,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
     return (
       <g key={`${p.uid}-${s.uid}`} className="link-group" onClick={() => props.onLinkClick(p.uid, s.uid)}>
         <path className="link" d={d} markerEnd="url(#arrow)" />
-        <path className="link-hit" d={d} data-tip={`${p.id}. ${p.name} → ${s.id}. ${s.name}\n${LINK_TYPE[type] ?? type}\nClic para cambiar el tipo, añadir una demora o eliminar el vínculo`} />
+        <path className="link-hit" d={d} data-tip={`${p.id}. ${p.name} → ${s.id}. ${s.name}\n${LINK_TYPE[type] ?? type}\nClick to change the type, add a lag or delete the link`} />
       </g>
     );
   }
@@ -178,7 +180,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
           </g>
         ))}
       </svg>
-      <svg ref={body} width={scale.width} height={height} className={`gantt-body${linking ? ' linking' : ''}`} role="img" aria-label="Diagrama de Gantt">
+      <svg ref={body} width={scale.width} height={height} className={`gantt-body${linking ? ' linking' : ''}`} role="img" aria-label="Gantt chart">
         <defs>
           <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L8,4 L0,8 z" className="arrowhead" />
@@ -190,7 +192,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
           return r.kind === 'task' && selected.has(r.task.uid) ? <rect key={`sel${r.key}`} x={0} y={y} width={scale.width} height={ROW_H} className="row-selected" /> : null;
         })}
         {today > scale.t0 && today < scale.t1 && (
-          <line x1={scale.x(today)} x2={scale.x(today)} y1={0} y2={height} className="today" data-tip={`Hoy · ${formatDate(today)}`} />
+          <line x1={scale.x(today)} x2={scale.x(today)} y1={0} y2={height} className="today" data-tip={`Today · ${formatDate(today)}`} />
         )}
         <g>{links}</g>
         {rows.slice(first, last).map((r, i) => {
@@ -220,11 +222,11 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
           const tip = [
             `${t.id}. ${t.name}`,
             `${formatDate(t.start)} → ${formatDate(t.finish)}${t.durationText ? ` (${t.durationText})` : ''}`,
-            t.summary ? 'Fase: sus fechas salen de las tareas que contiene' : t.milestone ? 'Hito' : `${Math.round(t.percentComplete * 100)} % completado`,
-            t.resourceNames ? `Recursos: ${t.resourceNames}` : '',
-            t.critical ? 'En la ruta crítica: si se retrasa, se retrasa el fin del proyecto' : '',
-            t.deadline ? `Fecha límite: ${formatDate(t.deadline)}${t.finish > t.deadline ? ` (la pasa por ${Math.max(1, Math.round((t.finish - t.deadline) / DAY))} d)` : ''}` : '',
-            t.summary ? '' : 'Arrastra la barra para moverla o su extremo derecho para cambiar la duración',
+            t.summary ? 'Phase: its dates come from the tasks it holds' : t.milestone ? 'Milestone' : `${Math.round(t.percentComplete * 100)} % complete`,
+            t.resourceNames ? `People: ${t.resourceNames}` : '',
+            t.critical ? "On the critical path: if it slips, the plan's finish slips" : '',
+            t.deadline ? `Deadline: ${formatDate(t.deadline)}${t.finish > t.deadline ? ` (misses it by ${Math.max(1, Math.round((t.finish - t.deadline) / DAY))} d)` : ''}` : '',
+            t.summary ? '' : 'Drag the bar to move it, or its right end to change the duration',
           ]
             .filter(Boolean)
             .join('\n');
@@ -239,7 +241,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
                   height={BAR_H + 6}
                   rx={5}
                   className="bar-ghost"
-                  data-tip={`Fechas en el plan original: ${formatDate(g.start)} → ${formatDate(g.finish)}`}
+                  data-tip={`Dates in the original plan: ${formatDate(g.start)} → ${formatDate(g.finish)}`}
                 />
               )}
               {g === 'added' && <rect x={x1 - 3} y={by - 3} width={w + 6} height={BAR_H + 6} rx={6} className="bar-added" />}
@@ -251,7 +253,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
                   height={4}
                   rx={2}
                   className="bar-baseline"
-                  data-tip={`Línea base: ${formatDate(t.baselineStart)} → ${formatDate(t.baselineFinish)}`}
+                  data-tip={`Baseline: ${formatDate(t.baselineStart)} → ${formatDate(t.baselineFinish)}`}
                 />
               )}
               {t.milestone ? (
@@ -285,13 +287,14 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
                   cy={y + ROW_H / 2}
                   r={5}
                   className="link-handle"
-                  data-tip="Arrastra este punto hasta otra tarea para vincularlas: la otra empezará cuando esta termine."
+                  data-tip="Drag this point onto another task to link them: the other one will start when this one finishes."
                   onPointerDown={(e) => startLink(e, t)}
                   onPointerMove={moveLink}
                   onPointerUp={endLink}
                 />
               )}
               {t.deadline != null && <Deadline x={scale.x(t.deadline)} y={y} task={t} />}
+              {props.jira?.get(t.uid)?.jiraEnd != null && <JiraMark x={scale.x(props.jira.get(t.uid)!.jiraEnd! + DAY - 1)} y={y} item={props.jira.get(t.uid)!} />}
               {label && scale.pxPerDay >= 4 && (
                 <text x={x2 + (t.milestone ? 24 : 17)} y={y + ROW_H / 2 + 4} className="bar-label">{label}</text>
               )}
@@ -305,9 +308,22 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
 });
 
 /** A task's deadline: a flag on its row, red when the planned finish is after it (D-43). */
+/** Jira's end date for the task's ticket (D-51): grey when it matches the plan, highlighted when not. */
+function JiraMark({ x, y, item }: { x: number; y: number; item: JiraDateItem }) {
+  const diff = item.endDiffDays ?? 0;
+  const tip = `${item.key} in Jira: ${formatDate(item.jiraEnd)}`
+    + (diff === 0 ? '. Same day as the plan.' : `. ${Math.abs(diff)} d ${diff > 0 ? 'after' : 'before'} the plan's finish (${formatDate(item.planFinish)}). The plan is not changed.`);
+  return (
+    <g className={`jira-mark${diff !== 0 ? ' off' : ''}`} data-tip={tip}>
+      <line x1={x} y1={y + 3} x2={x} y2={y + ROW_H - 3} />
+      <circle cx={x} cy={y + ROW_H / 2} r={3.5} />
+    </g>
+  );
+}
+
 function Deadline({ x, y, task }: { x: number; y: number; task: Task }) {
   const late = task.deadline != null && task.finish > task.deadline;
-  const tip = `Fecha límite: ${formatDate(task.deadline)}` + (late ? `. El fin previsto (${formatDate(task.finish)}) la pasa por ${Math.max(1, Math.round((task.finish - (task.deadline ?? 0)) / DAY))} d.` : '. El fin previsto la cumple.');
+  const tip = `Deadline: ${formatDate(task.deadline)}` + (late ? `. The expected finish (${formatDate(task.finish)}) misses it by ${Math.max(1, Math.round((task.finish - (task.deadline ?? 0)) / DAY))} d.` : '. The expected finish meets it.');
   return (
     <g className={`deadline${late ? ' late' : ''}`} data-tip={tip}>
       <line x1={x} y1={y + 2} x2={x} y2={y + ROW_H - 2} />

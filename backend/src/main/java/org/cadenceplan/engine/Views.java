@@ -62,12 +62,12 @@ public final class Views {
 			"Sorter.CompleteIncomplete", new Level(Comparator.comparing((NormalTask t) -> t.getPercentComplete() == 1),
 					t -> t.getPercentComplete() == 1 ? "Completas" : "Incompletas"),
 			"Sorter.Critical", new Level(Comparator.comparing((NormalTask t) -> !t.isCritical()),
-					t -> t.isCritical() ? "Críticas" : "No críticas"),
+					t -> t.isCritical() ? "Critical" : "Not critical"),
 			// longest first; name: getGroupName("Field.duration", DurationFormat.format(duration))
 			"Sorter.Duration", new Level(Comparator.comparingLong((NormalTask t) -> Duration.millis(t.getDuration())).reversed(),
 					t -> fieldName("Field.duration") + ": " + DurationFormat.format(t.getDuration())),
 			"Sorter.ResourceNames", new Level(Comparator.comparing((NormalTask t) -> nz(t.getResourceNames())),
-					t -> nz(t.getResourceNames()).isEmpty() ? "Sin recursos" : t.getResourceNames()));
+					t -> nz(t.getResourceNames()).isEmpty() ? "No people" : t.getResourceNames()));
 
 	private final Engine engine;
 
@@ -99,7 +99,7 @@ public final class Views {
 			if (filterId != null && !filterId.isBlank() && !"Filter.None".equals(filterId)) {
 				Predicate<NormalTask> test = FILTERS.get(filterId);
 				NodeFilterFactory f = factory("user_filters", filterId, NodeFilterFactory.class);
-				if (test == null) throw new EngineException("Filtro no disponible en la web: " + filterId);
+				if (test == null) throw new EngineException("Filter not available on the web: " + filterId);
 				List<Long> matches = new ArrayList<>();
 				for (NormalTask t : tasks) if (safe(test, t)) matches.add(t.getUniqueId());
 				filter = new Dto.FilterResult(filterId, matches, f.isShowEmptySummaries());
@@ -109,7 +109,7 @@ public final class Views {
 			if (grouperId != null && !grouperId.isBlank() && !"Grouper.None".equals(grouperId)) {
 				NodeGrouper g = factory("user_groupers", grouperId, NodeGrouper.class);
 				List<Level> levels = levels(g);
-				if (levels == null) throw new EngineException("Agrupación no disponible en la web: " + grouperId);
+				if (levels == null) throw new EngineException("Grouping not available on the web: " + grouperId);
 				// showSummary="false": grouped views list work items, not summaries
 				List<NormalTask> items = new ArrayList<>();
 				for (NormalTask t : tasks) if (g.isShowSummary() || !t.isWbsParent()) items.add(t);

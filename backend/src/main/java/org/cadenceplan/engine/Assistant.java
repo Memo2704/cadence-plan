@@ -118,7 +118,7 @@ public final class Assistant {
 
 	public Session session(String id) {
 		Session s = sessions.get(id);
-		if (s == null) throw new EngineException.NotFound("La propuesta del asistente ya no existe");
+		if (s == null) throw new EngineException.NotFound("The assistant's proposal no longer exists");
 		return s;
 	}
 
@@ -131,52 +131,52 @@ public final class Assistant {
 		try {
 			args = arguments == null || arguments.isBlank() ? JSON.createObjectNode() : JSON.readTree(arguments);
 		} catch (IOException e) {
-			return "Error: los argumentos no son JSON válido.";
+			return "Error: the arguments are not valid JSON.";
 		}
 		synchronized (s) {
 			try {
 				if ("get_plan".equals(tool)) return describe(s, args.path("from").asInt(0));
-				if (!CHANGES.contains(tool)) return "Error: no existe la herramienta " + tool + ".";
+				if (!CHANGES.contains(tool)) return "Error: there is no tool " + tool + ".";
 				String ref = "add_task".equals(tool) ? "N" + (s.newTasks + 1) : "add_resource".equals(tool) ? "RN" + (s.newResources + 1) : null;
 				Result[] result = new Result[1];
-				Dto.Snapshot after = ops.mutate(s.scenarioId, "Asistente", p -> result[0] = run(p, scenarioRefs(p, s), tool, args, ref));
+				Dto.Snapshot after = ops.mutate(s.scenarioId, "Assistant", p -> result[0] = run(p, scenarioRefs(p, s), tool, args, ref));
 				if ("add_task".equals(tool)) s.newTasks++;
 				if ("add_resource".equals(tool)) s.newResources++;
 				s.calls.add(new Call(tool, args, ref));
 				s.changes.add(result[0].text());
 				s.scenarioChanges = engine.call(() -> engine.find(s.scenarioId).changes());
-				StringBuilder out = new StringBuilder("Hecho: ").append(result[0].text());
+				StringBuilder out = new StringBuilder("Done: ").append(result[0].text());
 				if (ref != null) out.append(" [ref ").append(ref).append(']');
 				if (result[0].taskUid() != null)
 					for (Dto.Task t : after.tasks())
 						if (t.uid() == result[0].taskUid())
-							out.append(". Según el motor: ").append(day(t.start())).append(" → ").append(day(t.finish()));
+							out.append(". According to the engine: ").append(day(t.start())).append(" → ").append(day(t.finish()));
 				return out.append('.').toString();
 			} catch (EngineException e) {
-				return "Error: " + e.getMessage() + " (no se cambió nada).";
+				return "Error: " + e.getMessage() + " (nothing was changed).";
 			}
 		}
 	}
 
 	/**
-	 * Applies the proposal to the plan: the same calls, in order, as one undoable step ("Asistente").
+	 * Applies the proposal to the plan: the same calls, in order, as one undoable step ("Assistant").
 	 * Refused when the plan or the proposal were changed by hand since, because then the replay
 	 * would not give what the user saw.
 	 */
 	public Dto.Snapshot accept(String sessionId) {
 		Session s = session(sessionId);
 		synchronized (s) {
-			if (s.calls.isEmpty()) throw new EngineException("La propuesta no tiene cambios que aplicar");
+			if (s.calls.isEmpty()) throw new EngineException("The proposal has no changes to apply");
 			engine.call(() -> {
 				if (engine.find(s.baseId).changes() != s.baseChanges)
-					throw new EngineException("El plan cambió después de la propuesta. Descártala y vuelve a pedirla.");
+					throw new EngineException("The plan changed after the proposal. Discard it and ask again.");
 				if (engine.find(s.scenarioId).changes() != s.scenarioChanges)
-					throw new EngineException("La propuesta se editó a mano y esos cambios no se aplicarían. "
-							+ "Usa «Adoptar como plan» o descártala.");
+					throw new EngineException("The proposal was edited by hand and those changes would not be applied. "
+							+ "Use «Adopt as plan» or discard it.");
 				return null;
 			});
 			Map<String, Long> created = new HashMap<>();
-			Dto.Snapshot out = ops.mutate(s.baseId, "Asistente (" + s.calls.size() + " cambio" + (s.calls.size() > 1 ? "s" : "") + ")", p -> {
+			Dto.Snapshot out = ops.mutate(s.baseId, "Assistant (" + s.calls.size() + " change" + (s.calls.size() > 1 ? "s" : "") + ")", p -> {
 				Refs refs = new Refs(p, null, null, created);
 				List<Long> touched = new ArrayList<>();
 				for (Call c : s.calls) {
@@ -231,7 +231,7 @@ public final class Assistant {
 			long uid = ((NormalTask) n.getImpl()).getUniqueId();
 			refs.created.put(ref, uid);
 			List<String> what = taskFields(p, refs, n, a);
-			return new Result("nueva tarea «" + name + "»" + (what.isEmpty() ? "" : ": " + String.join(", ", what)), uid);
+			return new Result("new task «" + name + "»" + (what.isEmpty() ? "" : ": " + String.join(", ", what)), uid);
 		}
 		case "update_task": {
 			Node n = Ops.taskNode(p.project(), refs.task(required(a, "task")));
@@ -240,10 +240,10 @@ public final class Assistant {
 			List<String> what = new ArrayList<>();
 			if (text(a, "name") != null && !text(a, "name").equals(before)) {
 				ops.setField(tasks, n, "Field.name", text(a, "name"));
-				what.add("se llama «" + text(a, "name") + "»");
+				what.add("renamed «" + text(a, "name") + "»");
 			}
 			what.addAll(taskFields(p, refs, n, a));
-			if (what.isEmpty()) throw new EngineException("No hay nada que cambiar en la tarea");
+			if (what.isEmpty()) throw new EngineException("Nothing to change on the task");
 			return new Result("«" + before + "»: " + String.join(", ", what), t.getUniqueId());
 		}
 		case "delete_task": {
@@ -251,19 +251,19 @@ public final class Assistant {
 			String name = ((NormalTask) n.getImpl()).getName();
 			int children = n.getChildCount();
 			tasks.remove(new ArrayList<>(List.of(n)), NodeModel.NORMAL);
-			return new Result("quita «" + name + "»" + (children > 0 ? " y sus subtareas" : ""), null);
+			return new Result("removes «" + name + "»" + (children > 0 ? " and its subtasks" : ""), null);
 		}
 		case "add_resource": {
 			String name = required(a, "name");
-			if (refs.resourceByName(name) != null) throw new EngineException("Ya existe un recurso «" + name + "»");
+			if (refs.resourceByName(name) != null) throw new EngineException("There is already a person «" + name + "»");
 			Node n = ops.newResource(p, name);
 			refs.created.put(ref, ((ResourceImpl) n.getImpl()).getUniqueId());
 			String units = "";
 			if (a.hasNonNull("maxUnits")) {
 				ops.setField(p.project().getResourcePool().getResourceOutline(), n, "Field.maximumUnits", percent(a.get("maxUnits")) + "%");
-				units = " al " + percent(a.get("maxUnits")) + "%";
+				units = " at " + percent(a.get("maxUnits")) + "%";
 			}
-			return new Result("nuevo recurso «" + name + "»" + units, null);
+			return new Result("new person «" + name + "»" + units, null);
 		}
 		case "update_resource": {
 			ResourceImpl r = refs.resource(required(a, "resource"));
@@ -273,24 +273,24 @@ public final class Assistant {
 			List<String> what = new ArrayList<>();
 			if (a.hasNonNull("maxUnits")) {
 				ops.setField(model, n, "Field.maximumUnits", percent(a.get("maxUnits")) + "%");
-				what.add("capacidad " + percent(a.get("maxUnits")) + "%");
+				what.add("capacity " + percent(a.get("maxUnits")) + "%");
 			}
 			if (text(a, "name") != null && !text(a, "name").equals(before)) {
 				ops.setField(model, n, "Field.name", text(a, "name"));
-				what.add("se llama «" + text(a, "name") + "»");
+				what.add("renamed «" + text(a, "name") + "»");
 			}
-			if (what.isEmpty()) throw new EngineException("No hay nada que cambiar en el recurso");
-			return new Result("recurso «" + before + "»: " + String.join(", ", what), null);
+			if (what.isEmpty()) throw new EngineException("Nothing to change on the person");
+			return new Result("person «" + before + "»: " + String.join(", ", what), null);
 		}
 		case "level_resources": {
 			Long uid = text(a, "resource") == null ? null : refs.resource(text(a, "resource")).getUniqueId();
 			List<String> report = new ArrayList<>();
 			leveling.levelIn(p, uid, report);
-			return new Result("redistribuye " + (uid == null ? "todos los recursos" : "«" + refs.resource(text(a, "resource")).getName() + "»")
+			return new Result("levels " + (uid == null ? "everyone" : "«" + refs.resource(text(a, "resource")).getName() + "»")
 					+ " (" + String.join(" ", report) + ")", null);
 		}
 		default:
-			throw new EngineException("No existe la herramienta " + tool);
+			throw new EngineException("There is no tool " + tool);
 		}
 	}
 
@@ -304,14 +304,14 @@ public final class Assistant {
 				String ref = d.isObject() ? required(d, "task") : d.asText();
 				NormalTask pred = (NormalTask) Ops.taskNode(p.project(), refs.task(ref)).getImpl();
 				String type = d.isObject() && text(d, "type") != null ? text(d, "type").toUpperCase(Locale.ROOT) : "FS";
-				if (!Set.of("FS", "SS", "FF", "SF").contains(type)) throw new EngineException("Tipo de vínculo no válido: " + type);
+				if (!Set.of("FS", "SS", "FF", "SF").contains(type)) throw new EngineException("Invalid link type: " + type);
 				String lag = d.isObject() && text(d, "lag") != null ? text(d, "lag").replace(" ", "") : null;
 				if (lag != null && !lag.startsWith("+") && !lag.startsWith("-")) lag = "+" + lag;
 				text.add(pred.getId() + (lag != null || !"FS".equals(type) ? type : "") + (lag == null ? "" : lag));
 				words.add(ref + ("FS".equals(type) ? "" : " " + type) + (lag == null ? "" : " " + lag));
 			}
 			ops.setField(model, n, "Field.predecessors", String.join(";", text));
-			what.add(words.isEmpty() ? "sin predecesoras" : "después de " + String.join(", ", words));
+			what.add(words.isEmpty() ? "no predecessors" : "after " + String.join(", ", words));
 		}
 		if (a.has("resources")) {
 			List<String> text = new ArrayList<>(), names = new ArrayList<>();
@@ -323,24 +323,24 @@ public final class Assistant {
 				names.add(name);
 			}
 			ops.setField(model, n, "Field.resourceNames", String.join(";", text));
-			what.add(names.isEmpty() ? "sin recursos" : "asignada a " + String.join(", ", names));
+			what.add(names.isEmpty() ? "no people" : "assigned to " + String.join(", ", names));
 		}
 		if (text(a, "duration") != null) {
 			ops.setField(model, n, "Field.duration", text(a, "duration"));
-			what.add("duración " + text(a, "duration"));
+			what.add("duration " + text(a, "duration"));
 		}
 		if (text(a, "start") != null) {
 			ops.setField(model, n, "Field.start", date(text(a, "start")).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli());
-			what.add("empieza no antes del " + Mapper.dateText(date(text(a, "start")).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()));
+			what.add("starts no earlier than " + Mapper.dateText(date(text(a, "start")).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()));
 		}
 		if (text(a, "deadline") != null) {
 			long t = date(text(a, "deadline")).atTime(17, 0).toInstant(ZoneOffset.UTC).toEpochMilli();
 			ops.setField(model, n, "Field.deadline", t);
-			what.add("fecha límite " + Mapper.dateText(t));
+			what.add("deadline " + Mapper.dateText(t));
 		}
 		if (text(a, "notes") != null) {
 			ops.setField(model, n, "Field.notes", text(a, "notes"));
-			what.add("con notas");
+			what.add("with notes");
 		}
 		return what;
 	}
@@ -359,25 +359,25 @@ public final class Assistant {
 			Map<Long, String> resourceRefs = new HashMap<>();
 			for (Dto.Resource r : snap.resources()) resourceRefs.put(r.uid(), refs.resourceRef(r.uid()));
 			StringBuilder b = new StringBuilder();
-			b.append("Plan «").append(p.scenario().baseName()).append("»: inicio ").append(day(snap.project().start())).append(", fin ")
-					.append(day(snap.project().finish())).append(", jornada ").append(fmt(snap.project().hoursPerDay()))
-					.append(" h/día. Hoy es ").append(LocalDate.now()).append(".\n\n");
-			b.append("Recursos (ref | nombre | tipo | capacidad | trabajo asignado):\n");
+			b.append("Plan «").append(p.scenario().baseName()).append("»: start ").append(day(snap.project().start())).append(", finish ")
+					.append(day(snap.project().finish())).append(", working day ").append(fmt(snap.project().hoursPerDay()))
+					.append(" h/day. Today is ").append(LocalDate.now()).append(".\n\n");
+			b.append("People (ref | name | type | capacity | assigned work):\n");
 			for (Dto.Resource r : snap.resources())
 				b.append(resourceRefs.get(r.uid())).append(" | ").append(r.name()).append(" | ").append(r.type()).append(" | ")
 						.append(Math.round(r.maxUnits() * 100)).append("% | ").append(fmt(r.workHours())).append(" h\n");
-			if (snap.resources().isEmpty()) b.append("(ninguno)\n");
-			b.append("\nTareas (ref | nombre, con sangría por nivel | duración | inicio → fin | recursos | predecesoras | restricción y fecha límite):\n");
+			if (snap.resources().isEmpty()) b.append("(none)\n");
+			b.append("\nTasks (ref | name, indented by level | duration | start → finish | people | predecessors | constraint and deadline):\n");
 			int shown = 0, index = 0;
 			for (Dto.Task t : snap.tasks()) {
 				if (index++ < from) continue;
 				if (shown++ >= LISTED_TASKS) {
-					b.append("… y ").append(snap.tasks().size() - from - LISTED_TASKS).append(" tareas más: usa get_plan con from=")
+					b.append("… and ").append(snap.tasks().size() - from - LISTED_TASKS).append(" more tasks: use get_plan with from=")
 							.append(from + LISTED_TASKS).append(".\n");
 					break;
 				}
 				b.append(refs.taskRef(t.uid())).append(" | ").append("  ".repeat(Math.max(0, t.level() - 1))).append(t.name())
-						.append(t.summary() ? " [resumen]" : t.milestone() ? " [hito]" : "").append(" | ").append(t.durationText())
+						.append(t.summary() ? " [summary]" : t.milestone() ? " [milestone]" : "").append(" | ").append(t.durationText())
 						.append(" | ").append(day(t.start())).append(" → ").append(day(t.finish())).append(" | ")
 						.append(t.resourceNames() == null || t.resourceNames().isBlank() ? "—" : t.resourceNames()).append(" | ");
 				List<String> preds = new ArrayList<>();
@@ -388,68 +388,68 @@ public final class Assistant {
 				List<String> limits = new ArrayList<>();
 				if (nt != null && nt.getConstraintType() != com.projity.pm.scheduling.ConstraintType.ASAP)
 					limits.add(t.constraintText() + (nt.getConstraintDate() > 0 ? " " + day(nt.getConstraintDate()) : ""));
-				if (nt != null && nt.getDeadline() > 0) limits.add("límite " + day(nt.getDeadline()));
+				if (nt != null && nt.getDeadline() > 0) limits.add("deadline " + day(nt.getDeadline()));
 				b.append(preds.isEmpty() ? "—" : String.join(", ", preds)).append(" | ").append(limits.isEmpty() ? "—" : String.join(", ", limits));
-				if (t.percentComplete() > 0) b.append(" | ").append(Math.round(t.percentComplete() * 100)).append("% hecho");
+				if (t.percentComplete() > 0) b.append(" | ").append(Math.round(t.percentComplete() * 100)).append("% done");
 				b.append('\n');
 			}
-			if (snap.tasks().isEmpty()) b.append("(el plan no tiene tareas)\n");
+			if (snap.tasks().isEmpty()) b.append("(the plan has no tasks)\n");
 			return b.toString();
 		});
 		StringBuilder over = new StringBuilder();
 		for (Dto.ResourceOverload r : leveling.overallocations(s.scenarioId).resources()) {
-			if (over.length() == 0) over.append("\nSobreasignados (días en que el trabajo supera la capacidad):\n");
+			if (over.length() == 0) over.append("\nOverallocated (days when work is over capacity):\n");
 			List<String> periods = new ArrayList<>();
 			for (Dto.OverloadPeriod o : r.periods())
-				periods.add(o.start() == o.end() ? day(o.start()) : day(o.start()) + " a " + day(o.end()));
+				periods.add(o.start() == o.end() ? day(o.start()) : day(o.start()) + " to " + day(o.end()));
 			over.append(r.name()).append(": ").append(String.join(", ", periods.subList(0, Math.min(8, periods.size()))))
-					.append(periods.size() > 8 ? " y " + (periods.size() - 8) + " periodos más" : "").append('\n');
+					.append(periods.size() > 8 ? " and " + (periods.size() - 8) + " more periods" : "").append('\n');
 		}
-		return plan + (over.length() == 0 ? "\nNingún recurso sobreasignado.\n" : over.toString());
+		return plan + (over.length() == 0 ? "\nNobody overallocated.\n" : over.toString());
 	}
 
 	/** The tools, as OpenAI-compatible function definitions. */
 	public static final List<Map<String, Object>> TOOLS = List.of(
-			tool("get_plan", "Lee el plan tal como está ahora en la propuesta: recursos, tareas con fechas calculadas por el motor, "
-					+ "dependencias y sobreasignaciones. Úsalo para comprobar el resultado antes de responder.",
-					props("from", prop("integer", "Primera tarea a listar (para planes largos)")), List.of()),
-			tool("add_task", "Crea una tarea. Recibe una ref nueva (N1, N2…) que sirve en las siguientes llamadas.",
-					taskProps(props("name", prop("string", "Nombre de la tarea"),
-							"parent", prop("string", "Ref de la tarea resumen bajo la que va (si no, al final del plan)"),
-							"after", prop("string", "Ref de la tarea tras la que se inserta, en su mismo nivel"))),
+			tool("get_plan", "Reads the plan as it is now in the proposal: people, tasks with the dates the engine worked out, "
+					+ "dependencies and overallocations. Use it to check the result before answering.",
+					props("from", prop("integer", "First task to list (for long plans)")), List.of()),
+			tool("add_task", "Creates a task. It gets a new ref (N1, N2…) to use in the next calls.",
+					taskProps(props("name", prop("string", "Task name"),
+							"parent", prop("string", "Ref of the summary task it goes under (otherwise, at the end of the plan)"),
+							"after", prop("string", "Ref of the task it is inserted after, at the same level"))),
 					List.of("name")),
-			tool("update_task", "Cambia una tarea existente. Solo se tocan los campos que se indiquen; predecessors y resources "
-					+ "reemplazan la lista completa.",
-					taskProps(props("task", prop("string", "Ref de la tarea (T12, N1…)"), "name", prop("string", "Nuevo nombre"))),
+			tool("update_task", "Changes an existing task. Only the fields given are touched; predecessors and resources "
+					+ "replace the whole list.",
+					taskProps(props("task", prop("string", "Task ref (T12, N1…)"), "name", prop("string", "New name"))),
 					List.of("task")),
-			tool("delete_task", "Quita una tarea (y sus subtareas si es resumen).", props("task", prop("string", "Ref de la tarea")),
+			tool("delete_task", "Removes a task (and its subtasks if it is a summary).", props("task", prop("string", "Task ref")),
 					List.of("task")),
-			tool("add_resource", "Crea un recurso de trabajo (una persona). Solo si el usuario lo pide o nombra a alguien que no existe.",
-					props("name", prop("string", "Nombre"), "maxUnits", prop("number", "Capacidad en %, 100 = jornada completa")),
+			tool("add_resource", "Adds a person to the plan. Only if the user asks for it or names someone who does not exist.",
+					props("name", prop("string", "Name"), "maxUnits", prop("number", "Capacity in %, 100 = full time")),
 					List.of("name")),
-			tool("update_resource", "Cambia la capacidad o el nombre de un recurso.",
-					props("resource", prop("string", "Ref (R3, RN1) o nombre del recurso"), "maxUnits",
-							prop("number", "Capacidad en %, 100 = jornada completa"), "name", prop("string", "Nuevo nombre")),
+			tool("update_resource", "Changes a person's capacity or name.",
+					props("resource", prop("string", "Ref (R3, RN1) or the person's name"), "maxUnits",
+							prop("number", "Capacity in %, 100 = full time"), "name", prop("string", "New name")),
 					List.of("resource")),
-			tool("level_resources", "Redistribuye: retrasa tareas para quitar sobreasignaciones, respetando dependencias y restricciones. "
-					+ "Puede mover el fin del proyecto.",
-					props("resource", prop("string", "Ref o nombre de un recurso; si falta, todos")), List.of()));
+			tool("level_resources", "Levels: delays tasks to remove overallocations, keeping dependencies and constraints. "
+					+ "It may move the plan's finish.",
+					props("resource", prop("string", "Ref or name of a person; if missing, everyone")), List.of()));
 
 	private static Map<String, Object> taskProps(Map<String, Object> base) {
-		Map<String, Object> link = props("task", prop("string", "Ref de la predecesora"),
-				"type", Map.of("type", "string", "enum", List.of("FS", "SS", "FF", "SF"), "description", "Por defecto FS (fin a comienzo)"),
-				"lag", prop("string", "Retraso, p. ej. 2d o 4h"));
-		Map<String, Object> assignment = props("resource", prop("string", "Ref (R3, RN1) o nombre del recurso"),
-				"units", prop("number", "Dedicación en %, por defecto 100"));
+		Map<String, Object> link = props("task", prop("string", "Ref of the predecessor"),
+				"type", Map.of("type", "string", "enum", List.of("FS", "SS", "FF", "SF"), "description", "FS (finish to start) by default"),
+				"lag", prop("string", "Lag, e.g. 2d or 4h"));
+		Map<String, Object> assignment = props("resource", prop("string", "Ref (R3, RN1) or the person's name"),
+				"units", prop("number", "Allocation in %, 100 by default"));
 		Map<String, Object> out = new LinkedHashMap<>(base);
-		out.put("duration", prop("string", "Duración laborable: 3d, 16h, 2w"));
-		out.put("resources", Map.of("type", "array", "description", "Quién la hace; reemplaza las asignaciones",
+		out.put("duration", prop("string", "Working duration: 3d, 16h, 2w"));
+		out.put("resources", Map.of("type", "array", "description", "Who does it; replaces the assignments",
 				"items", Map.of("type", "object", "properties", assignment, "required", List.of("resource"))));
-		out.put("predecessors", Map.of("type", "array", "description", "De qué tareas depende; reemplaza las predecesoras",
+		out.put("predecessors", Map.of("type", "array", "description", "Which tasks it depends on; replaces the predecessors",
 				"items", Map.of("type", "object", "properties", link, "required", List.of("task"))));
-		out.put("start", prop("string", "AAAA-MM-DD: no empieza antes de esta fecha (restricción)"));
-		out.put("deadline", prop("string", "AAAA-MM-DD: fecha límite (se marca si se pasa; no mueve la tarea)"));
-		out.put("notes", prop("string", "Notas"));
+		out.put("start", prop("string", "YYYY-MM-DD: does not start before this date (constraint)"));
+		out.put("deadline", prop("string", "YYYY-MM-DD: deadline (flagged if missed; does not move the task)"));
+		out.put("notes", prop("string", "Notes"));
 		return out;
 	}
 
@@ -472,7 +472,7 @@ public final class Assistant {
 
 	private static Refs scenarioRefs(OpenProject p, Session s) {
 		Scenarios.Link link = p.scenario();
-		if (link == null) throw new EngineException("La propuesta ya no es un escenario (¿se adoptó?)");
+		if (link == null) throw new EngineException("The proposal is no longer a scenario (was it adopted?)");
 		return new Refs(p, invert(link.baseUidOfTask()), invert(link.baseUidOfResource()), s.created);
 	}
 
@@ -497,14 +497,14 @@ public final class Assistant {
 			String r = ref.trim().toUpperCase(Locale.ROOT);
 			if (r.matches("N\\d+")) {
 				Long uid = created.get(r);
-				if (uid == null) throw new EngineException("La tarea " + r + " no existe (aún no se creó)");
+				if (uid == null) throw new EngineException("Task " + r + " does not exist (it was not created yet)");
 				return uid;
 			}
-			if (!r.matches("T?\\d+")) throw new EngineException("Referencia de tarea no válida: " + ref + " (usa T12 o N1)");
+			if (!r.matches("T?\\d+")) throw new EngineException("Invalid task reference: " + ref + " (use T12 or N1)");
 			long base = Long.parseLong(r.startsWith("T") ? r.substring(1) : r);
 			if (taskHere == null) return base;
 			Long uid = taskHere.get(base);
-			if (uid == null) throw new EngineException.NotFound("Tarea no encontrada: " + r);
+			if (uid == null) throw new EngineException.NotFound("Task not found: " + r);
 			return uid;
 		}
 
@@ -514,7 +514,7 @@ public final class Assistant {
 			Long uid = null;
 			if (r.matches("RN\\d+")) {
 				uid = created.get(r);
-				if (uid == null) throw new EngineException("El recurso " + r + " no existe (aún no se creó)");
+				if (uid == null) throw new EngineException("Person " + r + " does not exist (not created yet)");
 			} else if (r.matches("R\\d+")) {
 				long base = Long.parseLong(r.substring(1));
 				uid = resourceHere == null ? Long.valueOf(base) : resourceHere.get(base);
@@ -522,14 +522,14 @@ public final class Assistant {
 			if (uid != null) {
 				for (ResourceImpl res : Mapper.resources(p.project()))
 					if (res.getUniqueId() == uid) return res;
-				throw new EngineException.NotFound("Recurso no encontrado: " + r);
+				throw new EngineException.NotFound("Person not found: " + r);
 			}
 			ResourceImpl byName = resourceByName(refOrName);
 			if (byName != null) return byName;
 			List<String> names = new ArrayList<>();
 			for (ResourceImpl res : Mapper.resources(p.project())) names.add(res.getName());
-			throw new EngineException("No existe el recurso «" + refOrName + "». Recursos: " + String.join(", ", names)
-					+ ". Créalo con add_resource solo si el usuario lo quiere.");
+			throw new EngineException("There is no person «" + refOrName + "». People: " + String.join(", ", names)
+					+ ". Create them with add_resource only if the user wants it.");
 		}
 
 		ResourceImpl resourceByName(String name) {
@@ -581,14 +581,14 @@ public final class Assistant {
 
 	private static String required(JsonNode n, String field) {
 		String v = text(n, field);
-		if (v == null) throw new EngineException("Falta «" + field + "»");
+		if (v == null) throw new EngineException("Missing «" + field + "»");
 		return v;
 	}
 
 	private static int percent(JsonNode n) {
 		double v = n.isNumber() ? n.asDouble() : Double.parseDouble(n.asText().replace("%", "").trim());
 		if (v > 0 && v <= 1 && n.isNumber() && v != 1) v *= 100; // 0.5 means 50 %
-		if (v <= 0) throw new EngineException("La capacidad o dedicación debe ser mayor que 0");
+		if (v <= 0) throw new EngineException("Capacity or allocation must be over 0");
 		return (int) Math.round(v);
 	}
 
@@ -596,7 +596,7 @@ public final class Assistant {
 		try {
 			return LocalDate.parse(s.length() > 10 ? s.substring(0, 10) : s);
 		} catch (DateTimeParseException e) {
-			throw new EngineException("Fecha no válida: " + s + " (usa AAAA-MM-DD)");
+			throw new EngineException("Invalid date: " + s + " (use YYYY-MM-DD)");
 		}
 	}
 

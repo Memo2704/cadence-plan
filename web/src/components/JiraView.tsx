@@ -21,9 +21,9 @@ interface Props {
   onIntegrations: (s: IntegrationSettings) => void;
   onSettings: () => void;
   onOpenTask: (uid: number) => void;
-  /** opens Importar de Jira with this query */
+  /** opens Import from Jira with this query */
   onImport: (jql: string) => void;
-  /** opens Importar de Jira on its epic tab, looking up this epic if given */
+  /** opens Import from Jira on its epic tab, looking up this epic if given */
   onImportEpic: (key?: string) => void;
 }
 
@@ -32,6 +32,19 @@ const cache = new Map<string, { data: JiraDates; at: number; version: number; jq
 const DUE = 'duedate';
 
 const roadmapKey = (name: string) => `cadence.jira.roadmap.${name}`;
+
+/** The plan's last answer from Jira (D-51: also drawn on the Gantt), or null before the first query. */
+export function cachedJiraDates(projectId: string) {
+  return cache.get(projectId)?.data ?? null;
+}
+
+/** Asks Jira for the plan's dates with its roadmap query and keeps the answer for this section too. */
+export async function loadJiraDates(projectId: string, planName: string, version: number) {
+  const jql = (localStorage.getItem(roadmapKey(planName)) ?? '').trim();
+  const data = await api.jiraDates(projectId, jql || undefined);
+  cache.set(projectId, { data, at: Date.now(), version, jql });
+  return data;
+}
 
 /** what changed in Jira for one of the plan's epics since it was imported (D-44) */
 interface EpicCheck {
@@ -46,7 +59,7 @@ const epicCache = new Map<string, { checks: Record<string, EpicCheck>; version: 
 
 const countEpic = (e: JiraEpic): EpicCheck => {
   const updates = e.items.filter((i) => i.action === 'update');
-  const closed = updates.filter((i) => i.changes.some((c) => c.startsWith('cerrada en Jira'))).length;
+  const closed = updates.filter((i) => i.changes.some((c) => c.startsWith('closed in Jira'))).length;
   return { added: e.items.filter((i) => i.action === 'new').length, closed, changed: updates.length - closed, gone: e.gone.length };
 };
 
@@ -148,12 +161,12 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
   if (!configured) {
     return (
       <div className="not-available">
-        <h2>Fechas de Jira</h2>
+        <h2>Jira dates</h2>
         <p className="muted">
-          Conecta Jira para comparar las fechas del plan con las de sus tickets. Solo se lee de Jira: no cambia nada allí ni en las fechas del plan.
+          Connect Jira to compare the plan's dates with its tickets'. It only reads from Jira: nothing changes there or in the plan's dates.
         </p>
         <button className="btn primary" onClick={onSettings}>
-          <Icon name="sliders" /> Configurar Jira
+          <Icon name="sliders" /> Set up Jira
         </button>
       </div>
     );
@@ -161,10 +174,10 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
 
   const fieldName = (id: string | null) => {
     if (!id) return null;
-    if (id === DUE) return 'Fecha de vencimiento';
+    if (id === DUE) return 'Due date';
     return fields?.find((f) => f.id === id)?.name ?? id;
   };
-  const endName = fieldName(data?.endField ?? integrations?.jira.endField ?? DUE) ?? 'Fecha de vencimiento';
+  const endName = fieldName(data?.endField ?? integrations?.jira.endField ?? DUE) ?? 'Due date';
   const startName = fieldName(data?.startField ?? integrations?.jira.startField ?? null);
 
   const items = data?.items ?? [];
@@ -179,20 +192,20 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
   const stale = data && fetchedVersion != null && fetchedVersion !== version;
 
   const tile = (label: string, n: number, help: string, bad: Status, sub: string) => (
-    <Tile label={label} help={help} value={String(n)} status={n === 0 ? 'good' : bad} statusText={n === 0 ? 'Ninguna' : bad === 'critical' ? 'Atender' : 'Revisar'} sub={sub} />
+    <Tile label={label} help={help} value={String(n)} status={n === 0 ? 'good' : bad} statusText={n === 0 ? 'None' : bad === 'critical' ? 'Act' : 'Review'} sub={sub} />
   );
 
   return (
     <div className="tracking jira-view scroll">
       <p className="muted small team-intro">
-        Compara las fechas del plan con las de sus tickets en Jira. Una tarea se vincula a su ticket por la clave al principio del nombre
-        («WEB-123 …»). Solo lee: no cambia ninguna fecha del plan ni nada en Jira. Lo que no coincide aparece abajo, aparte.
+        Compares the plan's dates with its tickets' in Jira. A task is linked to its ticket by the key at the start of its name
+        («WEB-123 …»). Read only: it changes no date of the plan and nothing in Jira. What does not match is listed below, apart.
       </p>
 
-      <section className="tracking-card jira-controls" aria-label="Consulta a Jira">
+      <section className="tracking-card jira-controls" aria-label="Jira query">
         <div className="jira-controls-row">
-          <label className="grow" title="Opcional. La consulta JQL de tu roadmap (por ejemplo, el filtro del tablero o «project = WEB AND fixVersion = 2.0»). Los tickets que salgan y no estén en el plan se listan aparte.">
-            Roadmap en Jira <span className="muted">(JQL, opcional)</span>
+          <label className="grow" title="Optional. Your roadmap's JQL query (for example, the board's filter or «project = WEB AND fixVersion = 2.0»). Tickets it returns that are not in the plan are listed apart.">
+            Jira roadmap <span className="muted">(JQL, optional)</span>
             <input
               value={jql}
               onChange={(e) => setJql(e.target.value)}
@@ -204,38 +217,38 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
             />
           </label>
           <button className="btn primary" onClick={() => query()} disabled={loading || (withKey === 0 && !jql.trim())}>
-            <Icon name="refresh" /> {loading ? 'Consultando…' : 'Consultar Jira'}
+            <Icon name="refresh" /> {loading ? 'Asking Jira…' : 'Ask Jira'}
           </button>
           <button
             className="btn"
             onClick={() => onImportEpic()}
-            title="Trae una épica con sus incidencias como tareas del plan, por ejemplo dentro de un placeholder del roadmap. Muestra una vista previa y no cambia nada hasta que confirmes."
+            title="Brings an epic with its issues in as tasks of the plan, for example inside a roadmap placeholder. It shows a preview and changes nothing until you confirm."
           >
-            <Icon name="download" /> Importar épica…
+            <Icon name="download" /> Import epic…
           </button>
         </div>
         <div className="jira-controls-row">
-          <label title="Qué fecha del ticket se compara con el fin de la tarea en el plan. En los roadmaps de Jira suele ser «Target end».">
-            Fecha de fin en Jira
+          <label title="Which ticket date is compared with the task's finish in the plan. In Jira roadmaps it is usually «Target end».">
+            Finish date in Jira
             <select
               value={integrations?.jira.endField ?? DUE}
               onChange={(e) => setDateFields(integrations?.jira.startField ?? null, e.target.value)}
               disabled={loading}
             >
-              <option value={DUE}>Fecha de vencimiento</option>
+              <option value={DUE}>Due date</option>
               {(fields ?? []).filter((f) => f.id !== DUE).map((f) => (
                 <option key={f.id} value={f.id}>{f.name}</option>
               ))}
             </select>
           </label>
-          <label title="Opcional: qué fecha del ticket se compara con el inicio de la tarea (p. ej. «Target start»).">
-            Fecha de inicio en Jira
+          <label title="Optional: which ticket date is compared with the task's start (e.g. «Target start»).">
+            Start date in Jira
             <select
               value={integrations?.jira.startField ?? ''}
               onChange={(e) => setDateFields(e.target.value || null, integrations?.jira.endField ?? DUE)}
               disabled={loading}
             >
-              <option value="">No comparar el inicio</option>
+              <option value="">Do not compare the start</option>
               {(fields ?? []).filter((f) => f.id !== DUE).map((f) => (
                 <option key={f.id} value={f.id}>{f.name}</option>
               ))}
@@ -245,11 +258,11 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
             {loading
               ? 'Consultando Jira…'
               : fetchedAt
-                ? `Consultado a las ${new Date(fetchedAt).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })} · ${items.length} ${items.length === 1 ? 'tarea con ticket' : 'tareas con ticket'}`
+                ? `Asked at ${new Date(fetchedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${items.length} ${items.length === 1 ? 'task with a ticket' : 'tasks with a ticket'}`
                 : withKey === 0
-                  ? 'Ninguna tarea empieza con una clave de Jira: escribe la consulta del roadmap.'
-                  : `${withKey} ${withKey === 1 ? 'tarea con clave' : 'tareas con clave'} en el plan`}
-            {fieldsError && ` · No se pudo leer la lista de campos de fecha (${fieldsError}).`}
+                  ? 'No task starts with a Jira key: type the roadmap query.'
+                  : `${withKey} ${withKey === 1 ? 'task with a key' : 'tasks with a key'} in the plan`}
+            {fieldsError && ` · The list of date fields could not be read (${fieldsError}).`}
           </p>
         </div>
         {error && (
@@ -257,7 +270,7 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
             <Icon name="alert" size={14} /> {error}
           </p>
         )}
-        {stale && <p className="muted small">El plan cambió desde la consulta: vuelve a consultar para comparar con sus fechas de ahora.</p>}
+        {stale && <p className="muted small">The plan changed since the query: ask again to compare with its current dates.</p>}
       </section>
 
       {epics.length > 0 && (
@@ -266,28 +279,28 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
 
       {data && (
         <>
-          <section className="tiles" aria-label="Resumen frente a Jira">
-            {tile('Fechas distintas', differs.length, `La fecha del plan no es la del ticket (${endName}${startName ? ` o ${startName}` : ''}).`, 'warning', 'plan ≠ Jira')}
-            {tile('Pasaron días', late.length, 'Sin terminar y con la fecha del plan o la de Jira ya pasada.', 'critical', 'fecha vencida')}
-            <Tile label="Al día" help="Mismas fechas en el plan y en Jira, y todavía no vencen." value={String(ok.length)} sub={`de ${items.length} con ticket`} />
-            <Tile label="Solo en Jira" help="Tickets del roadmap que no están en el plan." value={String(only.length)} sub={jql.trim() ? 'del roadmap' : 'escribe la consulta del roadmap'} />
+          <section className="tiles" aria-label="Summary against Jira">
+            {tile('Different dates', differs.length, `The plan's date is not the ticket's (${endName}${startName ? ` or ${startName}` : ''}).`, 'warning', 'plan ≠ Jira')}
+            {tile('Past due', late.length, "Not done, and the plan's or Jira's date has passed.", 'critical', 'date passed')}
+            <Tile label="On track" help="Same dates in the plan and in Jira, and not due yet." value={String(ok.length)} sub={`of ${items.length} with a ticket`} />
+            <Tile label="Only in Jira" help="Roadmap tickets that are not in the plan." value={String(only.length)} sub={jql.trim() ? 'from the roadmap' : 'type the roadmap query'} />
           </section>
 
           <div className="risk-list jira-lists">
             {differs.length > 0 && (
               <DateCard
                 level="warning"
-                title="Fecha distinta en Jira"
-                help={`El plan conserva su fecha: aquí solo se muestra la del ticket (${endName}${startName ? `; inicio: ${startName}` : ''}). Días de calendario; + quiere decir que Jira es más tarde.`}
+                title="Different date in Jira"
+                help={`The plan keeps its date: the ticket's is only shown here (${endName}${startName ? `; start: ${startName}` : ''}). Calendar days; + means Jira is later.`}
                 items={differs}
                 onOpen={onOpenTask}
-                columns={['Plan', 'Jira', 'Diferencia']}
+                columns={['Plan', 'Jira', 'Difference']}
                 cells={(i) => [
-                  <>{startName && i.startDiffDays ? <span className="block">Inicio {formatDate(i.planStart)}</span> : null}Fin {formatDate(i.planFinish)}</>,
+                  <>{startName && i.startDiffDays ? <span className="block">Start {formatDate(i.planStart)}</span> : null}Finish {formatDate(i.planFinish)}</>,
                   <>{startName && i.startDiffDays ? <span className="block">{formatDate(i.jiraStart)}</span> : null}{i.jiraEnd ? formatDate(i.jiraEnd) : '—'}</>,
                   <>
                     {startName && i.startDiffDays ? <span className="block"><Diff days={i.startDiffDays} /></span> : null}
-                    {i.endDiffDays ? <Diff days={i.endDiffDays} /> : <span className="muted">fin igual</span>}
+                    {i.endDiffDays ? <Diff days={i.endDiffDays} /> : <span className="muted">same finish</span>}
                   </>,
                 ]}
               />
@@ -295,17 +308,17 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
             {late.length > 0 && (
               <DateCard
                 level="critical"
-                title="Pasaron días"
-                help={`Sin terminar (ni al 100 % en el plan ni en una categoría «Hecho» en Jira) y con la fecha ya pasada: el fin del plan, la fecha de Jira, o las dos. Hoy: ${formatDate(data.today)}.`}
+                title="Past due"
+                help={`Not done (neither at 100 % in the plan nor in a «Done» category in Jira) and the date has passed: the plan's finish, Jira's date, or both. Today: ${formatDate(data.today)}.`}
                 items={late}
                 onOpen={onOpenTask}
-                columns={['Fin del plan', 'Jira', 'Atraso']}
+                columns={['Plan finish', 'Jira', 'Late by']}
                 cells={(i) => [
                   formatDate(i.planFinish),
                   i.jiraEnd ? formatDate(i.jiraEnd) : '—',
                   <>
-                    {i.planLateDays != null && <span className="block">{days(i.planLateDays)} en el plan</span>}
-                    {i.jiraLateDays != null && <span className="block">{days(i.jiraLateDays)} en Jira</span>}
+                    {i.planLateDays != null && <span className="block">{days(i.planLateDays)} in the plan</span>}
+                    {i.jiraLateDays != null && <span className="block">{days(i.jiraLateDays)} in Jira</span>}
                   </>,
                 ]}
               />
@@ -314,22 +327,22 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
             {noDate.length > 0 && (
               <DateCard
                 level="info"
-                title={`Sin «${endName}» en Jira`}
-                help="El ticket no tiene la fecha con la que se compara el plan. Elige otra arriba o complétala en Jira."
+                title={`No «${endName}» in Jira`}
+                help="The ticket does not have the date the plan is compared with. Choose another one above or fill it in Jira."
                 items={noDate}
                 onOpen={onOpenTask}
-                columns={['Fin del plan']}
+                columns={['Plan finish']}
                 cells={(i) => [formatDate(i.planFinish)]}
               />
             )}
             {missing.length > 0 && (
               <DateCard
                 level="info"
-                title="No encontradas en Jira"
-                help="La clave no existe, se movió a otro proyecto o tu usuario no puede verla."
+                title="Not found in Jira"
+                help="The key does not exist, it moved to another project, or your user cannot see it."
                 items={missing}
                 onOpen={onOpenTask}
-                columns={['Fin del plan']}
+                columns={['Plan finish']}
                 cells={(i) => [formatDate(i.planFinish)]}
               />
             )}
@@ -338,14 +351,14 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
           {(ok.length > 0 || done.length > 0) && (
             <section className="tracking-card">
               <header className="card-head">
-                <h3>Sin diferencias</h3>
+                <h3>No differences</h3>
               </header>
               <ul className="risk-passed">
                 <li>
-                  <Icon name="check" size={14} /> {ok.length} {ok.length === 1 ? 'tarea con las mismas fechas' : 'tareas con las mismas fechas'} en el plan y en Jira
+                  <Icon name="check" size={14} /> {ok.length} {ok.length === 1 ? 'task with the same dates' : 'tasks with the same dates'} in the plan and in Jira
                 </li>
                 <li className="muted">
-                  <Icon name="minus" size={14} /> {done.length} {done.length === 1 ? 'terminada' : 'terminadas'}: no se comparan
+                  <Icon name="minus" size={14} /> {done.length} done: not compared
                 </li>
               </ul>
             </section>
@@ -359,14 +372,14 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
 /** a key at the start of a task name, as the backend reads it (JiraSync.keyOf) */
 export const JIRA_KEY = /^[\s[(]*[A-Z][A-Z0-9_]*-\d+(?![A-Za-z0-9])/;
 
-const days = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`;
+const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
 function Diff({ days: d }: { days: number }) {
   const later = d > 0;
   return (
     <span
       className={`status-chip ${later ? 'warning' : 'info'}`}
-      title={later ? `Jira está ${days(d)} después que el plan` : `Jira está ${days(-d)} antes que el plan`}
+      title={later ? `Jira is ${days(d)} after the plan` : `Jira is ${days(-d)} before the plan`}
     >
       <Icon name={later ? 'arrowUp' : 'arrowDown'} size={12} /> {later ? '+' : '−'}
       {Math.abs(d)} d
@@ -397,8 +410,8 @@ function DateCard(props: {
         <table className="data-table jira-dates">
           <thead>
             <tr>
-              <th scope="col">Tarea</th>
-              <th scope="col">Estado en Jira</th>
+              <th scope="col">Task</th>
+              <th scope="col">Status in Jira</th>
               {props.columns.map((c) => (
                 <th key={c} scope="col">{c}</th>
               ))}
@@ -409,7 +422,7 @@ function DateCard(props: {
               <tr key={`${i.taskUid}-${i.key}`}>
                 <td className="jira-task">
                   <Ticket issue={i.issue} keyText={i.key} />
-                  <button className="link-btn" onClick={() => props.onOpen(i.taskUid)} title="Abrir esta tarea en la vista Proyecto">
+                  <button className="link-btn" onClick={() => props.onOpen(i.taskUid)} title="Open this task in the Project view">
                     {i.taskName.replace(JIRA_KEY, '').replace(/^[\s\]).:·|–—-]+/, '').trim() || i.taskName.trim()}
                   </button>
                 </td>
@@ -424,7 +437,7 @@ function DateCard(props: {
       </div>
       {props.items.length > 8 && (
         <button className="btn ghost" onClick={() => setAll(!all)}>
-          {all ? 'Ver menos' : `Ver las ${props.items.length}`}
+          {all ? 'Show fewer' : `Show all ${props.items.length}`}
         </button>
       )}
     </section>
@@ -434,7 +447,7 @@ function DateCard(props: {
 function Ticket({ issue, keyText }: { issue: JiraIssue | null; keyText: string }) {
   if (!issue?.url) return <span className="jira-key">{keyText}</span>;
   return (
-    <a className="jira-key" href={issue.url} target="_blank" rel="noreferrer" title={`Abrir ${keyText} en Jira`}>
+    <a className="jira-key" href={issue.url} target="_blank" rel="noreferrer" title={`Open ${keyText} in Jira`}>
       {keyText} <Icon name="external" size={12} />
     </a>
   );
@@ -447,23 +460,23 @@ function OnlyInJira({ issues, endName, onImport }: { issues: JiraIssue[]; endNam
     <section className="tracking-card risk-card info">
       <header className="card-head">
         <h3>
-          Solo en el roadmap de Jira <span className="badge muted-badge">{issues.length}</span>
+          Only in the Jira roadmap <span className="badge muted-badge">{issues.length}</span>
         </h3>
         <button
           className="btn"
           onClick={() => onImport(`key in (${issues.map((i) => i.key).join(', ')})`)}
-          title="Abre «Importar de Jira» con estos tickets, con vista previa antes de cambiar nada."
+          title="Opens «Import from Jira» with these tickets, with a preview before changing anything."
         >
-          <Icon name="download" /> Importar al plan…
+          <Icon name="download" /> Import into the plan…
         </button>
       </header>
-      <p className="muted small">Están en la consulta del roadmap pero ninguna tarea del plan empieza con su clave.</p>
+      <p className="muted small">They are in the roadmap query but no task of the plan starts with their key.</p>
       <div className="jira-table-wrap">
         <table className="data-table jira-dates">
           <thead>
             <tr>
               <th scope="col">Ticket</th>
-              <th scope="col">Estado</th>
+              <th scope="col">Status</th>
               <th scope="col">{endName}</th>
             </tr>
           </thead>
@@ -483,7 +496,7 @@ function OnlyInJira({ issues, endName, onImport }: { issues: JiraIssue[]; endNam
       </div>
       {issues.length > 8 && (
         <button className="btn ghost" onClick={() => setAll(!all)}>
-          {all ? 'Ver menos' : `Ver los ${issues.length}`}
+          {all ? 'Show fewer' : `Show all ${issues.length}`}
         </button>
       )}
     </section>
@@ -504,34 +517,34 @@ function EpicsCard(props: {
 }) {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const text = (c: EpicCheck | undefined) => {
-    if (!c) return props.checking ? 'Revisando…' : 'Sin revisar: pulsa «Consultar Jira»';
+    if (!c) return props.checking ? 'Checking…' : 'Not checked: press «Ask Jira»';
     if (c.error) return c.error;
     const parts = [
-      c.added && plural(c.added, 'nueva', 'nuevas'),
-      c.closed && plural(c.closed, 'cerrada', 'cerradas'),
-      c.changed && plural(c.changed, 'con otros cambios', 'con otros cambios'),
-      c.gone && plural(c.gone, 'ya no está en la épica', 'ya no están en la épica'),
+      c.added && plural(c.added, 'new', 'new'),
+      c.closed && plural(c.closed, 'closed', 'closed'),
+      c.changed && plural(c.changed, 'with other changes', 'with other changes'),
+      c.gone && plural(c.gone, 'no longer in the epic', 'no longer in the epic'),
     ].filter(Boolean);
-    return parts.length ? parts.join(' · ') : 'Al día con Jira';
+    return parts.length ? parts.join(' · ') : 'Up to date with Jira';
   };
   const pending = (c: EpicCheck | undefined) => !!c && !c.error && c.added + c.closed + c.changed + c.gone > 0;
   return (
     <section className="tracking-card risk-card info jira-epics">
       <header className="card-head">
         <h3>
-          Épicas del plan <span className="badge muted-badge">{props.epics.length}</span>
+          The plan's epics <span className="badge muted-badge">{props.epics.length}</span>
         </h3>
       </header>
       <p className="muted small">
-        Fases con la clave de una épica. Al consultar Jira se revisa qué cambió en cada una desde que se importó. Nada cambia en el plan hasta que lo
-        revisas y lo aplicas.
+        Phases with an epic's key. Asking Jira checks what changed in each one since it was imported. Nothing changes in the plan until you
+        review and apply it.
       </p>
       <ul className="jira-epic-list">
         {props.epics.map(({ task, key }) => {
           const c = props.checks?.[key];
           return (
             <li key={task.uid}>
-              <button className="link-btn" onClick={() => props.onOpen(task.uid)} title="Ver la fase en el plan">
+              <button className="link-btn" onClick={() => props.onOpen(task.uid)} title="See the phase in the plan">
                 {task.id}
               </button>
               <span className="ellipsis grow" title={task.name}>
@@ -541,9 +554,9 @@ function EpicsCard(props: {
               <button
                 className={`btn${pending(c) ? ' primary' : ''}`}
                 onClick={() => props.onReview(key)}
-                title="Abre la épica con una vista previa: nuevas, cambios, cerradas y las que ya no están. Eliges qué aplicar; se deshace con un Ctrl+Z."
+                title="Opens the epic with a preview: new, changed, closed and gone. You choose what to apply; one Ctrl+Z undoes it."
               >
-                Traer cambios…
+                Bring changes…
               </button>
             </li>
           );

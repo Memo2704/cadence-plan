@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../icons';
-import { api, type Link, type MoveWhere, type Overallocation, type Snapshot, type Task, type TaskChanges, type ViewOptions, type ViewResult } from '../api';
+import { api, type AssignMode, type JiraDates, type Link, type MoveWhere, type Overallocation, type Snapshot, type Task, type TaskChanges, type ViewOptions, type ViewResult } from '../api';
 import { CHIPS, COLUMNS, type Column, type ViewChip } from '../columns';
 import { sameName, useMe } from '../me';
 import { fold, ROW_H, visibleRows } from '../rows';
 import { makeScale, ZOOMS } from '../scale';
 import { DAY, startOfDay, toInputDate } from '../time';
-import { AssignDialog, LinkDialog } from './Dialogs';
+import { AssignDialog, BulkAssignDialog, LinkDialog } from './Dialogs';
+import { cachedJiraDates, JIRA_KEY, loadJiraDates } from './JiraView';
 import { Gantt, type DragKind, type SelectMode } from './Gantt';
 import { Histogram } from './Histogram';
 import { WbsTable } from './WbsTable';
@@ -20,6 +21,7 @@ interface Props {
   onIndent: (uids: number[], delta: 1 | -1) => void;
   onMove: (uids: number[], targetUid: number, where: MoveWhere) => void;
   onAddResource: (name: string) => Promise<unknown>;
+  onAssignPeople: (uids: number[], resourceUids: number[], mode: AssignMode) => Promise<unknown>;
   onClearLeveling: () => void;
   onLevel: (resourceUid: number | null) => void;
 }
@@ -44,12 +46,37 @@ const OVERALLOCATED = '@overallocated';
 const MINE = '@mine';
 const RANGE = '@range';
 
-export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onIndent, onMove, onAddResource, onClearLeveling, onLevel }: Props) {
+export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onIndent, onMove, onAddResource, onAssignPeople, onClearLeveling, onLevel }: Props) {
   const [chip, setChip] = useState<ViewChip>('entry');
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [selection, setSelection] = useState<Set<number>>(new Set());
   const [primary, setPrimary] = useState<number | null>(null);
   const [assignUid, setAssignUid] = useState<number | null>(null);
+  const [bulkAssign, setBulkAssign] = useState<number[] | null>(null);
+  // Jira's dates drawn on the Gantt (D-51): from the Jira section's last query, or asked here
+  const hasJiraKeys = useMemo(() => snapshot.tasks.some((t) => JIRA_KEY.test(t.name)), [snapshot.tasks]);
+  const [jiraOn, setJiraOn] = useState(() => localStorage.getItem('cadence.gantt.jira') === '1');
+  const [jiraData, setJiraData] = useState<JiraDates | null>(() => cachedJiraDates(snapshot.project.id));
+  const [jiraState, setJiraState] = useState<'idle' | 'loading' | { error: string }>('idle');
+  const loadJira = useCallback(() => {
+    setJiraState('loading');
+    loadJiraDates(snapshot.project.id, snapshot.project.name, version).then(
+      (d) => {
+        setJiraData(d);
+        setJiraState('idle');
+      },
+      (e) => setJiraState({ error: e instanceof Error ? e.message : String(e) }),
+    );
+  }, [snapshot.project.id, snapshot.project.name, version]);
+  useEffect(() => {
+    localStorage.setItem('cadence.gantt.jira', jiraOn ? '1' : '0');
+    if (jiraOn && hasJiraKeys && !jiraData && jiraState === 'idle') loadJira();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jiraOn, hasJiraKeys]);
+  const jiraMarks = useMemo(
+    () => (jiraOn && jiraData ? new Map(jiraData.items.filter((i) => i.jiraEnd != null).map((i) => [i.taskUid, i])) : undefined),
+    [jiraOn, jiraData],
+  );
   const [linkEdit, setLinkEdit] = useState<{ pred: number; succ: number } | null>(null);
   const [zoom, setZoom] = useState(3);
   const [scrollTop, setScrollTop] = useState(0);
@@ -93,14 +120,14 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
   const calendarColumn = useMemo<Column>(
     () => ({
       id: 'calendar',
-      label: 'Calendario',
+      label: 'Calendar',
       width: 9,
-      help: 'Calendario propio de la tarea (por ejemplo, 24 horas o turno de noche). Vacío: la tarea sigue el calendario del proyecto y el de sus recursos.',
+      help: "The task's own calendar (for example, 24 hours or a night shift). Empty: the task follows the project's calendar and its people's.",
       render: (t) => (t.summary ? '' : t.calendarName ?? ''),
       leafOnly: true,
       editor: {
         type: 'select',
-        options: [{ value: '', label: '(ninguno: proyecto y recursos)' }, ...calendarNames.map((n) => ({ value: n, label: n }))],
+        options: [{ value: '', label: '(none: project and people)' }, ...calendarNames.map((n) => ({ value: n, label: n }))],
         get: (t) => t.calendarName ?? '',
         set: (v) => ({ calendar: v }),
       },
@@ -376,7 +403,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
   return (
     <div className="project-view">
       <div className="toolbar">
-        <div className="chips" role="tablist" aria-label="Vista">
+        <div className="chips" role="tablist" aria-label="View">
           {CHIPS.map((c) => (
             <button key={c.id} role="tab" aria-selected={chip === c.id} className={`chip${chip === c.id ? ' active' : ''}`} onClick={() => setChip(c.id)} title={c.help}>
               {c.label}
@@ -384,43 +411,68 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
           ))}
         </div>
         <div className="toolbar-group">
-          <button className="btn" onClick={() => onAdd(selected)} title="Añade una tarea debajo de la seleccionada (tecla Insert)."><Icon name="plus" /> Tarea</button>
-          <button className="btn icon" disabled={!selectedUids.length || grouped} onClick={() => onIndent(selectedUids, -1)} title={grouped ? 'No disponible con agrupación' : 'Reducir sangría: saca la tarea de su fase y la sube un nivel (Mayús+Tab).'} aria-label="Reducir sangría"><Icon name="outdent" /></button>
-          <button className="btn icon" disabled={!selectedUids.length || grouped} onClick={() => onIndent(selectedUids, 1)} title={grouped ? 'No disponible con agrupación' : 'Aumentar sangría: mete la tarea dentro de la anterior, que pasa a ser una fase (resumen) (Tab).'} aria-label="Aumentar sangría"><Icon name="indent" /></button>
-          <button className="btn icon" disabled={!moveTarget(-1)} onClick={() => moveBy(-1)} title="Subir (Alt+Mayús+↑). También puedes arrastrar el número de fila." aria-label="Subir tarea"><Icon name="arrowUp" /></button>
-          <button className="btn icon" disabled={!moveTarget(1)} onClick={() => moveBy(1)} title="Bajar (Alt+Mayús+↓)" aria-label="Bajar tarea"><Icon name="arrowDown" /></button>
-          <button className="btn" disabled={!selectedTask || selectedTask.summary} onClick={() => selectedTask && setAssignUid(selectedTask.uid)} title="Elige quién hace la tarea seleccionada y con qué dedicación. También puedes crear un recurso nuevo desde aquí."><Icon name="users" /> Recursos…</button>
-          <button className="btn" disabled={!selectedUids.length} onClick={() => onDelete(selectedUids)} title="Elimina las tareas seleccionadas (Supr). Se puede deshacer con Ctrl+Z."><Icon name="trash" /> Eliminar</button>
-          {selectedUids.length > 1 && <span className="muted" role="status">{selectedUids.length} seleccionadas</span>}
-        </div>
-        <div className="toolbar-group">
-          <span className="muted" title="Escala de tiempo del Gantt: de días a trimestres.">Escala</span>
-          <button className="btn icon" disabled={zoom === 0} onClick={() => setZoom(zoom - 1)} aria-label="Alejar" title="Alejar el Gantt: ver más tiempo con menos detalle."><Icon name="minus" /></button>
-          <button className="btn icon" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom(zoom + 1)} aria-label="Acercar" title="Acercar el Gantt: ver menos tiempo con más detalle."><Icon name="plus" /></button>
+          <button className="btn" onClick={() => onAdd(selected)} title="Adds a task below the selected one (Insert key)."><Icon name="plus" /> Task</button>
+          <button className="btn icon" disabled={!selectedUids.length || grouped} onClick={() => onIndent(selectedUids, -1)} title={grouped ? 'Not available while grouped' : 'Outdent: takes the task out of its phase, one level up (Shift+Tab).'} aria-label="Outdent"><Icon name="outdent" /></button>
+          <button className="btn icon" disabled={!selectedUids.length || grouped} onClick={() => onIndent(selectedUids, 1)} title={grouped ? 'Not available while grouped' : 'Indent: puts the task inside the one above, which becomes a phase (summary) (Tab).'} aria-label="Indent"><Icon name="indent" /></button>
+          <button className="btn icon" disabled={!moveTarget(-1)} onClick={() => moveBy(-1)} title="Move up (Alt+Shift+↑). You can also drag the row number." aria-label="Move task up"><Icon name="arrowUp" /></button>
+          <button className="btn icon" disabled={!moveTarget(1)} onClick={() => moveBy(1)} title="Move down (Alt+Shift+↓)" aria-label="Move task down"><Icon name="arrowDown" /></button>
           <button
             className="btn"
-            title="Desplaza el Gantt hasta la fecha de hoy."
+            disabled={selectedUids.length > 1 ? !selectedOrdered.some((t) => !t.summary) : !selectedTask || selectedTask.summary}
+            onClick={() => (selectedUids.length > 1 ? setBulkAssign(selectedUids) : selectedTask && setAssignUid(selectedTask.uid))}
+            title={selectedUids.length > 1
+              ? 'Adds, removes or replaces people on all the selected tasks at once. Ctrl+Z undoes it in one step.'
+              : 'Chooses who does the selected task and how much of their time. With several tasks selected (Ctrl or Shift + click) it assigns them all together.'}
+          >
+            <Icon name="users" /> People…
+          </button>
+          <button className="btn" disabled={!selectedUids.length} onClick={() => onDelete(selectedUids)} title="Deletes the selected tasks (Del). Ctrl+Z undoes it."><Icon name="trash" /> Delete</button>
+          {selectedUids.length > 1 && <span className="muted" role="status">{selectedUids.length} selected</span>}
+        </div>
+        <div className="toolbar-group">
+          <span className="muted" title="The Gantt's time scale: from days to quarters.">Scale</span>
+          <button className="btn icon" disabled={zoom === 0} onClick={() => setZoom(zoom - 1)} aria-label="Zoom out" title="Zoom the Gantt out: more time, less detail."><Icon name="minus" /></button>
+          <button className="btn icon" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom(zoom + 1)} aria-label="Zoom in" title="Zoom the Gantt in: less time, more detail."><Icon name="plus" /></button>
+          <button
+            className="btn"
+            title="Scrolls the Gantt to today."
             onClick={() => ganttRef.current && (ganttRef.current.scrollLeft = Math.max(0, scale.x(Date.now()) - ganttRef.current.clientWidth / 2))}
           >
-            Hoy
+            Today
           </button>
+          {hasJiraKeys && (
+            <button
+              className={`btn${jiraOn ? ' active' : ''}`}
+              aria-pressed={jiraOn}
+              onClick={() => setJiraOn(!jiraOn)}
+              title={typeof jiraState === 'object'
+                ? `Jira could not be read: ${jiraState.error}`
+                : "Draws each ticket's end date in Jira next to its bar: grey when it matches the plan, highlighted when not. Read only: the plan's dates do not change."}
+            >
+              <span className={`jira-dot${typeof jiraState === 'object' ? ' error' : ''}`} aria-hidden />
+              {jiraState === 'loading' ? 'Jira…' : 'Jira dates'}
+            </button>
+          )}
+          {hasJiraKeys && jiraOn && jiraState !== 'loading' && (
+            <button className="btn icon" onClick={loadJira} aria-label="Ask Jira again" title="Asks Jira again for the tickets' dates."><Icon name="refresh" /></button>
+          )}
         </div>
       </div>
 
       {chip === 'leveling' && (
-        <div className="toolbar leveling-bar" role="region" aria-label="Redistribución">
+        <div className="toolbar leveling-bar" role="region" aria-label="Leveling">
           <span className={overalloc?.resources.length ? 'overload-note' : 'muted'}>
             {!!overalloc?.resources.length && <Icon name="alert" />}
             {overalloc == null
               ? 'Revisando sobreasignaciones…'
               : overalloc.resources.length === 0
-                ? 'Ningún recurso sobreasignado.'
-                : `${overalloc.resources.length} recurso${overalloc.resources.length > 1 ? 's' : ''} sobreasignado${overalloc.resources.length > 1 ? 's' : ''} en ${overalloc.taskUids.length} tarea${overalloc.taskUids.length > 1 ? 's' : ''}: ${overalloc.resources.map((r) => r.name).join(', ')}.`}
+                ? 'Nobody is overallocated.'
+                : `${overalloc.resources.length} ${overalloc.resources.length > 1 ? 'people overallocated' : 'person overallocated'} on ${overalloc.taskUids.length} task${overalloc.taskUids.length > 1 ? 's' : ''}: ${overalloc.resources.map((r) => r.name).join(', ')}.`}
           </span>
-          <button className="btn" onClick={() => setFilterId(OVERALLOCATED)} disabled={!overalloc?.taskUids.length} title="Filtra la tabla para ver solo las tareas con algún recurso sobreasignado.">Ver tareas afectadas</button>
+          <button className="btn" onClick={() => setFilterId(OVERALLOCATED)} disabled={!overalloc?.taskUids.length} title="Filters the table to the tasks with someone overallocated.">Show affected tasks</button>
           <span className="toolbar-group">
-            <select value={levelRes} onChange={(e) => setLevelRes(e.target.value)} aria-label="Recursos a redistribuir" title="Redistribuir todos los recursos o solo uno.">
-              <option value="">Todos los recursos</option>
+            <select value={levelRes} onChange={(e) => setLevelRes(e.target.value)} aria-label="People to level" title="Level the work of everyone or of one person.">
+              <option value="">Everyone</option>
               {overalloc?.resources.map((r) => (
                 <option key={r.resourceUid} value={r.resourceUid}>{r.name}</option>
               ))}
@@ -432,51 +484,51 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
                 onLevel(levelRes ? Number(levelRes) : null);
                 setLevelRes(''); // the chosen resource may no longer be overallocated
               }}
-              title="Retrasa las tareas de menor prioridad hasta que ningún recurso esté sobreasignado. Se deshace con Ctrl+Z."
+              title="Delays lower-priority tasks until nobody is overallocated. Ctrl+Z undoes it."
             >
-              Redistribuir ahora
+              Level now
             </button>
           </span>
-          <button className="btn" onClick={onClearLeveling} disabled={!snapshot.tasks.some((t) => t.levelingDelay)} title="Pone a cero todos los retrasos de redistribución: las tareas vuelven a sus fechas sin redistribuir.">Quitar redistribución</button>
+          <button className="btn" onClick={onClearLeveling} disabled={!snapshot.tasks.some((t) => t.levelingDelay)} title="Sets every leveling delay to zero: tasks go back to their unleveled dates.">Clear leveling</button>
           <span className="muted hint">
-            Recalcula todos los retrasos: las tareas empezadas y las de mayor prioridad conservan su sitio. También puedes escribir un retraso a mano («3ed» = 3 días transcurridos).
+            Recalculates every delay: started tasks and higher-priority ones keep their place. You can also type a delay by hand («3ed» = 3 elapsed days).
           </span>
         </div>
       )}
 
-      <div className="toolbar filter-bar" role="search" aria-label="Filtrar y agrupar tareas">
-        <label className="inline-field" title="Muestra solo algunas tareas (críticas, hitos, en curso…). Las fases que las contienen se ven atenuadas para no perder el contexto.">
-          <span>Filtro</span>
+      <div className="toolbar filter-bar" role="search" aria-label="Filter and group tasks">
+        <label className="inline-field" title="Shows only some tasks (critical, milestones, in progress…). The phases that hold them are dimmed so the context is not lost.">
+          <span>Filter</span>
           <select value={filterId} onChange={(e) => setFilterId(e.target.value)}>
-            <option value="">Todas las tareas</option>
-            <option value={OVERALLOCATED}>Con recursos sobreasignados</option>
-            <option value={MINE} disabled={!meHere}>{meHere ? `Mis tareas (${me})` : 'Mis tareas (elige quién eres en Mi trabajo)'}</option>
-            <option value={RANGE}>Activas entre dos fechas…</option>
+            <option value="">All tasks</option>
+            <option value={OVERALLOCATED}>With overallocated people</option>
+            <option value={MINE} disabled={!meHere}>{meHere ? `My tasks (${me})` : 'My tasks (choose who you are in My work)'}</option>
+            <option value={RANGE}>Active between two dates…</option>
             {options?.filters.map((f) => (
               <option key={f.id} value={f.id}>{f.name}</option>
             ))}
           </select>
         </label>
         {filterId === RANGE && (
-          <span className="toolbar-group" role="group" aria-label="Rango de fechas" title="Tareas que están en marcha en algún día de este rango (ambos días incluidos).">
-            <input type="date" aria-label="Desde" value={toInputDate(range.from)} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: Date.parse(e.target.value) }))} />
+          <span className="toolbar-group" role="group" aria-label="Date range" title="Tasks under way on some day of this range (both days included).">
+            <input type="date" aria-label="From" value={toInputDate(range.from)} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: Date.parse(e.target.value) }))} />
             <span className="muted small">a</span>
-            <input type="date" aria-label="Hasta" value={toInputDate(range.to)} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: Date.parse(e.target.value) }))} />
+            <input type="date" aria-label="To" value={toInputDate(range.to)} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: Date.parse(e.target.value) }))} />
           </span>
         )}
-        <label className="inline-field" title="Ordena las tareas en grupos (por recurso, por duración, críticas…) en lugar de por su estructura (EDT).">
-          <span>Agrupar</span>
+        <label className="inline-field" title="Orders the tasks in groups (by person, by duration, critical…) instead of by their structure (WBS).">
+          <span>Group</span>
           <select value={grouperId} onChange={(e) => (setGrouperId(e.target.value), setCollapsedGroups(new Set()))}>
-            <option value="">Sin agrupar (EDT)</option>
+            <option value="">No grouping (WBS)</option>
             {options?.groupers.map((g) => (
               <option key={g.id} value={g.id}>{g.name}</option>
             ))}
           </select>
         </label>
-        <label className="inline-field" title="Muestra solo las tareas asignadas a un recurso.">
-          <span>Recurso</span>
+        <label className="inline-field" title="Shows only the tasks assigned to one person.">
+          <span>Person</span>
           <select value={resourceUid ?? ''} onChange={(e) => setResourceUid(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">Todos</option>
+            <option value="">Everyone</option>
             {snapshot.resources.map((r) => (
               <option key={r.uid} value={r.uid}>{r.name}</option>
             ))}
@@ -485,23 +537,23 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
         <input
           type="search"
           className="search"
-          placeholder="Buscar tarea o nº…"
-          title="Busca por nombre o número de tarea. No distingue mayúsculas ni tildes."
-          aria-label="Buscar tarea"
+          placeholder="Find task or no.…"
+          title="Finds by task name or number. Ignores case and accents."
+          aria-label="Find task"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         {filtering && (
           <span className="toolbar-group">
             <span className="muted" role="status">
-              {shownTasks} de {snapshot.tasks.length} tareas
+              {shownTasks} of {snapshot.tasks.length} tasks
             </span>
-            <button className="btn" onClick={clearView}>Quitar filtros</button>
+            <button className="btn" onClick={clearView}>Clear filters</button>
           </span>
         )}
         {isScenario && (
-          <span className="legend" title="Comparación con el plan base">
-            <i className="lg ghost" /> posición en el plan base <i className="lg added" /> tarea nueva
+          <span className="legend" title="Comparison with the base plan">
+            <i className="lg ghost" /> place in the base plan <i className="lg added" /> new task
           </span>
         )}
       </div>
@@ -536,6 +588,7 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
           selected={selection}
           showBaseline={chip === 'baseline'}
           ghost={ghost}
+          jira={jiraMarks}
           onScroll={(top, left) => {
             syncTop(top, 'gantt');
             if (histRef.current) histRef.current.scrollLeft = left;
@@ -549,24 +602,24 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
 
       <section className={`panel resource-panel${panelOpen ? '' : ' closed'}`}>
         <header className="panel-head">
-          <button className="btn icon" onClick={() => setPanelOpen(!panelOpen)} aria-expanded={panelOpen} aria-label="Mostrar u ocultar panel de recursos">
+          <button className="btn icon" onClick={() => setPanelOpen(!panelOpen)} aria-expanded={panelOpen} aria-label="Show or hide the people panel">
             <Icon name={panelOpen ? 'chevronDown' : 'chevronRight'} />
           </button>
-          <h2>Recursos</h2>
+          <h2>People</h2>
           {panelOpen && (
-            <span className="legend"><i className="lg load" /> asignado <i className="lg overload" /> sobreasignado <i className="lg capacity" /> capacidad</span>
+            <span className="legend"><i className="lg load" /> assigned <i className="lg overload" /> overallocated <i className="lg capacity" /> capacity</span>
           )}
         </header>
         {panelOpen && (
           <div className="panel-body">
-            <ul className="res-list scroll" aria-label="Recursos del proyecto">
-              {snapshot.resources.length === 0 && <li className="muted">Sin recursos</li>}
+            <ul className="res-list scroll" aria-label="The plan's people">
+              {snapshot.resources.length === 0 && <li className="muted">No people</li>}
               {snapshot.resources.map((r) => (
                 <li key={r.uid}>
                   <button className={`res-item${r.uid === panelResource ? ' active' : ''}`} onClick={() => setPanelResource(r.uid)}>
                     <span className="avatar" aria-hidden>{(r.initials || r.name).slice(0, 2).toUpperCase()}</span>
                     <span className="ellipsis" title={r.name}>{r.name}</span>
-                    {overloadedResources.has(r.uid) && <span className="overload-dot" title="Sobreasignado" aria-label="Sobreasignado" />}
+                    {overloadedResources.has(r.uid) && <span className="overload-dot" title="Overallocated" aria-label="Overallocated" />}
                   </button>
                 </li>
               ))}
@@ -589,6 +642,19 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
           onSave={async (resourceNames) => {
             setAssignUid(null);
             await onEdit(assignUid, { resourceNames });
+          }}
+        />
+      )}
+      {bulkAssign && (
+        <BulkAssignDialog
+          tasks={snapshot.tasks.filter((t) => bulkAssign.includes(t.uid))}
+          snapshot={snapshot}
+          onAddResource={onAddResource}
+          onCancel={() => setBulkAssign(null)}
+          onSave={async (resourceUids, mode) => {
+            const uids = bulkAssign;
+            setBulkAssign(null);
+            await onAssignPeople(uids, resourceUids, mode);
           }}
         />
       )}

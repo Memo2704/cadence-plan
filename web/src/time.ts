@@ -3,10 +3,10 @@
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 
-const fmtDate = new Intl.DateTimeFormat('es', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: '2-digit' });
-const fmtMonth = new Intl.DateTimeFormat('es', { timeZone: 'UTC', month: 'short', year: 'numeric' });
-const fmtShortMonth = new Intl.DateTimeFormat('es', { timeZone: 'UTC', month: 'short' });
-const fmtDayMonth = new Intl.DateTimeFormat('es', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const fmtDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: '2-digit' });
+const fmtMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short', year: 'numeric' });
+const fmtShortMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short' });
+const fmtDayMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 
 export const formatDate = (t: number | null | undefined) => (t ? fmtDate.format(t) : '');
 export const formatMonth = (t: number) => fmtMonth.format(t);
@@ -41,7 +41,7 @@ export function withDay(original: number, inputDate: string) {
   return Date.UTC(y, m - 1, d) + (original - startOfDay(original));
 }
 
-export const hours = (h: number) => `${(Math.round(h * 10) / 10).toLocaleString('es')} h`;
+export const hours = (h: number) => `${(Math.round(h * 10) / 10).toLocaleString('en-GB')} h`;
 export const money = (v: number) =>
-  v.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const percent = (v: number) => `${Math.round(v * 100)} %`;

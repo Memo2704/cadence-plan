@@ -37,7 +37,7 @@ import com.projity.undo.UndoController;
 public final class Calendars {
 	private static final long DAY = 86_400_000L;
 	private static final int MAX_INTERVALS = 5; // Settings.CALENDAR_INTERVALS
-	private static final String[] DAY_NAMES = { "Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado" };
+	private static final String[] DAY_NAMES = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 
 	private final Engine engine;
 	private final Ops ops;
@@ -117,6 +117,18 @@ public final class Calendars {
 				if (i.next() instanceof com.projity.pm.task.NormalTask t && t.getWorkCalendar() instanceof WorkingCalendar wc) used.add(wc);
 		}
 		CalendarService.getInstance().getBaseCalendars().removeIf(c -> mine.contains(c) && !used.contains(c));
+		// A calendar tells everything that uses it when it changes. The closed plan's project, tasks and
+		// people stay on those lists, and the engine then recalculates a closed project and fails: after
+		// closing a plan, editing a calendar it shared with an open plan gave an error.
+		Set<Object> gone = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		gone.add(closed.project());
+		gone.addAll(Mapper.resources(closed.project()));
+		for (java.util.Iterator<?> i = closed.project().getTaskOutlineIterator(); i.hasNext();) gone.add(i.next());
+		List<Object> all = new ArrayList<>(CalendarService.getInstance().getBaseCalendars());
+		all.addAll(CalendarService.getInstance().getDerivedCalendars());
+		all.add(CalendarService.getInstance().getStandardInstance());
+		for (WorkingCalendar wc : mine) all.add(wc);
+		for (Object o : all) if (o instanceof WorkingCalendar wc) wc.getObjectsUsing().removeIf(gone::contains);
 	}
 
 	/** The project (if it is its calendar), the resources based on it and the tasks with it as their own calendar. */
@@ -138,7 +150,7 @@ public final class Calendars {
 	public List<Dto.CalendarDay> days(String id, String key, long start, long end) {
 		return engine.call(() -> {
 			WorkingCalendar cal = resolve(engine.find(id), key);
-			if (end < start || (end - start) / DAY > 800) throw new EngineException("Rango de días no válido");
+			if (end < start || (end - start) / DAY > 800) throw new EngineException("Invalid range of days");
 			List<Dto.CalendarDay> out = new ArrayList<>();
 			for (long d = Math.floorDiv(start, DAY) * DAY; d <= end; d += DAY) {
 				DayDescriptor dd = CalendarService.getInstance().getDay(cal, d);
@@ -149,7 +161,7 @@ public final class Calendars {
 		});
 	}
 
-	private Dto.Calendar describe(WorkingCalendar cal, String key, ResourceImpl owner, boolean projectCalendar, int usedBy) {
+	private static Dto.Calendar describe(WorkingCalendar cal, String key, ResourceImpl owner, boolean projectCalendar, int usedBy) {
 		CalendarService service = CalendarService.getInstance();
 		List<Dto.WeekDay> week = new ArrayList<>();
 		for (int dayNum = 1; dayNum <= 7; dayNum++) {
@@ -179,7 +191,7 @@ public final class Calendars {
 			}
 		}
 		String baseName = owner == null ? null : Mapper.text("Field.baseCalendar", owner);
-		return new Dto.Calendar(key, cal.getName() == null ? "(sin nombre)" : cal.getName(),
+		return new Dto.Calendar(key, cal.getName() == null ? "(no name)" : cal.getName(),
 				owner == null ? "base" : "resource", owner == null ? null : owner.getUniqueId(),
 				owner == null ? null : owner.getName(), baseName, projectCalendar,
 				usedBy, week, exceptions);
@@ -208,19 +220,19 @@ public final class Calendars {
 			if (h < 0 || h > 24 || m < 0 || m > 59 || (h == 24 && m > 0)) throw new NumberFormatException();
 			return h == 24 ? 0 : (h * 60L + m) * 60_000L; // the engine reads an end of 00:00 as next midnight
 		} catch (RuntimeException e) {
-			throw new EngineException("Hora no válida: «" + s + "» (usa HH:mm)");
+			throw new EngineException("Invalid time: «" + s + "» (use HH:mm)");
 		}
 	}
 
 	private static WorkingHours hours(List<Dto.TimeRange> ranges) {
-		if (ranges == null || ranges.isEmpty()) throw new EngineException("Indica al menos un tramo horario");
-		if (ranges.size() > MAX_INTERVALS) throw new EngineException("Como máximo " + MAX_INTERVALS + " tramos por día");
+		if (ranges == null || ranges.isEmpty()) throw new EngineException("Give at least one period of hours");
+		if (ranges.size() > MAX_INTERVALS) throw new EngineException("At most " + MAX_INTERVALS + " periods a day");
 		WorkingHours h = new WorkingHours();
 		try {
 			for (int i = 0; i < ranges.size(); i++)
 				h.setInterval(i, parseClock(ranges.get(i).start()), parseClock(ranges.get(i).end()));
 		} catch (WorkRangeException e) {
-			throw new EngineException("Los tramos horarios deben ir en orden y sin solaparse");
+			throw new EngineException("The periods must be in order and must not overlap");
 		}
 		return h;
 	}
@@ -231,19 +243,35 @@ public final class Calendars {
 	public Dto.Snapshot setWeekDays(String id, String key, List<Integer> dayNums, String mode, List<Dto.TimeRange> ranges) {
 		boolean[] selected = new boolean[7];
 		for (Integer d : dayNums) {
-			if (d == null || d < 1 || d > 7) throw new EngineException("Día de la semana no válido: " + d);
+			if (d == null || d < 1 || d > 7) throw new EngineException("Invalid weekday: " + d);
 			selected[d - 1] = true;
 		}
-		return edit(id, key, "Editar semana laboral", cal -> apply(cal, Set.of(), selected, mode, ranges));
+		return edit(id, key, "Edit working week", cal -> apply(cal, Set.of(), selected, mode, ranges));
 	}
 
 	/** Exceptions for the inclusive date range [start, end]; mode "default" removes them. */
 	public Dto.Snapshot setDays(String id, String key, long start, long end, String mode, List<Dto.TimeRange> ranges) {
-		if (end < start) throw new EngineException("La fecha final es anterior a la inicial");
-		if ((end - start) / DAY > 3660) throw new EngineException("Rango demasiado largo (máximo 10 años)");
+		if (end < start) throw new EngineException("The end date is before the start date");
+		if ((end - start) / DAY > 3660) throw new EngineException("Range too long (10 years at most)");
 		Set<Object> interval = new HashSet<>(List.of(new ImmutableInterval(start, end)));
-		String label = "default".equals(mode) ? "Quitar excepción de calendario" : "Excepción de calendario";
+		String label = "default".equals(mode) ? "Remove calendar exception" : "Calendar exception";
 		return edit(id, key, label, cal -> apply(cal, interval, new boolean[7], mode, ranges));
+	}
+
+	/**
+	 * Holidays from a calendar file (D-52, the web reads the .ics): each day becomes a non-working
+	 * exception of the calendar, all in one undo step. Days are midnight UTC, as the engine keys them.
+	 */
+	public Dto.Snapshot addHolidays(String id, String key, List<Long> days) {
+		if (days == null || days.isEmpty()) throw new EngineException("No holidays to add");
+		if (days.size() > 1000) throw new EngineException("Too many days at once (1000 at most)");
+		Set<Object> intervals = new HashSet<>();
+		for (Long d : days) {
+			long day = Math.floorDiv(d, DAY) * DAY;
+			intervals.add(new ImmutableInterval(day, day));
+		}
+		String label = "Import " + days.size() + (days.size() == 1 ? " holiday" : " holidays");
+		return edit(id, key, label, cal -> apply(cal, intervals, new boolean[7], "nonworking", null));
 	}
 
 	private static void apply(WorkingCalendar cal, Set<Object> intervals, boolean[] weekDays, String mode, List<Dto.TimeRange> ranges)
@@ -253,17 +281,17 @@ public final class Calendars {
 		case "default" -> s.makeDefaultDays(cal, intervals, weekDays);
 		case "nonworking" -> s.setDaysNonWorking(cal, intervals, weekDays);
 		case "hours" -> s.setDaysWorkingHours(cal, intervals, weekDays, hours(ranges));
-		default -> throw new EngineException("Modo no válido: " + mode + " (default, nonworking u hours)");
+		default -> throw new EngineException("Invalid mode: " + mode + " (default, nonworking or hours)");
 		}
 	}
 
 	/** Creates a base calendar, empty (engine default week) or as a copy of another one (NewBaseCalendarDialog). */
 	public Dto.Snapshot create(String id, String name, String copyFromKey) {
-		if (name == null || name.isBlank()) throw new EngineException("El calendario necesita un nombre");
+		if (name == null || name.isBlank()) throw new EngineException("The calendar needs a name");
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			CalendarService s = CalendarService.getInstance();
-			if (s.findBaseCalendar(name.trim(), false) != null) throw new EngineException("Ya existe un calendario «" + name.trim() + "»");
+			if (s.findBaseCalendar(name.trim(), false) != null) throw new EngineException("There is already a calendar «" + name.trim() + "»");
 			WorkingCalendar from = copyFromKey == null ? s.getDefaultInstance() : resolve(p, copyFromKey);
 			WorkingCalendar cal = from.isBaseCalendar() ? s.makeScratchCopy(from) : flatten(from);
 			cal.setName(name.trim());
@@ -289,13 +317,13 @@ public final class Calendars {
 	}
 
 	public Dto.Snapshot rename(String id, String key, String name) {
-		if (name == null || name.isBlank()) throw new EngineException("El nombre no puede estar vacío");
+		if (name == null || name.isBlank()) throw new EngineException("The name cannot be empty");
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			WorkingCalendar cal = resolve(p, key);
-			if (key.startsWith("r")) throw new EngineException("El calendario de un recurso lleva el nombre del recurso");
+			if (key.startsWith("r")) throw new EngineException("A person's calendar carries their name");
 			WorkCalendar other = CalendarService.getInstance().findBaseCalendar(name.trim(), false);
-			if (other != null && other != cal) throw new EngineException("Ya existe un calendario «" + name.trim() + "»");
+			if (other != null && other != cal) throw new EngineException("There is already a calendar «" + name.trim() + "»");
 			cal.setName(name.trim());
 			p.project().setGroupDirty(true);
 			p.touch();
@@ -305,7 +333,7 @@ public final class Calendars {
 
 	/** Project calendar, or a resource calendar's base, set through Field.baseCalendar like the desktop forms. */
 	public Dto.Snapshot setProjectCalendar(String id, String baseKey) {
-		return ops.mutate(id, "Cambiar calendario del proyecto", p -> {
+		return ops.mutate(id, "Change project calendar", p -> {
 			WorkingCalendar base = resolveBase(p, baseKey);
 			Field f = Configuration.getFieldFromId("Field.baseCalendar");
 			Object old = f.getValue(p.project(), null);
@@ -318,7 +346,7 @@ public final class Calendars {
 	}
 
 	public Dto.Snapshot setResourceBase(String id, long resourceUid, String baseKey) {
-		return rebase(id, "Cambiar calendario base del recurso", List.of(resourceUid), baseKey);
+		return rebase(id, "Change the person's base calendar", List.of(resourceUid), baseKey);
 	}
 
 	/**
@@ -327,8 +355,8 @@ public final class Calendars {
 	 * follow the project calendar, so editing it reschedules their work too.
 	 */
 	public Dto.Snapshot setResourcesBase(String id, List<Long> resourceUids, String baseKey) {
-		if (resourceUids == null || resourceUids.isEmpty()) throw new EngineException("No hay recursos que cambiar");
-		String label = "Basar " + resourceUids.size() + (resourceUids.size() == 1 ? " recurso" : " recursos") + " en otro calendario";
+		if (resourceUids == null || resourceUids.isEmpty()) throw new EngineException("No people to change");
+		String label = "Base " + resourceUids.size() + (resourceUids.size() == 1 ? " person" : " people") + " on another calendar";
 		return rebase(id, label, resourceUids, baseKey);
 	}
 
@@ -343,7 +371,7 @@ public final class Calendars {
 			List<WorkCalendar> old = new ArrayList<>();
 			for (Long uid : resourceUids) {
 				ResourceImpl r = (ResourceImpl) Ops.resourceNode(p.project(), uid).getImpl();
-				if (!(r.getWorkCalendar() instanceof WorkingCalendar wc)) throw new EngineException("«" + r.getName() + "» no tiene calendario propio");
+				if (!(r.getWorkCalendar() instanceof WorkingCalendar wc)) throw new EngineException("«" + r.getName() + "» has no calendar of their own");
 				resources.add(r);
 				old.add(wc.getBaseCalendar());
 			}
@@ -379,7 +407,7 @@ public final class Calendars {
 		try {
 			for (int i = 0; i < resources.size(); i++) resources.get(i).setBaseCalendar(bases.get(i));
 		} catch (com.projity.configuration.CircularDependencyException e) {
-			throw new EngineException("Ese calendario depende del calendario del recurso");
+			throw new EngineException("That calendar depends on the person's calendar");
 		}
 	}
 
@@ -391,9 +419,9 @@ public final class Calendars {
 			try {
 				change.apply(copy);
 			} catch (InvalidCalendarException e) {
-				throw new EngineException(e.getMessage() == null ? "Calendario no válido" : e.getMessage());
+				throw new EngineException(e.getMessage() == null ? "Invalid calendar" : e.getMessage());
 			} catch (WorkRangeException e) {
-				throw new EngineException("Los tramos horarios deben ir en orden y sin solaparse");
+				throw new EngineException("The periods must be in order and must not overlap");
 			}
 			UndoController undo = key.startsWith("r") ? p.project().getResourcePool().getUndoController() : p.project().getUndoController();
 			if (undo != null && undo.getEditSupport() != null) undo.getEditSupport().postEdit(new CalendarEdit(dest, copy));
@@ -412,6 +440,37 @@ public final class Calendars {
 	 * its hours, and drops it when that day already has an exception the engine applies. Returns, per
 	 * calendar name, the days that now count; it recalculates the plan only when there are some.
 	 */
+	/**
+	 * Saving a plan and opening it again leaves its people based on a same-named copy of the project
+	 * calendar (D-53). The list shows the project's own instance, so holidays added there never reached
+	 * the people, and tasks with people ignored them. When both copies have the same week and days,
+	 * point the people at the project's instance: nothing moves, and later edits reach them.
+	 * Returns how many people were moved.
+	 */
+	static int unifyTwins(OpenProject p) {
+		if (!(p.project().getWorkCalendar() instanceof WorkingCalendar projectCal) || projectCal.getName() == null) return 0;
+		Dto.Calendar own = describe(projectCal, "", null, false, 0);
+		Map<WorkingCalendar, Boolean> same = new IdentityHashMap<>();
+		int n = 0;
+		for (ResourceImpl r : Mapper.resources(p.project())) {
+			if (!(r.getWorkCalendar() instanceof WorkingCalendar wc) || !(wc.getBaseCalendar() instanceof WorkingCalendar base)) continue;
+			if (base == projectCal || !projectCal.getName().equals(base.getName())) continue;
+			boolean twin = same.computeIfAbsent(base, b -> {
+				Dto.Calendar other = describe(b, "", null, false, 0);
+				return other.week().equals(own.week()) && other.exceptions().equals(own.exceptions());
+			});
+			if (!twin) continue;
+			try {
+				wc.setBaseCalendar(projectCal);
+				n++;
+			} catch (com.projity.configuration.CircularDependencyException e) {
+				// cannot happen with a base calendar; leave this person as they were
+			}
+		}
+		if (n > 0) refresh(p);
+		return n;
+	}
+
 	static Map<String, List<Long>> alignExceptions(OpenProject p) {
 		Set<WorkingCalendar> cals = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 		withBases(cals, p.project().getWorkCalendar());
@@ -440,7 +499,7 @@ public final class Calendars {
 				// listed per day the week would otherwise work: weekends change nothing
 				int dayNum = java.time.Instant.ofEpochMilli(day).atZone(java.time.ZoneOffset.UTC).getDayOfWeek().getValue() % 7 + 1;
 				if (service.getWeekDay(cal, dayNum).isWorking())
-					moved.computeIfAbsent(cal.getName() == null ? "(sin nombre)" : cal.getName(), k -> new ArrayList<>()).add(day);
+					moved.computeIfAbsent(cal.getName() == null ? "(no name)" : cal.getName(), k -> new ArrayList<>()).add(day);
 			}
 			if (!stray.isEmpty()) cal.notifyChanged();
 		}
@@ -485,19 +544,19 @@ public final class Calendars {
 			try {
 				uid = Long.parseLong(key.substring(1));
 			} catch (NumberFormatException e) {
-				throw new EngineException.NotFound("Calendario no encontrado: " + key);
+				throw new EngineException.NotFound("Calendar not found: " + key);
 			}
 			if (((ResourceImpl) Ops.resourceNode(p.project(), uid).getImpl()).getWorkCalendar() instanceof WorkingCalendar wc) return wc;
 		}
 		WorkingCalendar cal = key == null ? null : BY_KEY.get(key);
 		if (cal != null && (cal == p.project().getWorkCalendar() || baseCalendars().contains(cal))) return cal;
-		throw new EngineException.NotFound("Calendario no encontrado: " + key);
+		throw new EngineException.NotFound("Calendar not found: " + key);
 	}
 
 	private static WorkingCalendar resolveBase(OpenProject p, String key) {
-		if (key == null || key.startsWith("r")) throw new EngineException("Elige un calendario base");
+		if (key == null || key.startsWith("r")) throw new EngineException("Choose a base calendar");
 		WorkingCalendar cal = resolve(p, key);
-		if (resourceCalendars(Engine.get().list()).contains(cal)) throw new EngineException("Ese es el calendario de un recurso: elige un calendario base");
+		if (resourceCalendars(Engine.get().list()).contains(cal)) throw new EngineException("That is a person's calendar: choose a base calendar");
 		return cal;
 	}
 

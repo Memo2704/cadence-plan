@@ -12,7 +12,7 @@ import { type Status, Tile } from './TrackingView';
  */
 
 type Level = 'critical' | 'warning' | 'info';
-const LEVEL_TEXT: Record<Level, string> = { critical: 'Alto', warning: 'Medio', info: 'Bajo' };
+const LEVEL_TEXT: Record<Level, string> = { critical: 'High', warning: 'Medium', info: 'Low' };
 const LEVEL_ORDER: Level[] = ['critical', 'warning', 'info'];
 
 interface Check {
@@ -71,94 +71,94 @@ export function RiskView({ snapshot, version, onOpenTask }: Props) {
       {
         id: 'deadline',
         level: 'critical',
-        title: 'Terminan después de su fecha límite',
-        help: 'Tareas y fases con fecha límite cuyo fin previsto es posterior a ella.',
+        title: 'Finish after their deadline',
+        help: 'Tasks and phases with a deadline whose expected finish is later than it.',
         // phases too: an epic's phase keeps the date promised for its placeholder (D-43)
         tasks: snapshot.tasks.filter((t) => t.percentComplete < 1 && t.deadline != null && t.finish > t.deadline).sort((a, b) => a.finish - b.finish),
-        meta: (t) => `Fin ${formatDate(t.finish)} · límite ${formatDate(t.deadline)} · ${days(t.finish - (t.deadline ?? 0))} d después`,
+        meta: (t) => `Finish ${formatDate(t.finish)} · deadline ${formatDate(t.deadline)} · ${days(t.finish - (t.deadline ?? 0))} d after`,
       },
       {
         id: 'overdue',
         level: 'critical',
-        title: 'Vencidas sin terminar',
-        help: 'Su fin ya pasó (antes de la fecha de estado) y no están al 100 %. Están atrasadas o les falta actualizar el avance.',
+        title: 'Overdue, not done',
+        help: 'Their finish has passed (before the status date) and they are not at 100 %. They are late or their progress needs updating.',
         tasks: pending.filter((t) => t.finish < status).sort((a, b) => a.finish - b.finish),
-        meta: (t) => `Fin ${formatDate(t.finish)} · hace ${days(status - t.finish)} d · ${percent(t.percentComplete)} hecho`,
+        meta: (t) => `Finish ${formatDate(t.finish)} · ${days(status - t.finish)} d ago · ${percent(t.percentComplete)} done`,
       },
       {
         id: 'slipped',
         level: 'warning',
-        title: 'Se movieron frente a la línea base',
-        help: 'Terminan al menos un día después de lo aprobado en la línea base.',
+        title: 'Moved against the baseline',
+        help: 'They finish at least one day later than approved in the baseline.',
         tasks: pending.filter((t) => t.baselineFinish != null && t.finish - t.baselineFinish >= DAY).sort((a, b) => b.finish - (b.baselineFinish ?? 0) - (a.finish - (a.baselineFinish ?? 0))),
-        meta: (t) => `+${days(t.finish - (t.baselineFinish ?? 0))} d · línea base ${formatDate(t.baselineFinish)}${t.critical ? ' · crítica' : ''}`,
-        notApplicable: hasBaseline ? undefined : 'El plan no tiene línea base.',
+        meta: (t) => `+${days(t.finish - (t.baselineFinish ?? 0))} d · baseline ${formatDate(t.baselineFinish)}${t.critical ? ' · critical' : ''}`,
+        notApplicable: hasBaseline ? undefined : 'The plan has no baseline.',
       },
       {
         id: 'overallocated',
         level: 'warning',
-        title: 'Con recursos sobreasignados',
-        help: 'Alguna de sus personas tiene más trabajo del que puede hacer en esos días. Se resuelve redistribuyendo (vista Proyecto → Redistribución).',
+        title: 'With overallocated people',
+        help: 'One of their people has more work than they can do on those days. Leveling solves it (Project view → Leveling).',
         tasks: pending.filter((t) => flagged.has(t.uid)).sort((a, b) => a.start - b.start),
         meta: (t) => `${formatDate(t.start)} → ${formatDate(t.finish)}${t.resourceNames ? ` · ${t.resourceNames}` : ''}`,
-        notApplicable: usesResources ? undefined : 'El plan no asigna personas.',
+        notApplicable: usesResources ? undefined : 'The plan assigns no people.',
       },
       {
         id: 'critical',
         level: 'warning',
-        title: 'En la ruta crítica',
-        help: 'No tienen margen: cualquier retraso en ellas retrasa el fin del proyecto.',
+        title: 'On the critical path',
+        help: "They have no slack: any delay on them delays the plan's finish.",
         tasks: pending.filter((t) => t.critical && !t.milestone).sort((a, b) => a.start - b.start),
         meta: (t) => `${formatDate(t.start)} → ${formatDate(t.finish)}${t.resourceNames ? ` · ${t.resourceNames}` : ''}`,
       },
       {
         id: 'unassigned',
         level: 'warning',
-        title: 'Sin persona asignada',
-        help: 'Tareas con duración que nadie tiene asignadas: su trabajo no se cuenta en la carga de nadie.',
+        title: 'Nobody assigned',
+        help: "Tasks with a duration that nobody is assigned to: their work counts in nobody's load.",
         tasks: pending.filter((t) => !t.milestone && t.duration > 0 && !t.resourceNames).sort((a, b) => a.start - b.start),
         meta: (t) => `${formatDate(t.start)} → ${formatDate(t.finish)}`,
-        notApplicable: usesResources ? undefined : 'El plan no asigna personas.',
+        notApplicable: usesResources ? undefined : 'The plan assigns no people.',
       },
       {
         id: 'nearCritical',
         level: 'info',
-        title: 'Casi críticas (menos de 3 días de margen)',
-        help: 'Un retraso pequeño las vuelve críticas y mueve el fin del proyecto.',
+        title: 'Nearly critical (under 3 days of slack)',
+        help: "A small delay makes them critical and moves the plan's finish.",
         tasks: pending.filter((t) => !t.critical && !t.milestone && t.totalSlack > 0 && t.totalSlack < 3 * workDay).sort((a, b) => a.totalSlack - b.totalSlack),
-        meta: (t) => `Margen ${workDays(t.totalSlack).toLocaleString('es')} d · fin ${formatDate(t.finish)}`,
+        meta: (t) => `Slack ${workDays(t.totalSlack).toLocaleString('en-GB')} d · finish ${formatDate(t.finish)}`,
       },
       {
         id: 'noPredecessor',
         level: 'info',
-        title: 'Sin predecesoras',
-        help: 'Su inicio no depende de ninguna otra tarea (salvo las que empiezan con el proyecto). Si algo anterior se atrasa, estas no se mueven y el plan parece mejor de lo que es.',
+        title: 'No predecessors',
+        help: 'Their start depends on no other task (except those starting with the plan). If something earlier slips, these do not move and the plan looks better than it is.',
         tasks: leaves.filter((t) => !linked(t, true) && startOfDay(t.start) > startDay).sort((a, b) => a.start - b.start),
-        meta: (t) => `Inicio ${formatDate(t.start)}`,
+        meta: (t) => `Start ${formatDate(t.start)}`,
       },
       {
         id: 'noSuccessor',
         level: 'info',
-        title: 'Sin sucesoras',
-        help: 'Nada depende de ellas (salvo las que terminan con el proyecto). Si se atrasan, el fin del proyecto no lo refleja.',
+        title: 'No successors',
+        help: "Nothing depends on them (except those finishing with the plan). If they slip, the plan's finish does not show it.",
         tasks: leaves.filter((t) => !linked(t, false) && startOfDay(t.finish) < finishDay).sort((a, b) => a.finish - b.finish),
-        meta: (t) => `Fin ${formatDate(t.finish)}`,
+        meta: (t) => `Finish ${formatDate(t.finish)}`,
       },
       {
         id: 'constraints',
         level: 'info',
-        title: 'Con fecha fijada por una restricción',
-        help: '«Debe comenzar/finalizar el» o «No comenzar/finalizar después del»: el motor no las mueve aunque sus predecesoras se atrasen.',
+        title: 'Date pinned by a constraint',
+        help: '«Must start/finish on» or «Start/finish no later than»: the engine does not move them even if their predecessors slip.',
         tasks: pending.filter((t) => HARD_CONSTRAINTS.has(t.constraintType)).sort((a, b) => a.start - b.start),
-        meta: (t) => `${t.constraintText ?? 'Restricción'} · ${formatDate(t.start)} → ${formatDate(t.finish)}`,
+        meta: (t) => `${t.constraintText ?? 'Constraint'} · ${formatDate(t.start)} → ${formatDate(t.finish)}`,
       },
       {
         id: 'long',
         level: 'info',
-        title: 'Muy largas (más de 20 días laborables)',
-        help: 'Son difíciles de seguir: el avance se ve tarde. Conviene dividirlas en tareas más cortas.',
+        title: 'Very long (over 20 working days)',
+        help: 'They are hard to track: progress shows late. Better split them into shorter tasks.',
         tasks: pending.filter((t) => !t.milestone && t.duration > 20 * workDay).sort((a, b) => b.duration - a.duration),
-        meta: (t) => `${workDays(t.duration).toLocaleString('es')} d laborables`,
+        meta: (t) => `${workDays(t.duration).toLocaleString('en-GB')} working days`,
       },
     ];
     return list;
@@ -172,20 +172,20 @@ export function RiskView({ snapshot, version, onOpenTask }: Props) {
     const n = countAt(level);
     const st: Status = n === 0 ? 'good' : level === 'critical' ? 'critical' : level === 'warning' ? 'warning' : 'neutral';
     const names = found.filter((c) => c.level === level).map((c) => c.title);
-    return <Tile label={label} help={help} value={String(n)} status={st} statusText={n === 0 ? 'Ninguno' : level === 'critical' ? 'Atender ya' : 'Vigilar'} sub={n ? `${names.length} ${names.length === 1 ? 'tipo' : 'tipos'} de riesgo` : 'tareas afectadas'} />;
+    return <Tile label={label} help={help} value={String(n)} status={st} statusText={n === 0 ? 'None' : level === 'critical' ? 'Act now' : 'Watch'} sub={n ? `${names.length} ${names.length === 1 ? 'kind' : 'kinds'} of risk` : 'tasks affected'} />;
   };
 
   return (
     <div className="tracking risk scroll">
       <p className="muted small team-intro">
-        Puntos débiles del cronograma, calculados a partir del plan a la fecha de estado ({formatDate(status)}). No es un registro de riesgos: el motor no los
-        modela. Cada tarea se abre en la vista Proyecto.
-        {p.statusDate == null && ' El plan no tiene fecha de estado, así que se usa hoy: cámbiala en Seguimiento si el avance está registrado a otra fecha.'}
+        The schedule's weak spots, worked out from the plan as of the status date ({formatDate(status)}). It is not a risk register: the engine does not
+        model those. Each task opens in the Project view.
+        {p.statusDate == null && ' The plan has no status date, so today is used: change it in Tracking if progress is recorded as of another date.'}
       </p>
-      <section className="tiles" aria-label="Resumen de riesgos">
-        {tile('critical', 'Riesgo alto', 'Tareas que ya incumplen: fechas límite o vencidas sin terminar.')}
-        {tile('warning', 'Riesgo medio', 'Tareas que pueden retrasar el proyecto: desvíos frente a la línea base, sobreasignación, ruta crítica, sin persona.')}
-        {tile('info', 'Riesgo bajo', 'Debilidades del plan: poco margen, tareas sin vínculos, fechas fijadas o tareas muy largas.')}
+      <section className="tiles" aria-label="Risk summary">
+        {tile('critical', 'High risk', 'Tasks already failing: deadlines, or overdue and not done.')}
+        {tile('warning', 'Medium risk', 'Tasks that may delay the plan: slips against the baseline, overallocation, critical path, nobody assigned.')}
+        {tile('info', 'Low risk', "The plan's weaknesses: little slack, tasks without links, pinned dates or very long tasks.")}
       </section>
 
       <div className="risk-list">
@@ -197,12 +197,12 @@ export function RiskView({ snapshot, version, onOpenTask }: Props) {
       {(passed.length > 0 || skipped.length > 0) && (
         <section className="tracking-card">
           <header className="card-head">
-            <h3>Sin problemas</h3>
+            <h3>No problems</h3>
           </header>
           <ul className="risk-passed">
             {passed.map((c) => (
               <li key={c.id}>
-                <Icon name="check" size={14} /> {c.title}: ninguna
+                <Icon name="check" size={14} /> {c.title}: none
               </li>
             ))}
             {skipped.map((c) => (
@@ -234,7 +234,7 @@ function RiskCard({ check, onOpen }: { check: Check; onOpen: (uid: number) => vo
       <ul className="task-list">
         {shown.map((t) => (
           <li key={t.uid}>
-            <button className="task-link" onClick={() => onOpen(t.uid)} title="Abrir esta tarea en la vista Proyecto">
+            <button className="task-link" onClick={() => onOpen(t.uid)} title="Open this task in the Project view">
               <span className="task-id">{t.id}</span>
               <span className="task-name">{t.name}</span>
               <span className="task-meta">{check.meta(t)}</span>
@@ -244,7 +244,7 @@ function RiskCard({ check, onOpen }: { check: Check; onOpen: (uid: number) => vo
       </ul>
       {check.tasks.length > 6 && (
         <button className="btn ghost" onClick={() => setAll(!all)}>
-          {all ? 'Ver menos' : `Ver las ${check.tasks.length}`}
+          {all ? 'Show fewer' : `Show all ${check.tasks.length}`}
         </button>
       )}
     </section>

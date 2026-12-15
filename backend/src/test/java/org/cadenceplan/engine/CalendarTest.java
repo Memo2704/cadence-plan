@@ -59,13 +59,95 @@ public class CalendarTest {
 
 		Dto.Snapshot s = calendars.setWeekDays(id, key, List.of(6), "nonworking", null); // Friday
 		assertTrue("finish moves later", s.project().finish() > finish);
-		assertEquals("Editar semana laboral", s.project().undoLabel());
+		assertEquals("Edit working week", s.project().undoLabel());
 		assertFalse(byKey(calendars.list(id), key).week().get(5).working());
 
 		ops.undo(id);
 		assertEquals(finish, ops.snapshot(id).project().finish());
 		assertEquals(before, keyOf(calendars.list(id), key));
 		calendars.setWeekDays(id, key, List.of(6), "default", null);
+	}
+
+	/** D-52: holidays from an .ics file become non-working days of the calendar, in one undo step */
+	@Test
+	public void importedHolidaysMoveTheScheduleInOneUndoStep() {
+		String id = engine.create("Feriados " + System.nanoTime()).id();
+		long uid = ops.addTask(id, "A", null, null).tasks().get(0).uid();
+		ops.updateTask(id, uid, java.util.Map.of("duration", "10d"));
+		String key = calendars.list(id).projectCalendarKey();
+		String before = keyOf(calendars.list(id), key);
+		Dto.Snapshot s0 = ops.snapshot(id);
+		long finish = s0.project().finish();
+		long day = 24L * 3_600_000;
+		long monday = Math.floorDiv(s0.project().start(), day) * day + day;
+		while (java.time.Instant.ofEpochMilli(monday).atZone(java.time.ZoneOffset.UTC).getDayOfWeek() != java.time.DayOfWeek.MONDAY) monday += day;
+		long wednesday = monday + 2 * day;
+
+		Dto.Snapshot s = calendars.addHolidays(id, key, List.of(monday + 9 * 3_600_000L, wednesday)); // any hour of the day
+		assertEquals("Import 2 holidays", s.project().undoLabel());
+		Dto.Calendar cal = byKey(calendars.list(id), key);
+		for (long d : new long[] { monday, wednesday })
+			assertTrue("non-working " + d + " in " + cal.exceptions(), cal.exceptions().stream().anyMatch(x -> !x.working() && x.start() <= d && x.end() >= d));
+		assertTrue("finish moves later", s.project().finish() > finish);
+
+		ops.undo(id);
+		assertEquals(finish, ops.snapshot(id).project().finish());
+		assertEquals(before, keyOf(calendars.list(id), key));
+		try {
+			calendars.addHolidays(id, key, List.of());
+			fail("nothing to add");
+		} catch (EngineException expected) {
+		}
+	}
+
+	/** Holidays added to the project calendar reach the people based on it, not only tasks without people. */
+	@Test
+	public void holidaysReachPeopleBasedOnTheCalendar() {
+		String id = engine.create("Feriados personas " + System.nanoTime()).id();
+		ops.addResource(id, "Ana");
+		long uid = ops.addTask(id, "A", null, null).tasks().get(0).uid();
+		ops.updateTask(id, uid, java.util.Map.of("duration", "10d", "resourceNames", "Ana"));
+		String key = calendars.list(id).projectCalendarKey();
+		Dto.CalendarList l = calendars.list(id);
+		Dto.Calendar ana = l.calendars().stream().filter(c -> "resource".equals(c.kind())).findFirst().orElseThrow();
+		assertEquals("Ana follows the project calendar", byKey(l, key).name(), ana.baseName());
+		Dto.Snapshot s0 = ops.snapshot(id);
+		long finish = s0.tasks().get(0).finish();
+		long day = 24L * 3_600_000;
+		long d = Math.floorDiv(s0.tasks().get(0).start(), day) * day + day;
+		while (java.time.Instant.ofEpochMilli(d).atZone(java.time.ZoneOffset.UTC).getDayOfWeek().getValue() > 5) d += day;
+
+		Dto.Snapshot s = calendars.addHolidays(id, key, List.of(d));
+		assertTrue("a holiday inside the task moves its finish", s.tasks().get(0).finish() > finish);
+		assertTrue("Ana's calendar sees it", calendars.days(id, ana.key(), d, d).stream().noneMatch(Dto.CalendarDay::working));
+		ops.undo(id);
+		assertEquals(finish, ops.snapshot(id).tasks().get(0).finish());
+		s = calendars.setDays(id, key, d, d, "nonworking", null);
+		assertTrue("also when the day is set by hand", s.tasks().get(0).finish() > finish);
+		ops.undo(id);
+	}
+
+	/** The same once the plan is saved and opened again: people must follow the listed calendar, not a copy of it. */
+	@Test
+	public void holidaysReachPeopleAfterSaveAndReopen() throws Exception {
+		String id = engine.create("Feriados reabierto " + System.nanoTime()).id();
+		ops.addResource(id, "Ana");
+		long uid = ops.addTask(id, "A", null, null).tasks().get(0).uid();
+		ops.updateTask(id, uid, java.util.Map.of("duration", "10d", "resourceNames", "Ana"));
+		Path file = Files.createTempDirectory("cadence-cal").resolve("reabierto.pod");
+		engine.save(engine.find(id), file);
+		engine.close(engine.find(id));
+		id = engine.open(file).id();
+
+		Dto.CalendarList l = calendars.list(id);
+		String key = l.projectCalendarKey();
+		assertEquals("the project and Ana use the project calendar", 2, byKey(l, key).usedBy());
+		Dto.Snapshot s0 = ops.snapshot(id);
+		long finish = s0.tasks().get(0).finish();
+		long d = Math.floorDiv(s0.tasks().get(0).start(), DAY) * DAY + DAY;
+		while (java.time.Instant.ofEpochMilli(d).atZone(java.time.ZoneOffset.UTC).getDayOfWeek().getValue() > 5) d += DAY;
+		Dto.Snapshot s = calendars.addHolidays(id, key, List.of(d));
+		assertTrue("a holiday inside the task moves its finish", s.tasks().get(0).finish() > finish);
 	}
 
 	@Test
@@ -210,7 +292,7 @@ public class CalendarTest {
 		Dto.Task plan = task(ops.snapshot(id), "Create business plan"); // John Melville, 15 days
 
 		Dto.Snapshot rebased = calendars.setResourcesBase(id, res.stream().map(Dto.Calendar::resourceUid).toList(), projectKey);
-		assertEquals("Basar " + res.size() + " recursos en otro calendario", rebased.project().undoLabel());
+		assertEquals("Base " + res.size() + " people on another calendar", rebased.project().undoLabel());
 		assertEquals("nothing moves while the weeks are the same", plan.finish(), task(rebased, "Create business plan").finish());
 		l = calendars.list(id);
 		assertEquals(1 + res.size(), byKey(l, projectKey).usedBy());

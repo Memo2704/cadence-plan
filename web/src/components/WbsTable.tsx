@@ -86,7 +86,7 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
       ref={ref}
       tabIndex={0}
       role="treegrid"
-      aria-label="Estructura de desglose del trabajo"
+      aria-label="Work breakdown structure"
       onScroll={(e) => props.onScroll(e.currentTarget.scrollTop)}
       onKeyDown={(e) => {
         if (editing) return;
@@ -108,8 +108,8 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
               className="col-resize"
               role="separator"
               aria-orientation="vertical"
-              aria-label={`Ancho de «${c.label}»`}
-              title="Arrastra para cambiar el ancho (doble clic: ancho inicial)"
+              aria-label={`Width of «${c.label}»`}
+              title="Drag to change the width (double-click: initial width)"
               onPointerDown={(e) => resize(c, e)}
               onDoubleClick={() => {
                 const { [c.id]: _, ...rest } = widths;
@@ -120,7 +120,7 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
           </div>
         ))}
       </div>
-      {rows.length === 0 && <div className="empty">Sin tareas. Usa «+ Tarea» o la tecla Insert.</div>}
+      {rows.length === 0 && <div className="empty">No tasks. Use «+ Task» or the Insert key.</div>}
       <div style={{ height: rows.length * ROW_H, width: totalWidth, position: 'relative' }}>
         {rows.slice(first, last).map((r, i) => {
           const top = (first + i) * ROW_H;
@@ -195,7 +195,7 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
               <div
                 className={`cell num${props.canDrag ? ' drag-handle' : ''}`}
                 draggable={props.canDrag}
-                title={props.canDrag ? 'Arrastra para mover la tarea (o la selección)' : undefined}
+                title={props.canDrag ? 'Drag to move the task (or the selection)' : undefined}
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('text/plain', String(t.uid));
@@ -244,9 +244,9 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
                         ) : (
                           <span className="twisty-spacer" />
                         )}
-                        {t.milestone && <span className="diamond" role="img" aria-label="Hito"><Icon name="diamond" size={10} /></span>}
+                        {t.milestone && <span className="diamond" role="img" aria-label="Milestone"><Icon name="diamond" size={10} /></span>}
                         {props.flagged?.has(t.uid) && (
-                          <span className="overload-flag" title="Algún recurso de esta tarea está sobreasignado" role="img" aria-label="Recurso sobreasignado"><Icon name="alert" size={13} /></span>
+                          <span className="overload-flag" title="Someone on this task is overallocated" role="img" aria-label="Person overallocated"><Icon name="alert" size={13} /></span>
                         )}
                         <span className="ellipsis" title={t.name}>{t.name}</span>
                       </span>
@@ -381,7 +381,7 @@ function LongTextEditor(props: { value: string; onChange: (v: string) => void; f
       style={place ?? { visibility: 'hidden' }}
       rows={1}
       value={props.value}
-      aria-label="Nombre de la tarea"
+      aria-label="Task name"
       onChange={(e) => props.onChange(e.target.value.replace(/[\r\n]+/g, ' '))}
       onKeyDown={(e) => {
         e.stopPropagation();

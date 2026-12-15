@@ -47,7 +47,7 @@ export function MyWorkView({ open, version, run, onChanged, onOpenTask, onPortfo
   const people = useMemo(() => {
     const names = new Map<string, string>();
     for (const s of snaps ?? []) for (const r of s.resources) if (r.type === 'work' && r.name.trim()) names.set(r.name.trim().toLocaleLowerCase(), r.name.trim());
-    return [...names.values()].sort((a, b) => a.localeCompare(b, 'es'));
+    return [...names.values()].sort((a, b) => a.localeCompare(b, 'en'));
   }, [snaps]);
   const who = people.find((n) => sameName(n, me)) ?? '';
 
@@ -86,8 +86,8 @@ export function MyWorkView({ open, version, run, onChanged, onOpenTask, onPortfo
   if (snaps && snaps.length === 0)
     return (
       <div className="not-available">
-        <h2>Mi trabajo</h2>
-        <p className="muted">No hay proyectos abiertos. Abre los proyectos en los que trabajas para ver aquí tus tareas.</p>
+        <h2>My work</h2>
+        <p className="muted">No plans are open. Open the plans you work on to see your tasks here.</p>
         <button className="btn primary" onClick={onPortfolio}>Ir a Cartera</button>
       </div>
     );
@@ -95,48 +95,48 @@ export function MyWorkView({ open, version, run, onChanged, onOpenTask, onPortfo
   return (
     <div className="tracking mywork scroll">
       <div className="toolbar tracking-bar">
-        <label className="inline-field" title="Tu nombre tal como aparece en los recursos de los planes. Se recuerda en este navegador y también lo usa el filtro «Mis tareas» de la vista Proyecto.">
+        <label className="inline-field" title="Your name as it appears in the plans' people. This browser remembers it, and the «My tasks» filter of the Project view uses it too.">
           <span>Soy</span>
           <select value={who} onChange={(e) => setMe(e.target.value)}>
-            <option value="">Elige tu nombre…</option>
+            <option value="">Choose your name…</option>
             {people.map((n) => (
               <option key={n} value={n}>{n}</option>
             ))}
           </select>
         </label>
         <span className="muted small">
-          {who ? `Tareas de ${who} en ${ids.split(',').filter(Boolean).length === 1 ? 'el proyecto abierto' : 'los proyectos abiertos'}, a hoy (${new Date(today).toLocaleDateString('es', { day: '2-digit', month: '2-digit', year: '2-digit' })}).` : 'Elige quién eres para ver tus tareas.'}
+          {who ? `${who}'s tasks in ${ids.split(',').filter(Boolean).length === 1 ? 'the open plan' : 'the open plans'}, as of today (${new Date(today).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })}).` : 'Choose who you are to see your tasks.'}
         </span>
       </div>
 
       {snaps && !who && (
         <div className="not-available">
-          <h2>¿Quién eres?</h2>
+          <h2>Who are you?</h2>
           <p className="muted">
             {people.length
-              ? 'Elige tu nombre en la lista de arriba: son las personas asignadas en los proyectos abiertos.'
-              : 'Los proyectos abiertos no tienen personas asignadas. Añade recursos en la sección Recursos.'}
-            {me && people.length ? ` («${me}» no aparece en los proyectos abiertos.)` : ''}
+              ? 'Choose your name in the list above: they are the people assigned in the open plans.'
+              : 'The open plans have no people assigned. Add people in the People section.'}
+            {me && people.length ? ` («${me}» is not in the open plans.)` : ''}
           </p>
         </div>
       )}
 
       {who && (
         <>
-          <section className="tiles" aria-label="Resumen">
-            <Tile label="Vencidas" help="Tareas tuyas cuyo fin ya pasó y que no están al 100 %." value={String(overdue.length)} status={overdue.length ? 'critical' : 'good'} statusText={overdue.length ? 'Revisar' : 'Ninguna'} />
-            <Tile label="En curso" help="Tareas tuyas que deberían estar en marcha hoy." value={String(doing.length)} />
-            <Tile label="Próximas 2 semanas" help="Tareas tuyas que empiezan en los próximos 14 días." value={String(soon.length)} />
-            <Tile label="Trabajo pendiente" help="Tus horas asignadas en tareas sin terminar, descontando el avance registrado." value={hours(left)} sub={`${pending.length} tareas sin terminar`} />
+          <section className="tiles" aria-label="Summary">
+            <Tile label="Overdue" help="Your tasks whose finish has passed and are not at 100 %." value={String(overdue.length)} status={overdue.length ? 'critical' : 'good'} statusText={overdue.length ? 'Review' : 'None'} />
+            <Tile label="In progress" help="Your tasks that should be under way today." value={String(doing.length)} />
+            <Tile label="Next 2 weeks" help="Your tasks starting in the next 14 days." value={String(soon.length)} />
+            <Tile label="Work left" help="Your assigned hours on unfinished tasks, minus the recorded progress." value={hours(left)} sub={`${pending.length} tasks not done`} />
           </section>
 
           <div className="tracking-lists">
-            <MyList title="Vencidas" empty="Nada vencido." items={overdue} today={today} multi={multi} onSave={save} onOpen={onOpenTask} />
-            <MyList title="En curso" empty="Nada en curso hoy." items={doing} today={today} multi={multi} onSave={save} onOpen={onOpenTask} />
-            <MyList title="Próximas 2 semanas" empty="Nada empieza en las próximas 2 semanas." items={soon} today={today} multi={multi} onSave={save} onOpen={onOpenTask} />
+            <MyList title="Overdue" empty="Nothing overdue." items={overdue} today={today} multi={multi} onSave={save} onOpen={onOpenTask} />
+            <MyList title="In progress" empty="Nothing in progress today." items={doing} today={today} multi={multi} onSave={save} onOpen={onOpenTask} />
+            <MyList title="Next 2 weeks" empty="Nothing starts in the next 2 weeks." items={soon} today={today} multi={multi} onSave={save} onOpen={onOpenTask} />
           </div>
-          {later.length > 0 && <MyList title="Más adelante" items={later} today={today} multi={multi} onSave={save} onOpen={onOpenTask} collapsed />}
-          {done.length > 0 && <MyList title="Terminadas" items={done} today={today} multi={multi} onSave={save} onOpen={onOpenTask} collapsed />}
+          {later.length > 0 && <MyList title="Later" items={later} today={today} multi={multi} onSave={save} onOpen={onOpenTask} collapsed />}
+          {done.length > 0 && <MyList title="Done" items={done} today={today} multi={multi} onSave={save} onOpen={onOpenTask} collapsed />}
         </>
       )}
     </div>
@@ -186,7 +186,7 @@ function MyList(props: {
       {list}
       {props.items.length > 8 && (
         <button className="btn ghost" onClick={() => setAll(!all)}>
-          {all ? 'Ver menos' : `Ver las ${props.items.length}`}
+          {all ? 'Show fewer' : `Show all ${props.items.length}`}
         </button>
       )}
     </section>
@@ -206,14 +206,14 @@ function MyRow({ item, today, multi, onSave, onOpen }: { item: Item; today: numb
   const late = task.percentComplete < 1 && task.finish < today ? Math.round((today - task.finish) / DAY) : 0;
   return (
     <li className="mywork-row">
-      <button className="task-link" onClick={() => onOpen(project.id, task.uid)} title="Abrir esta tarea en la vista Proyecto">
+      <button className="task-link" onClick={() => onOpen(project.id, task.uid)} title="Open this task in the Project view">
         <span className="task-id">{task.id}</span>
         <span className="task-name">{task.name}</span>
         <span className="task-meta">
           {multi ? `${project.name} · ` : ''}
           {formatDate(task.start)} → {formatDate(task.finish)}
-          {late ? ` · venció hace ${late} d` : ''} · {hours(assignment.workHours)}
-          {Math.abs(assignment.units - 1) > 0.001 ? ` al ${percent(assignment.units)}` : ''}
+          {late ? ` · due ${late} d ago` : ''} · {hours(assignment.workHours)}
+          {Math.abs(assignment.units - 1) > 0.001 ? ` at ${percent(assignment.units)}` : ''}
         </span>
       </button>
       <span className="mywork-progress">
@@ -227,13 +227,13 @@ function MyRow({ item, today, multi, onSave, onOpen }: { item: Item; today: numb
           onChange={(e) => setText(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-          aria-label={`Avance de ${task.name}, en porcentaje`}
-          title="Avance real de la tarea (%). Se guarda al salir del campo o con Intro, y se deshace con Ctrl+Z en su proyecto."
+          aria-label={`Progress of ${task.name}, in percent`}
+          title="The task's actual progress (%). Saved when you leave the field or press Enter, and Ctrl+Z in its plan undoes it."
         />
         <span aria-hidden>%</span>
         {task.percentComplete < 1 && (
-          <button className="btn" onClick={() => onSave(project.id, task.uid, 1)} title="Marca la tarea al 100 %">
-            Terminada
+          <button className="btn" onClick={() => onSave(project.id, task.uid, 1)} title="Marks the task at 100 %">
+            Done
           </button>
         )}
       </span>

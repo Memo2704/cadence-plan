@@ -60,7 +60,7 @@ export interface Task {
   /** 0 fixed units, 1 fixed duration, 2 fixed work (SchedulingType) */
   taskType: number;
   effortDriven: boolean;
-  /** the task's deadline (Fecha límite), null when it has none */
+  /** the task's deadline, null when it has none */
   deadline: number | null;
   /** total slack in working-time millis: how much the task can slip without delaying the project */
   totalSlack: number;
@@ -172,6 +172,9 @@ export interface FileEntry {
   modified: number;
 }
 
+/** add: they join each task; remove: they leave it; replace: each task keeps only them */
+export type AssignMode = 'add' | 'remove' | 'replace';
+
 export type TaskChanges = Partial<{
   name: string;
   duration: string;
@@ -220,6 +223,8 @@ export interface TaskDelta {
   baseResources: string | null;
   resources: string | null;
   status: 'same' | 'changed' | 'added' | 'removed';
+  basePercent: number | null;
+  percent: number | null;
 }
 
 export interface ResourceDelta {
@@ -242,7 +247,12 @@ export interface Comparison {
   scenario: Totals;
   tasks: TaskDelta[];
   resources: ResourceDelta[];
+  /** what the plan is compared with (D-50); baseTime: when that file was saved */
+  kind: CompareAgainst;
+  baseTime: number | null;
 }
+
+export type CompareAgainst = 'scenario' | 'saved' | 'baseline' | 'file';
 
 export type AiProvider = 'openai' | 'copilot';
 
@@ -445,7 +455,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try {
     res = await fetch(`/api${path}`, init);
   } catch {
-    throw new ApiError('No se pudo conectar con el motor. ¿Está el backend en marcha?');
+    throw new ApiError('Could not reach the engine. Is the backend running?');
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
@@ -498,14 +508,22 @@ export const api = {
   addResource: (id: string, name?: string) => request<Snapshot>('POST', `${p(id)}/resources`, { name }),
   updateResource: (id: string, uid: number, changes: ResourceChanges) =>
     request<Snapshot>('PATCH', `${p(id)}/resources/${uid}`, changes),
-  deleteResource: (id: string, uid: number) => request<Snapshot>('DELETE', `${p(id)}/resources/${uid}`),
+  /** reassignTo: their tasks go to that person instead of losing them (D-45) */
+  deleteResource: (id: string, uid: number, reassignTo?: number | null) =>
+    request<Snapshot>('DELETE', `${p(id)}/resources/${uid}${reassignTo != null ? `?reassignTo=${reassignTo}` : ''}`),
+  /** people on several tasks at once, one undo step (D-46) */
+  assignPeople: (id: string, uids: number[], resourceUids: number[], mode: AssignMode) =>
+    request<Snapshot>('POST', `${p(id)}/tasks/assign`, { uids, resourceUids, mode }),
   histogram: (id: string, uid: number, start: number, end: number, step: number) =>
     request<Histogram>('GET', `${p(id)}/resources/${uid}/histogram?start=${start}&end=${end}&step=${step}`),
 
   overallocations: (id: string) => request<Overallocation>('GET', `${p(id)}/overallocations`),
   createScenario: (id: string, body: { name?: string; changes?: ResourceChange[]; level?: boolean }) =>
     request<Snapshot>('POST', `${p(id)}/scenarios`, body),
-  comparison: (id: string) => request<Comparison>('GET', `${p(id)}/comparison`),
+  comparison: (id: string, against: CompareAgainst = 'scenario', file?: string) =>
+    request<Comparison>('GET', `${p(id)}/comparison?against=${against}${file ? `&file=${encodeURIComponent(file)}` : ''}`),
+  /** the plan as it is now becomes the baseline (D-50) */
+  saveBaseline: (id: string) => request<Snapshot>('POST', `${p(id)}/baseline`),
   adopt: (id: string) => request<Snapshot>('POST', `${p(id)}/adopt`),
   settings: () => request<IntegrationSettings>('GET', '/settings'),
   /** token: undefined keeps the stored one, '' removes it; user: '' = personal access token (Bearer) */
@@ -558,6 +576,9 @@ export const api = {
     request<Snapshot>('PUT', `${p(id)}/calendars/${encodeURIComponent(key)}/week`, { days, mode, hours }),
   setDays: (id: string, key: string, start: number, end: number, mode: DayMode, hours?: TimeRange[]) =>
     request<Snapshot>('PUT', `${p(id)}/calendars/${encodeURIComponent(key)}/days`, { start, end, mode, hours }),
+  /** days (midnight UTC) become non-working days of the calendar, in one undo step (D-52) */
+  addHolidays: (id: string, key: string, days: number[]) =>
+    request<Snapshot>('POST', `${p(id)}/calendars/${encodeURIComponent(key)}/holidays`, { days }),
   createCalendar: (id: string, name: string, copyFrom?: string) =>
     request<Snapshot>('POST', `${p(id)}/calendars`, { name, copyFrom }),
   renameCalendar: (id: string, key: string, name: string) =>

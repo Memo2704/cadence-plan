@@ -66,14 +66,14 @@ export function TeamView({ openKey, version, run, onOpenTask, onPortfolio }: Pro
   return (
     <div className="tracking team scroll">
       <div className="toolbar tracking-bar">
-        <span className="toolbar-group" role="group" aria-label="Semanas que se muestran">
-          <button className="btn icon" onClick={() => move(-4)} title="4 semanas antes" aria-label="4 semanas antes">
+        <span className="toolbar-group" role="group" aria-label="Weeks shown">
+          <button className="btn icon" onClick={() => move(-4)} title="4 weeks earlier" aria-label="4 weeks earlier">
             <Icon name="left" />
           </button>
-          <button className="btn" onClick={() => (setPick(null), setFrom(startOfWeek(Date.now())))} title="Empieza en la semana de hoy">
-            Esta semana
+          <button className="btn" onClick={() => (setPick(null), setFrom(startOfWeek(Date.now())))} title="Starts at this week">
+            This week
           </button>
-          <button className="btn icon" onClick={() => move(4)} title="4 semanas después" aria-label="4 semanas después">
+          <button className="btn icon" onClick={() => move(4)} title="4 weeks later" aria-label="4 weeks later">
             <Icon name="right" />
           </button>
         </span>
@@ -81,54 +81,54 @@ export function TeamView({ openKey, version, run, onOpenTask, onPortfolio }: Pro
           {formatDate(start)} – {formatDate(start + WEEKS * WEEK - DAY)}
         </span>
         {data?.dataStart != null && (
-          <button className="btn ghost" onClick={() => (setPick(null), setFrom(startOfWeek(data.dataStart!)))} title="Salta a la primera semana de los proyectos abiertos">
-            Ir al inicio de los proyectos
+          <button className="btn ghost" onClick={() => (setPick(null), setFrom(startOfWeek(data.dataStart!)))} title="Jumps to the first week of the open plans">
+            Go to the plans' start
           </button>
         )}
-        <label className="inline-check" title="Oculta a quien no tiene trabajo en ninguna de estas semanas">
-          <input type="checkbox" checked={onlyBusy} onChange={(e) => setOnlyBusy(e.target.checked)} /> Solo con trabajo en estas semanas
+        <label className="inline-check" title="Hides whoever has no work in any of these weeks">
+          <input type="checkbox" checked={onlyBusy} onChange={(e) => setOnlyBusy(e.target.checked)} /> Only people with work in these weeks
         </label>
       </div>
 
       <p className="muted small team-intro">
-        Carga de cada persona en todos los proyectos abiertos, por semana, como parte de lo que puede trabajar según su calendario y su
-        capacidad. Una misma persona en varios proyectos se reconoce por su nombre. Los escenarios no cuentan. Pulsa una semana para ver sus tareas.
+        Each person's load across all open plans, by week, as a share of what they can work according to their calendar and their
+        capacity. The same person in several plans is matched by name. Scenarios do not count. Click a week to see its tasks.
       </p>
 
       {data && data.dataStart == null ? (
         <div className="not-available">
-          <h2>No hay proyectos abiertos</h2>
-          <p className="muted">Abre uno o varios proyectos para ver la carga de su gente.</p>
+          <h2>No plans are open</h2>
+          <p className="muted">Open one or more plans to see their people's load.</p>
           <button className="btn primary" onClick={onPortfolio}>Ir a Cartera</button>
         </div>
       ) : data && data.members.length === 0 ? (
         <div className="not-available">
-          <h2>Sin personas asignadas</h2>
-          <p className="muted">Los proyectos abiertos no tienen recursos de trabajo. Añádelos en la sección Recursos.</p>
+          <h2>No people assigned</h2>
+          <p className="muted">The open plans have no people. Add them in the People section.</p>
         </div>
       ) : (
         data && (
           <section className="tracking-card">
             <header className="card-head">
-              <h3>Carga por semana</h3>
-              <span className="legend" aria-label="Leyenda">
-                <span><i className="load-key low" /> hasta 50 %</span>
+              <h3>Load by week</h3>
+              <span className="legend" aria-label="Legend">
+                <span><i className="load-key low" /> up to 50 %</span>
                 <span><i className="load-key mid" /> 50–85 %</span>
                 <span><i className="load-key high" /> 85–100 %</span>
-                <span><i className="load-key over"><Icon name="alert" size={10} /></i> más de 100 %: sobreasignada</span>
+                <span><i className="load-key over"><Icon name="alert" size={10} /></i> over 100 %: overallocated</span>
               </span>
             </header>
             {members.length === 0 ? (
-              <p className="muted small">Nadie tiene trabajo en estas semanas.</p>
+              <p className="muted small">Nobody has work in these weeks.</p>
             ) : (
               <div className="team-scroll">
                 <table className="team-grid">
-                  <caption className="sr-only">Carga semanal de cada persona, en porcentaje de su capacidad</caption>
+                  <caption className="sr-only">Each person's weekly load, as a percentage of their capacity</caption>
                   <thead>
                     <tr>
-                      <th scope="col" className="team-name">Persona</th>
+                      <th scope="col" className="team-name">Person</th>
                       {data.starts.map((s) => (
-                        <th scope="col" key={s} className={s <= today && today < s + WEEK ? 'now' : undefined} title={`Semana del ${formatDate(s)}`}>
+                        <th scope="col" key={s} className={s <= today && today < s + WEEK ? 'now' : undefined} title={`Week of ${formatDate(s)}`}>
                           {formatDayMonth(s)}
                         </th>
                       ))}
@@ -139,7 +139,7 @@ export function TeamView({ openKey, version, run, onOpenTask, onPortfolio }: Pro
                       <tr key={m.name}>
                         <th scope="row" className="team-name">
                           <span className="team-person">{m.name}</span>
-                          <span className="muted small">{m.projects.length === 1 ? m.projects[0].projectName : `${m.projects.length} proyectos`}</span>
+                          <span className="muted small">{m.projects.length === 1 ? m.projects[0].projectName : `${m.projects.length} plans`}</span>
                         </th>
                         {m.work.map((w, i) => {
                           const c = m.capacity[i];
@@ -150,8 +150,8 @@ export function TeamView({ openKey, version, run, onOpenTask, onPortfolio }: Pro
                               <button
                                 className={`load-cell ${b}${selected ? ' selected' : ''}`}
                                 aria-pressed={selected}
-                                aria-label={`${m.name}, semana del ${formatDate(data.starts[i])}: ${hours(w)} de ${hours(c)}${b === 'over' ? ', sobreasignada' : ''}`}
-                                title={`${hours(w)} de ${hours(c)} disponibles${m.projects.length > 1 ? `\n${m.projects.filter((p) => p.work[i] >= 0.05).map((p) => `${p.projectName}: ${hours(p.work[i])}`).join('\n')}` : ''}`}
+                                aria-label={`${m.name}, week of ${formatDate(data.starts[i])}: ${hours(w)} of ${hours(c)}${b === 'over' ? ', overallocated' : ''}`}
+                                title={`${hours(w)} of ${hours(c)} available${m.projects.length > 1 ? `\n${m.projects.filter((p) => p.work[i] >= 0.05).map((p) => `${p.projectName}: ${hours(p.work[i])}`).join('\n')}` : ''}`}
                                 onClick={() => setPick(selected ? null : { name: m.name, week: i })}
                               >
                                 {b === 'over' && <Icon name="alert" size={11} />}
@@ -232,34 +232,34 @@ function WeekDetail(props: { member: TeamMember; week: number; start: number; en
     <section className="tracking-card" aria-live="polite">
       <header className="card-head">
         <h3>
-          {member.name} · semana del {formatDate(start)}
+          {member.name} · week of {formatDate(start)}
         </h3>
-        <button className="btn ghost" onClick={props.onClose}>Cerrar</button>
+        <button className="btn ghost" onClick={props.onClose}>Close</button>
       </header>
       <p className="small team-summary">
-        <strong>{hours(work)}</strong> de {hours(capacity)} disponibles
+        <strong>{hours(work)}</strong> of {hours(capacity)} available
         {over > 0.05 && (
           <span className="status-chip critical">
-            <Icon name="alert" size={12} /> {hours(over)} de más
+            <Icon name="alert" size={12} /> {hours(over)} too many
           </span>
         )}
         {shares.length > 1 && <span className="muted"> · {shares.map((p) => `${p.projectName}: ${hours(p.work[week])}`).join(' · ')}</span>}
       </p>
       {rows == null ? (
-        <p className="muted small">Cargando tareas…</p>
+        <p className="muted small">Loading tasks…</p>
       ) : rows.length === 0 ? (
-        <p className="muted small">Sin tareas esta semana.</p>
+        <p className="muted small">No tasks this week.</p>
       ) : (
         <ul className="task-list">
           {rows.map((r) => (
             <li key={`${r.projectId}:${r.task.uid}`}>
-              <button className="task-link" onClick={() => props.onOpenTask(r.projectId, r.task.uid)} title="Abrir esta tarea en la vista Proyecto">
+              <button className="task-link" onClick={() => props.onOpenTask(r.projectId, r.task.uid)} title="Open this task in the Project view">
                 <span className="task-id">{r.task.id}</span>
                 <span className="task-name">{r.task.name}</span>
                 <span className="task-meta">
                   {shares.length > 1 || member.projects.length > 1 ? `${r.projectName} · ` : ''}
-                  {formatDate(r.task.start)} → {formatDate(r.task.finish)} · dedicación {percent(r.units)} · {hours(r.hours)} en total
-                  {r.task.percentComplete > 0 ? ` · ${percent(r.task.percentComplete)} hecho` : ''}
+                  {formatDate(r.task.start)} → {formatDate(r.task.finish)} · allocation {percent(r.units)} · {hours(r.hours)} in total
+                  {r.task.percentComplete > 0 ? ` · ${percent(r.task.percentComplete)} done` : ''}
                 </span>
               </button>
             </li>

@@ -121,7 +121,7 @@ public final class Settings {
 	private static String fieldId(String id) {
 		if (id == null || id.isBlank()) return null;
 		String s = id.trim();
-		if (!s.matches("[A-Za-z0-9_.-]{1,64}")) throw new org.cadenceplan.engine.EngineException("Campo de Jira no válido: " + s);
+		if (!s.matches("[A-Za-z0-9_.-]{1,64}")) throw new org.cadenceplan.engine.EngineException("Invalid Jira field: " + s);
 		return s;
 	}
 
@@ -135,7 +135,7 @@ public final class Settings {
 		String p = Ai.COPILOT.equals(provider) ? Ai.COPILOT : Ai.OPENAI;
 		String id = integrationId == null || integrationId.isBlank() ? null : integrationId.trim();
 		if (id != null && !id.matches("[A-Za-z0-9._-]{1,64}"))
-			throw new org.cadenceplan.engine.EngineException("Copilot-Integration-Id no válido: solo letras, números, «.», «_» y «-»");
+			throw new org.cadenceplan.engine.EngineException("Invalid Copilot-Integration-Id: only letters, digits, «.», «_» and «-»");
 		ai = new Ai(trimUrl(baseUrl), token == null ? ai.token() : token.trim(), model == null ? null : model.trim(), p, id);
 		save();
 	}
@@ -171,7 +171,7 @@ public final class Settings {
 			if (s.jira() != null) jira = s.jira();
 			if (s.ai() != null) ai = s.ai();
 		} catch (IOException e) {
-			System.err.println("No se pudo leer " + file + ": " + e.getMessage());
+			System.err.println("Could not read " + file + ": " + e.getMessage());
 		}
 	}
 
@@ -191,7 +191,7 @@ public final class Settings {
 		if (url == null) return null;
 		String u = url.trim();
 		while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
-		if (!u.isEmpty() && !u.matches("(?i)https?://.+")) throw new org.cadenceplan.engine.EngineException("La dirección debe empezar con http:// o https://");
+		if (!u.isEmpty() && !u.matches("(?i)https?://.+")) throw new org.cadenceplan.engine.EngineException("The address must start with http:// or https://");
 		return u.isEmpty() ? null : u;
 	}
 

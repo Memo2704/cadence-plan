@@ -37,14 +37,14 @@ public final class AiClient {
 	/** Fails with a friendly message when the assistant is not set up. */
 	public void requireConfigured() {
 		if (!settings.ai().configured())
-			throw new EngineException("Configura el asistente primero (Ajustes de integraciones → Asistente): dirección, token y modelo");
+			throw new EngineException("Set up the assistant first (Integration settings → Assistant): address, token and model");
 	}
 
 	/** A one-word round trip, to check address, token and model. */
 	public String test() {
-		JsonNode m = chat(List.of(JSON.createObjectNode().put("role", "user").put("content", "Responde solo con la palabra: ok")), null);
+		JsonNode m = chat(List.of(JSON.createObjectNode().put("role", "user").put("content", "Answer with just the word: ok")), null);
 		String text = m.path("content").asText("").trim();
-		return settings.ai().model() + (text.isEmpty() ? " respondió" : " respondió «" + (text.length() > 40 ? text.substring(0, 40) + "…" : text) + "»");
+		return settings.ai().model() + (text.isEmpty() ? " answered" : " answered «" + (text.length() > 40 ? text.substring(0, 40) + "…" : text) + "»");
 	}
 
 	/** One completion: the model's message (content and/or tool_calls). */
@@ -68,7 +68,7 @@ public final class AiClient {
 		}
 		JsonNode m = res.path("choices").path(0).path("message");
 		if (!m.isObject())
-			throw new EngineException("El modelo no devolvió una respuesta. ¿La dirección es un endpoint compatible con OpenAI (/chat/completions)?");
+			throw new EngineException("The model returned no answer. Is the address an OpenAI-compatible endpoint (/chat/completions)?");
 		return m;
 	}
 
@@ -79,7 +79,7 @@ public final class AiClient {
 	public List<Map<String, Object>> models() {
 		Settings.Ai ai = settings.ai();
 		if (!Settings.notBlank(ai.baseUrl()) || !Settings.notBlank(ai.token()))
-			throw new EngineException("Escribe la dirección y el token del asistente primero");
+			throw new EngineException("Write the assistant's address and token first");
 		String retired = retired(ai.baseUrl());
 		if (retired != null) throw new EngineException(retired);
 		String b = url(ai.baseUrl());
@@ -123,16 +123,16 @@ public final class AiClient {
 	private static EngineException explained(Settings.Ai ai, EngineException e) {
 		String m = e.getMessage() == null ? "" : e.getMessage();
 		if (!ai.copilot() || !(m.contains("(401)") || m.contains("(403)") || m.contains(" 400") || m.contains(" 421"))) return e;
-		return new EngineException(m + " Comprueba que el token es de una cuenta con licencia de Copilot (por ejemplo, el que muestra «gh auth token»)"
-				+ " y que tu organización permite usar Copilot fuera del editor. Con Copilot Business o Enterprise prueba también la dirección"
-				+ " de tu plan (api.business.githubcopilot.com o api.enterprise.githubcopilot.com), o la de tu empresa si usa GHE.com.", e);
+		return new EngineException(m + " Check that the token belongs to an account with a Copilot licence (for example, the one «gh auth token» shows)"
+				+ " and that your organization allows Copilot outside the editor. With Copilot Business or Enterprise also try your plan's"
+				+ " address (api.business.githubcopilot.com or api.enterprise.githubcopilot.com), or your company's if it uses GHE.com.", e);
 	}
 
 	/** Why an address cannot work, or null. */
 	static String retired(String base) {
 		String b = base == null ? "" : base.toLowerCase(java.util.Locale.ROOT);
 		if (b.contains("models.github.ai") || b.contains("models.inference.ai.azure.com"))
-			return "GitHub Models se retiró el 30 de julio de 2026: esa dirección ya no responde. Para usar tu licencia de Copilot elige el proveedor «GitHub Copilot».";
+			return "GitHub Models was retired on 30 July 2026: that address no longer answers. To use your Copilot licence choose the «GitHub Copilot» provider.";
 		return null;
 	}
 

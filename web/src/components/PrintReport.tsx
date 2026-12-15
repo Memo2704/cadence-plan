@@ -1,3 +1,4 @@
+import { Logo } from './Logo';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Snapshot, Task } from '../api';
@@ -6,7 +7,7 @@ import { DAY, addMonths, formatDate, hours, percent, startOfMonth, startOfWeek }
 
 /**
  * A printable report of the plan: key figures, a simplified Gantt (phases and milestones by
- * default), the milestones and the detailed plan. "Guardar como PDF" prints it with the
+ * default), the milestones and the detailed plan. "Save as PDF" prints it with the
  * browser's own PDF printer: vector output, no extra libraries, nothing leaves the computer
  * (DECISIONS D-31). The preview is what gets printed.
  */
@@ -25,9 +26,9 @@ interface Options {
 const DEFAULTS: Options = { depth: 1, milestones: true, detail: 'all', critical: true, baseline: true, paper: 'A4' };
 const STORE = 'cadence.reportOptions';
 const PAPER: Record<Paper, string> = { A4: 'A4 landscape', A3: 'A3 landscape', letter: 'letter landscape' };
-const fmtLong = new Intl.DateTimeFormat('es', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
-const fmtMonth = new Intl.DateTimeFormat('es', { timeZone: 'UTC', month: 'short' });
-const fmtDayMonth = new Intl.DateTimeFormat('es', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const fmtLong = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+const fmtMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short' });
+const fmtDayMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 
 function load(): Options {
   try {
@@ -79,60 +80,60 @@ export function PrintReport({ snapshot, onClose }: { snapshot: Snapshot; onClose
   };
 
   return createPortal(
-    <div className="report-overlay" role="dialog" aria-label="Informe para PDF">
+    <div className="report-overlay" role="dialog" aria-label="PDF report">
       <style>{`@page { size: ${PAPER[opt.paper]}; margin: 9mm; }`}</style>
       <aside className="report-options">
         <header>
           <strong>Exportar a PDF</strong>
-          <button className="btn icon ghost" onClick={onClose} aria-label="Cerrar" title="Cerrar (Esc)">
+          <button className="btn icon ghost" onClick={onClose} aria-label="Close" title="Close (Esc)">
             <Icon name="close" />
           </button>
         </header>
-        <label className="field" title="Cuántos niveles de la estructura entran en el Gantt simplificado. Con muchas tareas, «Solo fases» da una página fácil de leer.">
-          <span>Detalle del cronograma</span>
+        <label className="field" title="How many levels of the structure go into the simplified Gantt. With many tasks, «Phases only» gives an easy-to-read page.">
+          <span>Timeline detail</span>
           <select value={opt.depth} onChange={(e) => set({ depth: Number(e.target.value) })}>
-            <option value={1}>Solo fases (primer nivel)</option>
-            {maxLevel >= 1 && <option value={2}>Hasta el nivel 2</option>}
-            {maxLevel >= 2 && <option value={3}>Hasta el nivel 3</option>}
-            <option value={0}>Todas las tareas</option>
+            <option value={1}>Phases only (top level)</option>
+            {maxLevel >= 1 && <option value={2}>Down to level 2</option>}
+            {maxLevel >= 2 && <option value={3}>Down to level 3</option>}
+            <option value={0}>All tasks</option>
           </select>
         </label>
         <label className="check">
-          <input type="checkbox" checked={opt.milestones} onChange={(e) => set({ milestones: e.target.checked })} /> Incluir siempre los hitos
+          <input type="checkbox" checked={opt.milestones} onChange={(e) => set({ milestones: e.target.checked })} /> Always include milestones
         </label>
         <label className="check">
-          <input type="checkbox" checked={opt.critical} onChange={(e) => set({ critical: e.target.checked })} /> Resaltar la ruta crítica
+          <input type="checkbox" checked={opt.critical} onChange={(e) => set({ critical: e.target.checked })} /> Highlight the critical path
         </label>
         {hasBaseline && (
           <label className="check">
-            <input type="checkbox" checked={opt.baseline} onChange={(e) => set({ baseline: e.target.checked })} /> Mostrar la línea base
+            <input type="checkbox" checked={opt.baseline} onChange={(e) => set({ baseline: e.target.checked })} /> Show the baseline
           </label>
         )}
-        <label className="field" title="Tabla con las tareas (fechas, duración, avance, recursos) que va después del cronograma.">
-          <span>Plan detallado</span>
+        <label className="field" title="A table of the tasks (dates, duration, progress, people) after the timeline.">
+          <span>Detailed plan</span>
           <select value={opt.detail} onChange={(e) => set({ detail: e.target.value as Options['detail'] })}>
-            <option value="all">Todas las tareas</option>
-            <option value="same">Las mismas que el cronograma</option>
-            <option value="none">No incluir</option>
+            <option value="all">All tasks</option>
+            <option value="same">The same as the timeline</option>
+            <option value="none">Do not include</option>
           </select>
         </label>
         <label className="field">
-          <span>Papel (horizontal)</span>
+          <span>Paper (landscape)</span>
           <select value={opt.paper} onChange={(e) => set({ paper: e.target.value as Paper })}>
             <option value="A4">A4</option>
             <option value="A3">A3</option>
-            <option value="letter">Carta</option>
+            <option value="letter">Letter</option>
           </select>
         </label>
         <button className="btn primary" onClick={print}>
-          <Icon name="download" size={14} /> Guardar como PDF
+          <Icon name="download" size={14} /> Save as PDF
         </button>
         <p className="muted small">
-          Se abre el diálogo de impresión: elige <strong>«Guardar como PDF»</strong> (o «Microsoft Print to PDF») como impresora. Lo que ves a la derecha es lo
-          que se guarda. Nada sale de tu equipo.
+          The print dialog opens: choose <strong>«Save as PDF»</strong> (or «Microsoft Print to PDF») as the printer. What you see on the right is what
+          is saved. Nothing leaves your computer.
         </p>
         <p className="muted small">
-          {ganttRows.length} filas en el cronograma{detailRows.length ? ` · ${detailRows.length} en el plan detallado` : ''}
+          {ganttRows.length} rows in the timeline{detailRows.length ? ` · ${detailRows.length} in the detailed plan` : ''}
         </p>
       </aside>
 
@@ -141,13 +142,13 @@ export function PrintReport({ snapshot, onClose }: { snapshot: Snapshot; onClose
           <ReportHeader snapshot={snapshot} />
           <Figures snapshot={snapshot} />
           <section>
-            <h2>Cronograma{opt.depth === 0 ? '' : opt.depth === 1 ? ' por fases' : ` hasta el nivel ${opt.depth}`}</h2>
+            <h2>Timeline{opt.depth === 0 ? '' : opt.depth === 1 ? ' by phase' : ` down to level ${opt.depth}`}</h2>
             <GanttTable rows={ganttRows} opt={opt} statusDate={p.statusDate} />
           </section>
           {milestones.length > 0 && <Milestones milestones={milestones} />}
           {detailRows.length > 0 && (
             <section className="page-break">
-              <h2>Plan detallado</h2>
+              <h2>Detailed plan</h2>
               <DetailTable rows={detailRows} />
             </section>
           )}
@@ -162,21 +163,21 @@ function ReportHeader({ snapshot }: { snapshot: Snapshot }) {
   const p = snapshot.project;
   return (
     <header className="report-head">
-      <div className="report-attribution" aria-label="Atribución del motor original">
+      <div className="report-attribution" aria-label="Attribution of the original engine">
         <img src="/attribution/projectlibre-logo.png" width={144} height={31} alt="ProjectLibre" />
         <img src="/attribution/openproj_logo.png" width={104} height={26} alt="OpenProj" />
       </div>
       <div className="report-title">
         <h1>{p.name}</h1>
         <p>
-          Del {fmtLong.format(p.start)} al {fmtLong.format(p.finish)}
-          {p.manager ? ` · Responsable: ${p.manager}` : ''}
+          From {fmtLong.format(p.start)} to {fmtLong.format(p.finish)}
+          {p.manager ? ` · Manager: ${p.manager}` : ''}
         </p>
       </div>
       <div className="report-meta">
-        <span>Generado el {fmtLong.format(Date.now())}</span>
-        {p.statusDate ? <span>Fecha de estado: {fmtLong.format(p.statusDate)}</span> : null}
-        <span>Cadence Plan · motor ProjectLibre / OpenProj</span>
+        <span>Generated on {fmtLong.format(Date.now())}</span>
+        {p.statusDate ? <span>Status date: {fmtLong.format(p.statusDate)}</span> : null}
+        <span className="report-brand"><Logo size={14} /> Cadence Plan · ProjectLibre / OpenProj engine</span>
       </div>
     </header>
   );
@@ -192,14 +193,14 @@ function Figures({ snapshot }: { snapshot: Snapshot }) {
   const next = snapshot.tasks.filter((t) => t.milestone && t.percentComplete < 1).sort((a, b) => a.finish - b.finish)[0];
   const work = leaves.reduce((s, t) => s + t.workHours, 0);
   const figures: [string, string][] = [
-    ['Avance', percent(done)],
-    ['Tareas', `${leaves.length}`],
-    ['Trabajo', hours(work)],
-    ['Críticas', `${leaves.filter((t) => t.critical).length}`],
-    ['Vencidas sin terminar', `${late}`],
+    ['Progress', percent(done)],
+    ['Tasks', `${leaves.length}`],
+    ['Work', hours(work)],
+    ['Critical', `${leaves.filter((t) => t.critical).length}`],
+    ['Overdue, not done', `${late}`],
   ];
-  if (snapshot.tasks.some((t) => t.baselineFinish)) figures.push(['Retrasadas vs. línea base', `${slipped}`]);
-  if (next) figures.push(['Próximo hito', `${next.name} · ${formatDate(next.finish)}`]);
+  if (snapshot.tasks.some((t) => t.baselineFinish)) figures.push(['Late vs. baseline', `${slipped}`]);
+  if (next) figures.push(['Next milestone', `${next.name} · ${formatDate(next.finish)}`]);
   return (
     <dl className="report-figures">
       {figures.map(([k, v]) => (
@@ -254,7 +255,7 @@ function GanttTable({ rows, opt, statusDate }: { rows: Task[]; opt: Options; sta
     e += pad;
     return { s, e, ticks: ticks(s, e) };
   }, [rows, opt.baseline]);
-  if (!range) return <p className="muted">Sin tareas.</p>;
+  if (!range) return <p className="muted">No tasks.</p>;
   const x = (t: number) => `${Math.min(100, Math.max(0, ((t - range.s) / (range.e - range.s)) * 100))}%`;
   const w = (a: number, b: number) => `${Math.max(0.25, ((Math.min(b, range.e) - Math.max(a, range.s)) / (range.e - range.s)) * 100)}%`;
   const today = statusDate ?? Date.now();
@@ -273,9 +274,9 @@ function GanttTable({ rows, opt, statusDate }: { rows: Task[]; opt: Options; sta
       <thead>
         <tr>
           <th>#</th>
-          <th>Tarea</th>
-          <th>Inicio</th>
-          <th>Fin</th>
+          <th>Task</th>
+          <th>Start</th>
+          <th>Finish</th>
           <th>%</th>
           <th className="timeline-head">
             {range.ticks.map((t) => (
@@ -321,15 +322,15 @@ function GanttTable({ rows, opt, statusDate }: { rows: Task[]; opt: Options; sta
 function Milestones({ milestones }: { milestones: Task[] }) {
   return (
     <section>
-      <h2>Hitos</h2>
+      <h2>Milestones</h2>
       <table className="report-table compact">
         <thead>
           <tr>
             <th>#</th>
-            <th>Hito</th>
-            <th>Fecha</th>
-            <th>Línea base</th>
-            <th>Estado</th>
+            <th>Milestone</th>
+            <th>Date</th>
+            <th>Baseline</th>
+            <th>Status</th>
           </tr>
         </thead>
         <tbody>
@@ -343,7 +344,7 @@ function Milestones({ milestones }: { milestones: Task[] }) {
                   <td>{t.name}</td>
                   <td className="nowrap">{formatDate(t.finish)}</td>
                   <td>{t.baselineFinish ? `${formatDate(t.baselineFinish)}${slip ? ` (${slip > 0 ? '+' : ''}${slip} d)` : ''}` : '—'}</td>
-                  <td>{t.percentComplete >= 1 ? 'Cumplido' : slip && slip > 0 ? 'Retrasado' : 'Pendiente'}</td>
+                  <td>{t.percentComplete >= 1 ? 'Met' : slip && slip > 0 ? 'Late' : 'Pending'}</td>
                 </tr>
               );
             })}
@@ -360,15 +361,15 @@ function DetailTable({ rows }: { rows: Task[] }) {
       <thead>
         <tr>
           <th>#</th>
-          <th>EDT</th>
-          <th>Tarea</th>
-          <th>Duración</th>
-          <th>Inicio</th>
-          <th>Fin</th>
+          <th>WBS</th>
+          <th>Task</th>
+          <th>Duration</th>
+          <th>Start</th>
+          <th>Finish</th>
           <th>%</th>
-          <th>Trabajo</th>
-          <th>Predecesoras</th>
-          <th>Recursos</th>
+          <th>Work</th>
+          <th>Predecessors</th>
+          <th>People</th>
         </tr>
       </thead>
       <tbody>

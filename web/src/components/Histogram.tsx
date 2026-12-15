@@ -31,19 +31,19 @@ export function Histogram({ projectId, resourceUid, scale, version, height, axis
   }, [projectId, resourceUid, scale.t0, scale.t1, scale.bucket, version]);
 
   if (error) return <div className="hist-msg">{error}</div>;
-  if (!data) return <div className="hist-msg">Cargando…</div>;
+  if (!data) return <div className="hist-msg">Loading…</div>;
   const pad = axis ? 24 : 18;
   const max = Math.max(1, ...data.buckets.map((b) => Math.max(b.workHours, b.capacityHours)));
   const y = (h: number) => height - pad - (h / max) * (height - pad - 8);
   return (
-    <svg width={scale.width} height={height} className="histogram" role="img" aria-label={`Carga de ${data.name}`}>
+    <svg width={scale.width} height={height} className="histogram" role="img" aria-label={`${data.name}'s load`}>
       {data.buckets.map((b, i) => {
         const x1 = scale.x(b.start) + 1;
         const w = Math.max(1, scale.x(b.end) - scale.x(b.start) - 2);
         const over = b.workHours > b.capacityHours + 1e-6;
         const okH = Math.min(b.workHours, b.capacityHours);
         return (
-          <g key={i} data-tip={`${formatDate(b.start)}: ${hours(b.workHours)} de trabajo, ${hours(b.capacityHours)} disponibles${over ? '\nSobreasignado: más trabajo que horas disponibles' : ''}`}>
+          <g key={i} data-tip={`${formatDate(b.start)}: ${hours(b.workHours)} of work, ${hours(b.capacityHours)} available${over ? '\nOverallocated: more work than available hours' : ''}`}>
             {b.capacityHours > 0 && <line x1={x1} x2={x1 + w} y1={y(b.capacityHours)} y2={y(b.capacityHours)} className="capacity" />}
             {okH > 0 && <rect x={x1} y={y(okH)} width={w} height={y(0) - y(okH)} className="load" />}
             {over && <rect x={x1} y={y(b.workHours)} width={w} height={y(okH) - y(b.workHours)} className="overload" />}

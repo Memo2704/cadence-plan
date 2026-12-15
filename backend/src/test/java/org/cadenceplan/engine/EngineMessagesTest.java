@@ -88,7 +88,7 @@ public class EngineMessagesTest {
 				engine.open(copy);
 				fail("second copy of the same project must be refused");
 			} catch (EngineException expected) {
-				assertTrue(expected.getMessage().contains("Ciérralo"));
+				assertTrue(expected.getMessage().contains("Close it"));
 			}
 		} finally {
 			java.nio.file.Files.deleteIfExists(copy);

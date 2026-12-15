@@ -25,7 +25,7 @@ public final class Team {
 
 	public Dto.TeamLoad load(long start, long end, long step) {
 		if (end <= start || step <= 0 || (end - start) / step > 260)
-			throw new EngineException("Rango de semanas no válido");
+			throw new EngineException("Invalid range of weeks");
 		return engine.call(() -> {
 			List<Long> starts = new ArrayList<>(), ends = new ArrayList<>();
 			for (long s = start; s < end; s += step) {

@@ -148,7 +148,7 @@ public final class Dto {
 
 	/** status: same | changed | added | removed; start/finish are the scenario's, base* the base plan's */
 	public record TaskDelta(Long uid, Long baseUid, long id, String name, boolean summary, Long baseStart, Long baseFinish,
-			Long start, Long finish, String baseResources, String resources, String status) {
+			Long start, Long finish, String baseResources, String resources, String status, Double basePercent, Double percent) {
 	}
 
 	/** inBase/inScenario: false when the resource was added or removed in the scenario */
@@ -156,8 +156,13 @@ public final class Dto {
 			boolean overallocated, boolean inBase, boolean inScenario) {
 	}
 
+	/**
+	 * kind (D-50): scenario (a scenario against the plan it was copied from), saved (the plan against
+	 * its file on disk), baseline (against its baseline dates), file (against another plan file).
+	 * baseTime: when the base was saved, for saved and file.
+	 */
 	public record Comparison(String baseId, String baseName, String scenarioId, String scenarioName, Totals base,
-			Totals scenario, List<TaskDelta> tasks, List<ResourceDelta> resources) {
+			Totals scenario, List<TaskDelta> tasks, List<ResourceDelta> resources, String kind, Long baseTime) {
 	}
 
 	/**

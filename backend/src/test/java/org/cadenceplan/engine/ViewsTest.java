@@ -61,7 +61,7 @@ public class ViewsTest {
 			assertEquals(g, work, seen);
 		}
 		List<Dto.Group> critical = views.evaluate(id, null, "Grouper.Critical").groups();
-		assertEquals("critical first", "Críticas", critical.get(0).path().get(0));
+		assertEquals("critical first", "Critical", critical.get(0).path().get(0));
 		Set<Long> crit = uids(s, t -> t.critical() && !t.summary());
 		assertEquals(crit, new HashSet<>(critical.get(0).taskUids()));
 		assertEquals(2, views.evaluate(id, null, "Grouper.CriticalThenDuration").groups().get(0).path().size());

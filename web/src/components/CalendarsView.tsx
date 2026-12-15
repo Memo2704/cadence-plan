@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../icons';
 import { api, type Calendar, type CalendarDay, type CalendarList, type DayMode, type Snapshot, type TimeRange } from '../api';
 import { DAY, formatDate } from '../time';
+import { HolidayImportDialog } from './HolidayImport';
 
 interface Props {
   snapshot: Snapshot;
@@ -10,14 +11,14 @@ interface Props {
   mutate: (job: () => Promise<Snapshot>) => Promise<boolean>;
 }
 
-/** Monday first, as Spanish calendars are read; dayNum follows java.util.Calendar (1 = Sunday). */
+/** Monday first, as European calendars are read; dayNum follows java.util.Calendar (1 = Sunday). */
 const WEEK_ORDER = [2, 3, 4, 5, 6, 7, 1];
-const SHORT = ['', 'D', 'L', 'M', 'X', 'J', 'V', 'S'];
+const SHORT = ['', 'S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const DEFAULT_HOURS: TimeRange[] = [
   { start: '08:00', end: '12:00' },
   { start: '13:00', end: '17:00' },
 ];
-const monthFmt = new Intl.DateTimeFormat('es', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+const monthFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 
 export function CalendarsView({ snapshot, version, run, mutate }: Props) {
   const id = snapshot.project.id;
@@ -33,7 +34,7 @@ export function CalendarsView({ snapshot, version, run, mutate }: Props) {
     });
   }, [id, version, run]);
 
-  if (!list) return <div className="hist-msg">Cargando calendarios…</div>;
+  if (!list) return <div className="hist-msg">Loading calendars…</div>;
   const cal = list.calendars.find((c) => c.key === selected) ?? null;
   const bases = list.calendars.filter((c) => c.kind === 'base');
   const resources = list.calendars.filter((c) => c.kind === 'resource');
@@ -41,34 +42,34 @@ export function CalendarsView({ snapshot, version, run, mutate }: Props) {
   return (
     <div className="calendars-view">
       <div className="toolbar">
-        <label className="inline-field" title="Calendario que siguen las tareas sin recursos y los recursos basados en él: qué días y horas son laborables.">
-          <span>Calendario del proyecto</span>
+        <label className="inline-field" title="The calendar followed by tasks without people and by the people based on it: which days and hours are working time.">
+          <span>Project calendar</span>
           <select value={list.projectCalendarKey ?? ''} onChange={(e) => mutate(() => api.setProjectCalendar(id, e.target.value))}>
             {bases.map((c) => (
               <option key={c.key} value={c.key}>{c.name}</option>
             ))}
           </select>
         </label>
-        <button className="btn" onClick={() => setCreating(true)} title="Crea un calendario (p. ej. «Turno noche» o «Media jornada») copiando otro, para asignarlo al proyecto o a recursos.">+ Nuevo calendario base</button>
+        <button className="btn" onClick={() => setCreating(true)} title="Creates a calendar (e.g. «Night shift» or «Half time») by copying another one, to give to the project or to people.">+ New base calendar</button>
         <span className="muted hint">
-          Los calendarios base se comparten entre los proyectos abiertos, como en la versión de escritorio. Los cambios reprograman las tareas al momento y se pueden deshacer.
+          Base calendars are shared by the open plans, as in the desktop version. Changes reschedule the tasks at once and can be undone.
         </span>
       </div>
       <div className="cal-layout">
-        <nav className="cal-list scroll" aria-label="Calendarios">
+        <nav className="cal-list scroll" aria-label="Calendars">
           <h3>Base</h3>
           <ul>
             {bases.map((c) => (
               <li key={c.key}>
                 <button className={`cal-item${c.key === selected ? ' active' : ''}`} onClick={() => setSelected(c.key)}>
                   <span className="ellipsis" title={c.name}>{c.name}</span>
-                  {c.projectCalendar && <span className="badge">Proyecto</span>}
+                  {c.projectCalendar && <span className="badge">Project</span>}
                 </button>
               </li>
             ))}
           </ul>
-          <h3>Recursos</h3>
-          {resources.length === 0 && <p className="muted small">Sin calendarios de recurso</p>}
+          <h3>People</h3>
+          {resources.length === 0 && <p className="muted small">No people's calendars</p>}
           <ul>
             {resources.map((c) => (
               <li key={c.key}>
@@ -81,9 +82,9 @@ export function CalendarsView({ snapshot, version, run, mutate }: Props) {
           </ul>
         </nav>
         {cal ? (
-          <CalendarEditor key={cal.key} cal={cal} bases={bases} resources={resources} projectId={id} version={version} run={run} mutate={mutate} />
+          <CalendarEditor key={cal.key} cal={cal} bases={bases} resources={resources} projectId={id} version={version} run={run} mutate={mutate} plan={snapshot.project} />
         ) : (
-          <div className="empty">Selecciona un calendario.</div>
+          <div className="empty">Select a calendar.</div>
         )}
       </div>
       {creating && (
@@ -111,9 +112,11 @@ function CalendarEditor(props: {
   version: number;
   run: Props['run'];
   mutate: Props['mutate'];
+  plan: { start: number; finish: number };
 }) {
   const { cal, projectId: id, mutate } = props;
   const [editingDay, setEditingDay] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const week = WEEK_ORDER.map((n) => cal.week.find((d) => d.dayNum === n)!);
   const baseKey = props.bases.find((b) => b.name === cal.baseName)?.key ?? '';
@@ -126,7 +129,7 @@ function CalendarEditor(props: {
             autoFocus
             className="project-name-input"
             value={renaming}
-            aria-label="Nombre del calendario"
+            aria-label="Calendar name"
             onChange={(e) => setRenaming(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && renaming.trim()) {
@@ -139,19 +142,19 @@ function CalendarEditor(props: {
           />
         ) : (
           <h2>
-            {cal.kind === 'resource' ? `Calendario de ${cal.resourceName}` : cal.name}
+            {cal.kind === 'resource' ? `${cal.resourceName}'s calendar` : cal.name}
             {cal.kind === 'base' && (
-              <button className="btn icon small-btn" title="Renombrar calendario" aria-label="Renombrar calendario" onClick={() => setRenaming(cal.name)}>
+              <button className="btn icon small-btn" title="Rename calendar" aria-label="Rename calendar" onClick={() => setRenaming(cal.name)}>
                 <Icon name="pencil" size={14} />
               </button>
             )}
           </h2>
         )}
         {cal.kind === 'resource' && (
-          <label className="inline-field" title="El calendario de este recurso copia la semana y los festivos de este calendario base; aquí solo se añaden sus propias excepciones (vacaciones, horario distinto).">
-            <span>Basado en</span>
+          <label className="inline-field" title="This person's calendar copies the week and holidays of this base calendar; only their own exceptions (time off, other hours) are added here.">
+            <span>Based on</span>
             <select value={baseKey} onChange={(e) => e.target.value && mutate(() => api.setResourceBaseCalendar(id, cal.resourceUid!, e.target.value))}>
-              {!baseKey && <option value="">{cal.baseName === BUILT_IN ? 'Semana interna del motor (no editable)' : cal.baseName ?? '—'}</option>}
+              {!baseKey && <option value="">{cal.baseName === BUILT_IN ? "The engine's built-in week (not editable)" : cal.baseName ?? '—'}</option>}
               {props.bases.map((b) => (
                 <option key={b.key} value={b.key}>{b.name}</option>
               ))}
@@ -165,26 +168,26 @@ function CalendarEditor(props: {
       )}
       {cal.kind === 'resource' && cal.baseName === BUILT_IN && (
         <p className="cal-note">
-          Este recurso sigue la semana interna del motor (lunes a viernes, 8–12 y 13–17), que no se puede editar: los cambios en el calendario del proyecto no le
-          afectan. Elige un calendario en «Basado en» para que los siga.
+          This person follows the engine's built-in week (Monday to Friday, 8–12 and 13–17), which cannot be edited: changes to the project calendar do not
+          reach them. Choose a calendar in «Based on» so they follow it.
         </p>
       )}
 
       <section className="cal-section">
-        <h3>Semana laboral</h3>
+        <h3>Working week</h3>
         <table className="week-table">
           <tbody>
             {week.map((d) => (
               <tr key={d.dayNum} className={d.working ? '' : 'off'}>
                 <th scope="row">{d.name}</th>
                 <td>
-                  <span className={`chip-state ${d.working ? 'on' : 'off'}`}>{d.working ? 'Laborable' : 'No laborable'}</span>
-                  {d.inherited && <span className="muted small help-label" title="Este día no se ha cambiado aquí: toma su horario del calendario base."> · heredado</span>}
+                  <span className={`chip-state ${d.working ? 'on' : 'off'}`}>{d.working ? 'Working' : 'Non-working'}</span>
+                  {d.inherited && <span className="muted small help-label" title="This day was not changed here: it takes its hours from the base calendar."> · inherited</span>}
                 </td>
                 <td className="hours-cell">{d.working ? d.hours.map((h) => `${h.start}–${h.end}`).join(', ') : '—'}</td>
                 <td>
                   <button className="btn" onClick={() => setEditingDay(editingDay === d.dayNum ? null : d.dayNum)} aria-expanded={editingDay === d.dayNum}>
-                    Editar
+                    Edit
                   </button>
                 </td>
               </tr>
@@ -193,11 +196,11 @@ function CalendarEditor(props: {
         </table>
         {editingDay != null && (
           <DayEditor
-            title="Cambiar días de la semana"
+            title="Change weekdays"
             initialHours={cal.week.find((d) => d.dayNum === editingDay)!.hours}
             initialMode={cal.week.find((d) => d.dayNum === editingDay)!.working ? 'hours' : 'nonworking'}
             weekDays={[editingDay]}
-            defaultLabel={cal.kind === 'resource' ? 'Heredar del calendario base' : 'Restablecer al predeterminado'}
+            defaultLabel={cal.kind === 'resource' ? 'Inherit from the base calendar' : 'Reset to the default'}
             onCancel={() => setEditingDay(null)}
             onApply={async (mode, hours, days) => {
               if (await mutate(() => api.setWeekDays(id, cal.key, days!, mode, hours))) setEditingDay(null);
@@ -209,8 +212,26 @@ function CalendarEditor(props: {
       <MonthView {...props} />
 
       <section className="cal-section">
-        <h3 className="help-label" title="Días concretos que no siguen la semana laboral: festivos, vacaciones o jornadas con otro horario. Tienen prioridad sobre la semana.">Excepciones</h3>
-        {cal.exceptions.length === 0 && <p className="muted">Sin excepciones. Selecciona días en el mes para crear una (vacaciones, festivos, jornadas especiales).</p>}
+        <div className="section-head">
+          <h3 className="help-label" title="Specific days that do not follow the working week: holidays, time off or days with other hours. They take priority over the week.">Exceptions</h3>
+          <button className="btn" onClick={() => setImporting(true)} title="Adds the holidays of an iCalendar file (.ics), such as your country's public holidays, as non-working days of this calendar.">
+            <Icon name="upload" /> Import holidays (.ics)…
+          </button>
+        </div>
+        {importing && (
+          <HolidayImportDialog
+            cal={cal}
+            planStart={props.plan.start}
+            planFinish={props.plan.finish}
+            onCancel={() => setImporting(false)}
+            onImport={async (days) => {
+              const ok = await mutate(() => api.addHolidays(id, cal.key, days));
+              if (ok) setImporting(false);
+              return ok;
+            }}
+          />
+        )}
+        {cal.exceptions.length === 0 && <p className="muted">No exceptions. Select days in the month to create one (time off, holidays, special days).</p>}
         <ul className="exception-list">
           {cal.exceptions.map((x) => (
             <li key={`${x.start}-${x.end}`}>
@@ -218,8 +239,8 @@ function CalendarEditor(props: {
                 {formatDate(x.start)}
                 {x.end > x.start ? ` → ${formatDate(x.end)}` : ''}
               </span>
-              <span className={`chip-state ${x.working ? 'on' : 'off'}`}>{x.working ? x.hours.map((h) => `${h.start}–${h.end}`).join(', ') : 'No laborable'}</span>
-              <button className="btn" onClick={() => mutate(() => api.setDays(id, cal.key, x.start, x.end, 'default'))} title="Elimina la excepción: esos días vuelven a seguir la semana laboral.">Quitar</button>
+              <span className={`chip-state ${x.working ? 'on' : 'off'}`}>{x.working ? x.hours.map((h) => `${h.start}–${h.end}`).join(', ') : 'Non-working'}</span>
+              <button className="btn" onClick={() => mutate(() => api.setDays(id, cal.key, x.start, x.end, 'default'))} title="Removes the exception: those days follow the working week again.">Remove</button>
             </li>
           ))}
         </ul>
@@ -261,52 +282,52 @@ function Followers({ cal, bases, resources, onRebase }: { cal: Calendar; bases: 
   const theirBases = [...new Set(lacking.map((x) => x.r.baseName ?? '—'))];
   const names = (list: Calendar[]) => {
     const n = list.map((r) => r.resourceName ?? r.name);
-    return n.length > 4 ? `${n.slice(0, 4).join(', ')} y ${n.length - 4} más` : n.join(', ');
+    return n.length > 4 ? `${n.slice(0, 4).join(', ')} and ${n.length - 4} more` : n.join(', ');
   };
   if (resources.length === 0) return null;
   return (
     <section className="cal-followers">
       <p className="muted small">
         {following.length === 0
-          ? 'Ningún recurso se basa en este calendario.'
-          : `${following.length === resources.length ? 'Todos los recursos' : `${following.length} de ${resources.length} recursos`} se basan en este calendario: sus tareas cambian al editarlo.`}
-        {cal.projectCalendar && ' Las tareas sin recursos siguen siempre el calendario del proyecto.'}
+          ? 'Nobody is based on this calendar.'
+          : `${following.length === resources.length ? 'Everyone is' : `${following.length} of ${resources.length} people are`} based on this calendar: their tasks change when it is edited.`}
+        {cal.projectCalendar && ' Tasks without people always follow the project calendar.'}
       </p>
       {cal.projectCalendar && builtIn.length > 0 && (
         <div className="cal-note warn" role="note">
           <p>
             <strong>
-              {builtIn.length === 1 ? '1 recurso no sigue' : `${builtIn.length} recursos no siguen`} este calendario
+              {builtIn.length === 1 ? '1 person does not follow' : `${builtIn.length} people do not follow`} this calendar
             </strong>{' '}
-            ({names(builtIn)}): usan la semana interna del motor, que no se puede editar. Las tareas con recursos se programan con el calendario del recurso,
-            así que lo que cambies aquí no las mueve.
+            ({names(builtIn)}): they use the engine's built-in week, which cannot be edited. Tasks with people are scheduled with the person's calendar,
+            so what you change here does not move them.
           </p>
           <button className="btn primary" onClick={() => onRebase(builtIn.map((r) => r.resourceUid!))}>
-            Basar {builtIn.length === 1 ? 'ese recurso' : `esos ${builtIn.length} recursos`} en «{cal.name}»
+            Base {builtIn.length === 1 ? 'that person' : `those ${builtIn.length} people`} on «{cal.name}»
           </button>
-          <span className="muted small"> Se puede deshacer. Sus excepciones (vacaciones) se conservan.</span>
+          <span className="muted small"> It can be undone. Their exceptions (time off) are kept.</span>
         </div>
       )}
       {lacking.length > 0 && (
         <div className="cal-note warn" role="note">
           <p>
             <strong>
-              {lacking.length === 1 ? '1 recurso trabaja' : `${lacking.length} recursos trabajan`}{' '}
-              {missing.length === 1 ? 'un feriado' : `${missing.length} feriados`} de este calendario
+              {lacking.length === 1 ? '1 person works' : `${lacking.length} people work`}{' '}
+              {missing.length === 1 ? 'a holiday' : `${missing.length} holidays`} of this calendar
             </strong>{' '}
-            ({names(lacking.map((x) => x.r))}): se basan en {theirBases.map((b) => `«${b}»`).join(', ')}, que no los tiene, y las tareas con recursos siguen el calendario
-            del recurso. Faltan: {missing.slice(0, 8).map((d) => formatDate(d)).join(', ')}
-            {missing.length > 8 ? ` y ${missing.length - 8} más` : ''}.
+            ({names(lacking.map((x) => x.r))}): they are based on {theirBases.map((b) => `«${b}»`).join(', ')}, which does not have them, and tasks with people follow the person's
+            calendar. Missing: {missing.slice(0, 8).map((d) => formatDate(d)).join(', ')}
+            {missing.length > 8 ? ` and ${missing.length - 8} more` : ''}.
           </p>
           <button className="btn primary" onClick={() => onRebase(lacking.map((x) => x.r.resourceUid!))}>
-            Basar {lacking.length === 1 ? 'ese recurso' : `esos ${lacking.length} recursos`} en «{cal.name}»
+            Base {lacking.length === 1 ? 'that person' : `those ${lacking.length} people`} on «{cal.name}»
           </button>
-          <span className="muted small"> Se puede deshacer. Sus excepciones (vacaciones) se conservan.</span>
+          <span className="muted small"> It can be undone. Their exceptions (time off) are kept.</span>
         </div>
       )}
       {cal.projectCalendar && others.length > lacking.length && (
         <p className="muted small">
-          Otros recursos usan su propio calendario base: {names(others.filter((r) => !lacking.some((x) => x.r === r)))}.
+          Other people use their own base calendar: {names(others.filter((r) => !lacking.some((x) => x.r === r)))}.
         </p>
       )}
     </section>
@@ -341,14 +362,14 @@ function MonthView({ cal, projectId: id, version, run, mutate }: Parameters<type
   return (
     <section className="cal-section">
       <div className="month-head">
-        <h3>Mes</h3>
-        <button className="btn icon" aria-label="Mes anterior" title="Mes anterior" onClick={() => shift(-1)}>‹</button>
+        <h3>Month</h3>
+        <button className="btn icon" aria-label="Previous month" title="Previous month" onClick={() => shift(-1)}>‹</button>
         <span className="month-title">{monthFmt.format(month)}</span>
-        <button className="btn icon" aria-label="Mes siguiente" title="Mes siguiente" onClick={() => shift(1)}>›</button>
-        <button className="btn" onClick={() => setMonth(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1))} title="Volver al mes actual.">Hoy</button>
-        <span className="muted small">Clic para elegir un día; clic en otro día (o Mayús+clic) para un rango.</span>
+        <button className="btn icon" aria-label="Next month" title="Next month" onClick={() => shift(1)}>›</button>
+        <button className="btn" onClick={() => setMonth(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1))} title="Back to the current month.">Today</button>
+        <span className="muted small">Click to pick a day; click another day (or Shift+click) for a range.</span>
       </div>
-      <div className="month-grid" role="grid" aria-label={`Días de ${monthFmt.format(month)}`}>
+      <div className="month-grid" role="grid" aria-label={`Days of ${monthFmt.format(month)}`}>
         {WEEK_ORDER.map((n) => (
           <div key={n} className="month-dow" role="columnheader">{SHORT[n]}</div>
         ))}
@@ -361,7 +382,7 @@ function MonthView({ cal, projectId: id, version, run, mutate }: Parameters<type
               role="gridcell"
               aria-selected={!!selected}
               className={`month-day${d.working ? ' on' : ' off'}${d.exception ? ' exc' : ''}${inMonth ? '' : ' other'}${selected ? ' sel' : ''}`}
-              title={`${formatDate(d.date)} · ${d.working ? d.hours.map((h) => `${h.start}–${h.end}`).join(', ') : 'No laborable'}${d.exception ? ' (excepción)' : ''}`}
+              title={`${formatDate(d.date)} · ${d.working ? d.hours.map((h) => `${h.start}–${h.end}`).join(', ') : 'Non-working'}${d.exception ? ' (exception)' : ''}`}
               onClick={(e) => click(d.date, e.shiftKey)}
             >
               <span>{new Date(d.date).getUTCDate()}</span>
@@ -371,14 +392,14 @@ function MonthView({ cal, projectId: id, version, run, mutate }: Parameters<type
         })}
       </div>
       <div className="legend month-legend">
-        <i className="lg cal-on" /> laborable <i className="lg cal-off" /> no laborable <i className="lg cal-exc" /> excepción
+        <i className="lg cal-on" /> working <i className="lg cal-off" /> non-working <i className="lg cal-exc" /> exception
       </div>
       {range && (
         <DayEditor
-          title={`Excepción ${formatDate(range.start)}${range.end > range.start ? ` → ${formatDate(range.end)}` : ''}`}
+          title={`Exception ${formatDate(range.start)}${range.end > range.start ? ` → ${formatDate(range.end)}` : ''}`}
           initialMode={firstDay?.working ? 'nonworking' : 'hours'}
           initialHours={firstDay?.hours.length ? firstDay.hours : DEFAULT_HOURS}
-          defaultLabel="Quitar excepción (volver a la semana laboral)"
+          defaultLabel="Remove the exception (back to the working week)"
           onCancel={() => setSel(null)}
           onApply={async (mode, hours) => {
             if (await mutate(() => api.setDays(id, cal.key, range.start, range.end, mode, hours))) setSel(null);
@@ -415,7 +436,7 @@ function DayEditor(props: {
       <h4>{props.title}</h4>
       {props.weekDays && (
         <fieldset className="day-picks">
-          <legend>Aplicar a</legend>
+          <legend>Apply to</legend>
           {WEEK_ORDER.map((n) => (
             <label key={n} className="day-pick">
               <input type="checkbox" checked={days.includes(n)} onChange={(e) => setDays(e.target.checked ? [...days, n] : days.filter((x) => x !== n))} />
@@ -425,31 +446,31 @@ function DayEditor(props: {
         </fieldset>
       )}
       <fieldset className="mode-picks">
-        <legend className="sr-only">Tipo de día</legend>
-        <label><input type="radio" name="mode" checked={mode === 'hours'} onChange={() => setMode('hours')} /> Laborable con horario</label>
-        <label><input type="radio" name="mode" checked={mode === 'nonworking'} onChange={() => setMode('nonworking')} /> No laborable</label>
+        <legend className="sr-only">Kind of day</legend>
+        <label><input type="radio" name="mode" checked={mode === 'hours'} onChange={() => setMode('hours')} /> Working, with hours</label>
+        <label><input type="radio" name="mode" checked={mode === 'nonworking'} onChange={() => setMode('nonworking')} /> Non-working</label>
         <label><input type="radio" name="mode" checked={mode === 'default'} onChange={() => setMode('default')} /> {props.defaultLabel}</label>
       </fieldset>
       {mode === 'hours' && (
         <div className="ranges">
           {hours.map((h, i) => (
             <div key={i} className="range-row">
-              <input type="time" value={h.start} aria-label={`Inicio del tramo ${i + 1}`} onChange={(e) => setRange(i, 'start', e.target.value)} required />
+              <input type="time" value={h.start} aria-label={`Start of period ${i + 1}`} onChange={(e) => setRange(i, 'start', e.target.value)} required />
               <span>–</span>
-              <input type="time" value={h.end} aria-label={`Fin del tramo ${i + 1}`} onChange={(e) => setRange(i, 'end', e.target.value)} required />
+              <input type="time" value={h.end} aria-label={`End of period ${i + 1}`} onChange={(e) => setRange(i, 'end', e.target.value)} required />
               {hours.length > 1 && (
-                <button type="button" className="btn icon" aria-label={`Quitar tramo ${i + 1}`} onClick={() => setHours(hours.filter((_, j) => j !== i))}>×</button>
+                <button type="button" className="btn icon" aria-label={`Remove period ${i + 1}`} onClick={() => setHours(hours.filter((_, j) => j !== i))}>×</button>
               )}
             </div>
           ))}
           {hours.length < 5 && (
-            <button type="button" className="btn" onClick={() => setHours([...hours, { start: '18:00', end: '20:00' }])}>+ Tramo</button>
+            <button type="button" className="btn" onClick={() => setHours([...hours, { start: '18:00', end: '20:00' }])}>+ Period</button>
           )}
         </div>
       )}
       <div className="dialog-actions">
-        <button type="button" className="btn" onClick={props.onCancel}>Cancelar</button>
-        <button type="submit" className="btn primary" disabled={!!props.weekDays && days.length === 0}>Aplicar</button>
+        <button type="button" className="btn" onClick={props.onCancel}>Cancel</button>
+        <button type="submit" className="btn primary" disabled={!!props.weekDays && days.length === 0}>Apply</button>
       </div>
     </form>
   );
@@ -468,23 +489,23 @@ function NewCalendarDialog(props: { bases: Calendar[]; onCreate: (name: string, 
           if (name.trim()) props.onCreate(name.trim(), copyFrom);
         }}
       >
-        <h2 id="newcal-title">Nuevo calendario base</h2>
+        <h2 id="newcal-title">New base calendar</h2>
         <label>
-          Nombre
+          Name
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <label>
-          Partir de
+          Start from
           <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
-            <option value="">Semana estándar del motor</option>
+            <option value="">The engine's standard week</option>
             {props.bases.map((b) => (
-              <option key={b.key} value={b.key}>Copia de {b.name}</option>
+              <option key={b.key} value={b.key}>Copy of {b.name}</option>
             ))}
           </select>
         </label>
         <div className="dialog-actions">
-          <button type="button" className="btn" onClick={props.onCancel}>Cancelar</button>
-          <button type="submit" className="btn primary" disabled={!name.trim()}>Crear</button>
+          <button type="button" className="btn" onClick={props.onCancel}>Cancel</button>
+          <button type="submit" className="btn primary" disabled={!name.trim()}>Create</button>
         </div>
       </form>
     </div>

@@ -21,10 +21,10 @@ interface Props {
 
 export type Status = 'good' | 'warning' | 'critical' | 'neutral';
 const STATUS_ICON: Record<Status, IconName | null> = { good: 'check', warning: 'alert', critical: 'alert', neutral: null };
-const STATUS_TEXT: Record<Status, string> = { good: 'En plazo', warning: 'Algo retrasado', critical: 'Retrasado', neutral: '' };
+const STATUS_TEXT: Record<Status, string> = { good: 'On time', warning: 'A bit late', critical: 'Late', neutral: '' };
 const pct = (v: number) => `${Math.round(v * 100)} %`;
 const days = (ms: number) => Math.round(ms / DAY);
-const signedDays = (d: number) => (d === 0 ? 'sin desvío' : `${d > 0 ? '+' : ''}${d} d`);
+const signedDays = (d: number) => (d === 0 ? 'no slip' : `${d > 0 ? '+' : ''}${d} d`);
 
 /** A task's expected share at {@code at}: linear in time between its dates (baseline when it has one). */
 function expected(t: Task, at: number) {
@@ -75,8 +75,8 @@ export function TrackingView({ snapshot, version, run, mutate, onOpenTask, onJir
   return (
     <div className="tracking scroll">
       <div className="toolbar tracking-bar">
-        <label className="inline-field" title="El día al que se refiere el seguimiento («a fecha de…»). Lo que debería estar hecho y lo que está vencido se mide hasta esta fecha. Normalmente es hoy o el último día con avance registrado.">
-          <span>Fecha de estado</span>
+        <label className="inline-field" title="The day tracking refers to («as of…»). What should be done and what is overdue are measured up to this date. Usually today or the last day with progress recorded.">
+          <span>Status date</span>
           <input
             type="date"
             value={toInputDate(status)}
@@ -88,49 +88,49 @@ export function TrackingView({ snapshot, version, run, mutate, onOpenTask, onJir
           />
         </label>
         <span className="muted small">
-          Todo se calcula a esta fecha. {useWork ? 'El avance se pondera por trabajo (horas).' : 'El plan no tiene trabajo asignado: el avance se pondera por duración.'}
+          Everything is worked out as of this date. {useWork ? 'Progress is weighted by work (hours).' : 'The plan has no work assigned: progress is weighted by duration.'}
         </span>
         {onJiraRefresh && (
           <button
             className="btn tracking-jira"
             onClick={onJiraRefresh}
-            title="Trae de Jira el estado y las horas cargadas de las incidencias que están en el plan y actualiza el avance de sus tareas. Muestra antes lo que va a cambiar. Solo lee de Jira."
+            title="Brings from Jira the status and logged hours of the issues in the plan and updates their tasks' progress. It shows what will change first. Only reads from Jira."
           >
-            <Icon name="refresh" size={14} /> Actualizar desde Jira…
+            <Icon name="refresh" size={14} /> Update from Jira…
           </button>
         )}
       </div>
 
       <section className="tiles" aria-label="Indicadores">
         <Tile
-          label="Avance real"
-          help="Cuánto del proyecto está hecho, según el % completado de cada tarea, pesado por sus horas. «Esperado» es cuánto debería estar hecho a la fecha de estado según el plan."
-          value={pct(actual)} sub={`Esperado a la fecha: ${pct(plannedToDate)}${hasBaseline ? ' (línea base)' : ''}`} />
+          label="Actual progress"
+          help="How much of the plan is done, from each task's % complete weighted by its hours. «Expected» is how much should be done by the status date according to the plan."
+          value={pct(actual)} sub={`Expected by now: ${pct(plannedToDate)}${hasBaseline ? ' (baseline)' : ''}`} />
         <Tile
-          label="Índice de plazo"
-          help={'Avance real dividido por el esperado a la fecha.\n1,00 = al día · menos de 1 = atrasado (0,80 = se hizo el 80 % de lo previsto) · más de 1 = adelantado.'}
+          label="Schedule index"
+          help={'Actual progress divided by the expected progress to date.\n1.00 = on track · under 1 = behind (0.80 = 80 % of what was planned is done) · over 1 = ahead.'}
           value={index == null ? '—' : index.toFixed(2)}
           status={indexStatus}
-          sub={index == null ? 'Aún no debería haber avance' : `Real ÷ esperado${data?.spi != null ? ` · SPI por costo ${data.spi.toFixed(2)}` : ''}`}
+          sub={index == null ? 'No progress expected yet' : `Actual ÷ expected${data?.spi != null ? ` · cost SPI ${data.spi.toFixed(2)}` : ''}`}
         />
         <Tile
-          label="Fin previsto"
-          help="Fecha en que terminará el proyecto según el plan actual, comparada con la de la línea base (el plan aprobado)."
+          label="Expected finish"
+          help="The date the plan will finish according to the current plan, compared with the baseline's (the approved plan)."
           value={formatDate(p.finish)}
           status={finishSlip == null ? 'neutral' : finishSlip <= 0 ? 'good' : finishSlip <= 5 ? 'warning' : 'critical'}
-          statusText={finishSlip == null ? undefined : finishSlip <= 0 ? 'En fecha' : `${finishSlip} d tarde`}
-          sub={baselineFinish ? `Línea base: ${formatDate(baselineFinish)} · ${signedDays(finishSlip!)}` : 'Sin línea base para comparar'}
+          statusText={finishSlip == null ? undefined : finishSlip <= 0 ? 'On time' : `${finishSlip} d late`}
+          sub={baselineFinish ? `Baseline: ${formatDate(baselineFinish)} · ${signedDays(finishSlip!)}` : 'No baseline to compare with'}
         />
         <Tile
-          label="Vencidas sin terminar"
-          help="Tareas cuyo fin ya pasó (antes de la fecha de estado) y que no están al 100 %. Pueden estar atrasadas o tener el avance sin actualizar."
+          label="Overdue, not done"
+          help="Tasks whose finish has passed (before the status date) and are not at 100 %. They may be late or have their progress out of date."
           value={String(overdue.length)}
           status={overdue.length ? 'critical' : 'good'}
-          statusText={overdue.length ? 'Revisar' : 'Ninguna'}
-          sub={`${lateStart.length} deberían haber empezado`}
+          statusText={overdue.length ? 'Review' : 'None'}
+          sub={`${lateStart.length} should have started`}
         />
-        <Tile label="Trabajo" help="Horas ya trabajadas (según el avance registrado) frente al total de horas del plan." value={data ? hours(data.actualWork) : '—'} sub={data ? `de ${hours(data.totalWork)} planificadas` : ''} />
-        {data?.cpi != null && <Tile label="Índice de costo (CPI)" help={'Valor del trabajo hecho dividido por lo que costó.\n1,00 = según presupuesto · menos de 1 = gastando más de lo previsto.'} value={data.cpi.toFixed(2)} sub="Valor ganado ÷ costo real" />}
+        <Tile label="Work" help="Hours already worked (from the recorded progress) against the plan's total hours." value={data ? hours(data.actualWork) : '—'} sub={data ? `of ${hours(data.totalWork)} planned` : ''} />
+        {data?.cpi != null && <Tile label="Cost index (CPI)" help={'Value of the work done divided by what it cost.\n1.00 = on budget · under 1 = spending more than planned.'} value={data.cpi.toFixed(2)} sub="Earned value ÷ actual cost" />}
       </section>
 
       {data && useWork && <SCurve data={data} />}
@@ -138,10 +138,10 @@ export function TrackingView({ snapshot, version, run, mutate, onOpenTask, onJir
       <Phases snapshot={snapshot} status={status} weight={weight} onOpenTask={onOpenTask} />
 
       <div className="tracking-lists">
-        <TaskList title="Vencidas sin terminar" empty="Nada vencido a la fecha de estado." tasks={overdue} date={(t) => t.finish} dateLabel="Fin" onOpen={onOpenTask} status={status} />
-        <TaskList title="Deberían haber empezado" empty="Todo lo previsto ya empezó." tasks={lateStart} date={(t) => t.start} dateLabel="Inicio" onOpen={onOpenTask} status={status} />
-        <TaskList title="Próximas 2 semanas" empty="Nada empieza ni termina en las próximas 2 semanas." tasks={soon} date={(t) => t.start} dateLabel="Inicio" onOpen={onOpenTask} status={status} />
-        <TaskList title="Próximos hitos" empty="No quedan hitos pendientes." tasks={milestones} date={(t) => t.finish} dateLabel="Fecha" onOpen={onOpenTask} status={status} milestones />
+        <TaskList title="Overdue, not done" empty="Nothing overdue as of the status date." tasks={overdue} date={(t) => t.finish} dateLabel="Finish" onOpen={onOpenTask} status={status} />
+        <TaskList title="Should have started" empty="Everything planned has started." tasks={lateStart} date={(t) => t.start} dateLabel="Start" onOpen={onOpenTask} status={status} />
+        <TaskList title="Next 2 weeks" empty="Nothing starts or finishes in the next 2 weeks." tasks={soon} date={(t) => t.start} dateLabel="Start" onOpen={onOpenTask} status={status} />
+        <TaskList title="Next milestones" empty="No milestones left." tasks={milestones} date={(t) => t.finish} dateLabel="Date" onOpen={onOpenTask} status={status} milestones />
       </div>
     </div>
   );
@@ -165,9 +165,9 @@ export function Tile(props: { label: string; help?: string; value: string; sub?:
 }
 
 const SERIES = [
-  { key: 'planned', label: 'Plan actual', cls: 's1' },
-  { key: 'baseline', label: 'Línea base', cls: 's2' },
-  { key: 'actual', label: 'Real', cls: 's3' },
+  { key: 'planned', label: 'Current plan', cls: 's1' },
+  { key: 'baseline', label: 'Baseline', cls: 's2' },
+  { key: 'actual', label: 'Actual', cls: 's3' },
 ] as const;
 
 /** Cumulative work as % of the plan's total: the classic S curve. One axis, three series. */
@@ -209,15 +209,15 @@ function SCurve({ data }: { data: Tracking }) {
     }
     return out;
   }, [t0, t1]);
-  const fmtM = new Intl.DateTimeFormat('es', { timeZone: 'UTC', month: 'short', year: '2-digit' });
+  const fmtM = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short', year: '2-digit' });
 
   const ends: { cls: string; label: string; y: number }[] = [];
   const endY = (key: 'planned' | 'baseline' | 'actual', p: (typeof pts)[number] | undefined) =>
     p && p[key] != null ? yOf(p[key]!, key === 'baseline' ? data.baselineWork : totalRef) : null;
   const yp = endY('planned', pts[pts.length - 1]);
-  if (yp != null) ends.push({ cls: 's1', label: 'Plan actual', y: yp });
+  if (yp != null) ends.push({ cls: 's1', label: 'Current plan', y: yp });
   const yb = hasBaseline ? endY('baseline', pts[pts.length - 1]) : null;
-  if (yb != null) ends.push({ cls: 's2', label: 'Línea base', y: yb + (yp != null && Math.abs(yb - yp) < 12 ? 12 : 0) });
+  if (yb != null) ends.push({ cls: 's2', label: 'Baseline', y: yb + (yp != null && Math.abs(yb - yp) < 12 ? 12 : 0) });
 
   const onMove = (e: React.PointerEvent) => {
     const r = box.current?.getBoundingClientRect();
@@ -232,8 +232,8 @@ function SCurve({ data }: { data: Tracking }) {
   return (
     <section className="tracking-card">
       <header className="card-head">
-        <h3 className="help-label" title={'Horas de trabajo acumuladas a lo largo del tiempo: cómo debería avanzar el proyecto y cómo avanza.\nSi la línea «Real» queda por debajo de la del plan en la fecha de estado, el proyecto va atrasado.'}>
-          Curva S · trabajo acumulado
+        <h3 className="help-label" title={'Hours of work accumulated over time: how the plan should progress and how it does.\nIf the «Actual» line is below the plan\'s at the status date, the plan is behind.'}>
+          S-curve · accumulated work
         </h3>
         <div className="legend" aria-label="Leyenda">
           {SERIES.filter((s) => s.key !== 'baseline' || hasBaseline).map((s) => (
@@ -242,25 +242,25 @@ function SCurve({ data }: { data: Tracking }) {
             </span>
           ))}
           <span>
-            <i className="key status" /> Fecha de estado
+            <i className="key status" /> Status date
           </span>
         </div>
         <button className="btn ghost" onClick={() => setTable(!table)} aria-expanded={table}>
-          {table ? 'Ver gráfico' : 'Ver tabla'}
+          {table ? 'Show chart' : 'Show table'}
         </button>
       </header>
       {data.baselineEstimated && hasBaseline && (
-        <p className="muted small">La línea base de este archivo tiene fechas pero no trabajo por periodo: su curva se estima repartiendo el trabajo de cada tarea entre sus fechas de línea base.</p>
+        <p className="muted small">This file's baseline has dates but no work per period: its curve is estimated by spreading each task's work across its baseline dates.</p>
       )}
       {table ? (
         <div className="curve-table scroll">
           <table>
             <thead>
               <tr>
-                <th>Hasta</th>
-                <th>Plan actual</th>
-                {hasBaseline && <th>Línea base</th>}
-                <th>Real</th>
+                <th>Up to</th>
+                <th>Current plan</th>
+                {hasBaseline && <th>Baseline</th>}
+                <th>Actual</th>
               </tr>
             </thead>
             <tbody>
@@ -277,7 +277,7 @@ function SCurve({ data }: { data: Tracking }) {
         </div>
       ) : (
         <div className="curve-wrap">
-          <svg ref={box} viewBox={`0 0 ${W} ${H}`} className="curve" role="img" aria-label="Curva S de trabajo acumulado" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+          <svg ref={box} viewBox={`0 0 ${W} ${H}`} className="curve" role="img" aria-label="S-curve of accumulated work" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
             {[0, 0.25, 0.5, 0.75, 1].map((v) => (
               <g key={v}>
                 <line className="grid" x1={L} x2={W - R} y1={yOf(v, 1)} y2={yOf(v, 1)} />
@@ -307,10 +307,10 @@ function SCurve({ data }: { data: Tracking }) {
           </svg>
           {h && (
             <div className="curve-tip" style={{ left: `${(x(h.date) / W) * 100}%` }} role="status">
-              <strong>Hasta el {formatDate(h.date)}</strong>
-              <span><i className="key s1" /> Plan actual {pct(share('planned', h.planned))} · {hours(h.planned)}</span>
-              {hasBaseline && <span><i className="key s2" /> Línea base {pct(share('baseline', h.baseline))}</span>}
-              {h.actual != null && <span><i className="key s3" /> Real {pct(share('actual', h.actual))} · {hours(h.actual)}</span>}
+              <strong>Up to {formatDate(h.date)}</strong>
+              <span><i className="key s1" /> Current plan {pct(share('planned', h.planned))} · {hours(h.planned)}</span>
+              {hasBaseline && <span><i className="key s2" /> Baseline {pct(share('baseline', h.baseline))}</span>}
+              {h.actual != null && <span><i className="key s3" /> Actual {pct(share('actual', h.actual))} · {hours(h.actual)}</span>}
             </div>
           )}
         </div>
@@ -332,19 +332,19 @@ function Phases({ snapshot, status, weight, onOpenTask }: { snapshot: Snapshot; 
   return (
     <section className="tracking-card">
       <header className="card-head">
-        <h3 className="help-label" title="Cada fase (tarea resumen de primer nivel) con su avance real y una marca en lo que debería llevar hecho a la fecha de estado. Desvío: días que su fin se aparta de la línea base.">Avance por fase</h3>
+        <h3 className="help-label" title="Each phase (top-level summary task) with its actual progress and a mark at what it should have done by the status date. Slip: days its finish is off the baseline.">Progress by phase</h3>
         <div className="legend">
-          <span><i className="key s3" /> Real</span>
-          <span><i className="key tick-key" /> Esperado a la fecha</span>
+          <span><i className="key s3" /> Actual</span>
+          <span><i className="key tick-key" /> Expected by now</span>
         </div>
       </header>
       <table className="phase-table">
         <thead>
           <tr>
-            <th>Fase</th>
-            <th className="bar-col">Avance</th>
-            <th>Fin</th>
-            <th>Desvío</th>
+            <th>Phase</th>
+            <th className="bar-col">Progress</th>
+            <th>Finish</th>
+            <th>Slip</th>
           </tr>
         </thead>
         <tbody>
@@ -370,7 +370,7 @@ function Phases({ snapshot, status, weight, onOpenTask }: { snapshot: Snapshot; 
                     {pct(real)} <span className="muted">/ {pct(exp)}</span>
                     {st !== 'good' && (
                       <span className={`status-chip ${st}`}>
-                        <Icon name="alert" size={12} /> {st === 'critical' ? 'Retrasada' : 'Algo retrasada'}
+                        <Icon name="alert" size={12} /> {st === 'critical' ? 'Late' : 'A bit late'}
                       </span>
                     )}
                   </span>
@@ -414,13 +414,13 @@ function TaskList(props: {
             const late = !props.milestones && props.date(t) < props.status ? days(props.status - props.date(t)) : null;
             return (
               <li key={t.uid}>
-                <button className="task-link" onClick={() => props.onOpen(t.uid)} title="Abrir esta tarea en la vista Proyecto">
+                <button className="task-link" onClick={() => props.onOpen(t.uid)} title="Open this task in the Project view">
                   <span className="task-id">{t.id}</span>
                   <span className="task-name">{t.name}</span>
                   <span className="task-meta">
                     {props.dateLabel} {formatDate(props.date(t))}
-                    {late ? ` · hace ${late} d` : ''}
-                    {slip ? ` · ${signedDays(slip)} vs LB` : ''}
+                    {late ? ` · ${late} d ago` : ''}
+                    {slip ? ` · ${signedDays(slip)} vs baseline` : ''}
                     {!props.milestones && t.percentComplete > 0 ? ` · ${pct(t.percentComplete)}` : ''}
                     {t.resourceNames ? ` · ${t.resourceNames}` : ''}
                   </span>
@@ -432,7 +432,7 @@ function TaskList(props: {
       )}
       {props.tasks.length > 8 && (
         <button className="btn ghost" onClick={() => setAll(!all)}>
-          {all ? 'Ver menos' : `Ver las ${props.tasks.length}`}
+          {all ? 'Show fewer' : `Show all ${props.tasks.length}`}
         </button>
       )}
     </section>

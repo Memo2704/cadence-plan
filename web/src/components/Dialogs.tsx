@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Link, ProjectChanges, ProjectInfo, Resource, ResourceChange, Snapshot, Task } from '../api';
+import type { AssignMode, Link, ProjectChanges, ProjectInfo, Resource, ResourceChange, Snapshot, Task } from '../api';
 import { percent, toInputDate, withDay } from '../time';
 
 /** Shared modal frame: Escape and clicking outside cancel. */
@@ -31,7 +31,7 @@ export function Actions(props: { onCancel: () => void; submit: string; disabled?
     <div className="dialog-actions">
       {props.extra}
       <span className="spacer" />
-      <button type="button" className="btn" onClick={props.onCancel}>Cancelar</button>
+      <button type="button" className="btn" onClick={props.onCancel}>Cancel</button>
       <button type="submit" className={`btn ${props.danger ? 'danger' : 'primary'}`} disabled={props.disabled}>{props.submit}</button>
     </div>
   );
@@ -55,31 +55,31 @@ export function ProjectInfoDialog(props: { project: ProjectInfo; onSave: (change
     props.onSave(changes);
   };
   return (
-    <Modal title="Información del proyecto" onCancel={props.onCancel} onSubmit={submit}>
+    <Modal title="Project information" onCancel={props.onCancel} onSubmit={submit}>
       <label>
-        Nombre
+        Name
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} required />
       </label>
       <div className="field-row">
         <label>
-          Inicio
+          Start
           <input type="date" value={start} onChange={(e) => setStart(e.target.value)} required />
         </label>
-        <label title="El día al que se refiere el seguimiento: el avance esperado y las tareas vencidas se miden hasta esta fecha. Vacío = hoy.">
-          <span className="help-label">Fecha de estado</span>
+        <label title="The day tracking refers to: expected progress and overdue tasks are measured up to this date. Empty = today.">
+          <span className="help-label">Status date</span>
           <input type="date" value={statusDate} onChange={(e) => setStatusDate(e.target.value)} />
         </label>
       </div>
-      <p className="muted small">Al cambiar el inicio, el motor reprograma todas las tareas que no tienen restricciones propias.</p>
+      <p className="muted small">Changing the start reschedules every task without constraints of its own.</p>
       <label>
-        Responsable
+        Manager
         <input value={manager} onChange={(e) => setManager(e.target.value)} />
       </label>
       <label>
-        Notas
+        Notes
         <textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </label>
-      <Actions onCancel={props.onCancel} submit="Aplicar" />
+      <Actions onCancel={props.onCancel} submit="Apply" />
     </Modal>
   );
 }
@@ -132,18 +132,18 @@ export function AssignDialog(props: {
   const set = (r: Resource, change: Partial<Pick>) => setPicks({ ...picks, [r.uid]: { ...picks[r.uid], ...change } });
 
   return (
-    <Modal title={`Recursos de «${task.name}»`} onCancel={props.onCancel} onSubmit={() => props.onSave(text)} wide>
+    <Modal title={`People on «${task.name}»`} onCancel={props.onCancel} onSubmit={() => props.onSave(text)} wide>
       {snapshot.resources.length > 6 && (
-        <input type="search" className="search" placeholder="Filtrar recursos…" aria-label="Filtrar recursos" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input type="search" className="search" placeholder="Filter people…" aria-label="Filter people" value={filter} onChange={(e) => setFilter(e.target.value)} />
       )}
-      <div className="assign-list" role="group" aria-label="Recursos">
-        {snapshot.resources.length === 0 && <p className="muted">El proyecto no tiene recursos todavía. Añade uno abajo.</p>}
+      <div className="assign-list" role="group" aria-label="People">
+        {snapshot.resources.length === 0 && <p className="muted">The plan has no people yet. Add one below.</p>}
         {shown.map((r) => (
           <div key={r.uid} className={`assign-row${picks[r.uid]?.checked ? ' on' : ''}`}>
             <label className="assign-name">
               <input type="checkbox" checked={!!picks[r.uid]?.checked} onChange={(e) => set(r, { checked: e.target.checked })} />
               <span className="ellipsis" title={r.name}>{r.name}</span>
-              <span className="muted small">{r.type === 'material' ? 'material' : `máx. ${percent(r.maxUnits)}`}</span>
+              <span className="muted small">{r.type === 'material' ? 'material' : `max. ${percent(r.maxUnits)}`}</span>
             </label>
             {r.type === 'work' && (
               <label className="assign-units">
@@ -154,8 +154,8 @@ export function AssignDialog(props: {
                   step={1}
                   value={picks[r.uid]?.units ?? '100'}
                   disabled={!picks[r.uid]?.checked}
-                  aria-label={`Unidades de ${r.name} (%)`}
-                  title="Dedicación a esta tarea: 100 % = jornada completa, 50 % = media jornada."
+                  aria-label={`${r.name}'s units (%)`}
+                  title="Time on this task: 100 % = full time, 50 % = half time."
 
                   onChange={(e) => set(r, { units: e.target.value })}
                 />
@@ -166,7 +166,7 @@ export function AssignDialog(props: {
         ))}
       </div>
       <div className="field-row">
-        <input placeholder="Nuevo recurso…" aria-label="Nombre del nuevo recurso" value={newName} onChange={(e) => setNewName(e.target.value)} />
+        <input placeholder="New person…" aria-label="New person's name" value={newName} onChange={(e) => setNewName(e.target.value)} />
         <button
           type="button"
           className="btn"
@@ -176,14 +176,14 @@ export function AssignDialog(props: {
             setNewName('');
           }}
         >
-          + Añadir al proyecto
+          + Add to the plan
         </button>
       </div>
       <p className="muted small">
-        El motor recibe: <code>{text || '(sin recursos)'}</code>. En tareas con esfuerzo fijo el trabajo total se mantiene: añadir recursos acorta la duración y quitarlos la vuelve a alargar.
+        The engine gets: <code>{text || '(no people)'}</code>. On effort-driven tasks the total work stays the same: adding people shortens the duration and removing them lengthens it again.
       </p>
-      {risky.length > 0 && <p className="warn-text">Los nombres con «;» o corchetes ({risky.map((r) => r.name).join(', ')}) pueden confundir al motor.</p>}
-      <Actions onCancel={props.onCancel} submit="Asignar" />
+      {risky.length > 0 && <p className="warn-text">Names with «;» or brackets ({risky.map((r) => r.name).join(', ')}) can confuse the engine.</p>}
+      <Actions onCancel={props.onCancel} submit="Assign" />
     </Modal>
   );
 }
@@ -200,31 +200,31 @@ export function LinkDialog(props: {
   const [type, setType] = useState<Link['type']>(props.link.type);
   const [lag, setLag] = useState(props.link.lagText ?? '');
   return (
-    <Modal title="Vínculo" onCancel={props.onCancel} onSubmit={() => props.onSave(type, lag.trim())}>
+    <Modal title="Link" onCancel={props.onCancel} onSubmit={() => props.onSave(type, lag.trim())}>
       <p>
         <strong>{props.predecessor.id}. {props.predecessor.name}</strong> → <strong>{props.successor.id}. {props.successor.name}</strong>
       </p>
       <div className="field-row">
         <label>
-          Tipo
+          Type
           <select value={type} onChange={(e) => setType(e.target.value as Link['type'])}>
-            <option value="FS">Fin → Comienzo (FC)</option>
-            <option value="SS">Comienzo → Comienzo (CC)</option>
-            <option value="FF">Fin → Fin (FF)</option>
-            <option value="SF">Comienzo → Fin (CF)</option>
+            <option value="FS">Finish → Start (FS)</option>
+            <option value="SS">Start → Start (SS)</option>
+            <option value="FF">Finish → Finish (FF)</option>
+            <option value="SF">Start → Finish (SF)</option>
           </select>
         </label>
         <label>
-          Demora
+          Lag
           <input value={lag} placeholder="0" onChange={(e) => setLag(e.target.value)} aria-describedby="lag-help" />
         </label>
       </div>
-      <p id="lag-help" className="muted small">Formato del motor: «2d», «-1d» (adelanto), «4h», «3ed» (días transcurridos).</p>
+      <p id="lag-help" className="muted small">Engine format: «2d», «-1d» (lead), «4h», «3ed» (elapsed days).</p>
       <Actions
         onCancel={props.onCancel}
-        submit="Guardar"
+        submit="Save"
         extra={
-          <button type="button" className="btn danger" onClick={props.onDelete}>Eliminar vínculo</button>
+          <button type="button" className="btn danger" onClick={props.onDelete}>Delete link</button>
         }
       />
     </Modal>
@@ -234,13 +234,13 @@ export function LinkDialog(props: {
 /** "Save changes?" before closing a project with unsaved work. */
 export function ConfirmCloseDialog(props: { name: string; onSave: () => void; onDiscard: () => void; onCancel: () => void }) {
   return (
-    <Modal title="Cambios sin guardar" onCancel={props.onCancel} onSubmit={props.onSave}>
-      <p>¿Guardar los cambios de «{props.name}» antes de cerrarlo?</p>
+    <Modal title="Unsaved changes" onCancel={props.onCancel} onSubmit={props.onSave}>
+      <p>Save the changes to «{props.name}» before closing it?</p>
       <Actions
         onCancel={props.onCancel}
-        submit="Guardar y cerrar"
+        submit="Save and close"
         extra={
-          <button type="button" className="btn danger" onClick={props.onDiscard}>Cerrar sin guardar</button>
+          <button type="button" className="btn danger" onClick={props.onDiscard}>Close without saving</button>
         }
       />
     </Modal>
@@ -279,16 +279,16 @@ export function ScenarioDialog(props: {
     }];
   });
   return (
-    <Modal title="Nuevo escenario" wide onCancel={props.onCancel} onSubmit={() => props.onCreate({ name: name.trim(), changes, level })}>
+    <Modal title="New scenario" wide onCancel={props.onCancel} onSubmit={() => props.onCreate({ name: name.trim(), changes, level })}>
       <p className="muted small">
-        Se crea una copia del plan; el plan original no cambia. Después puedes compararlos y, si te sirve, adoptar el escenario como plan.
+        A copy of the plan is made; the original plan does not change. Then you can compare them and, if it helps, adopt the scenario as the plan.
       </p>
       <label>
-        Nombre del escenario
+        Scenario name
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} required />
       </label>
       {work.length > 0 ? (
-        <div className="assign-list" role="group" aria-label="Recursos en el escenario">
+        <div className="assign-list" role="group" aria-label="People in the scenario">
           {work.map((r) => (
             <div key={r.uid} className={`assign-row${rows[r.uid].action !== 'keep' ? ' removed' : ''}`}>
               <span className="assign-name">
@@ -302,34 +302,34 @@ export function ScenarioDialog(props: {
                   step={1}
                   value={rows[r.uid].units}
                   disabled={rows[r.uid].action !== 'keep'}
-                  aria-label={`Capacidad de ${r.name} (%)`}
-                  title="Capacidad del recurso en el escenario: 100 % = una persona a jornada completa, 200 % = dos personas."
+                  aria-label={`${r.name}'s capacity (%)`}
+                  title="The person's capacity in the scenario: 100 % = one person full time, 200 % = two people."
 
                   onChange={(e) => set(r.uid, { units: e.target.value })}
                 />
                 %
               </label>
-              <select value={rows[r.uid].action} onChange={(e) => set(r.uid, { action: e.target.value as ResAction })} aria-label={`Qué pasa con ${r.name}`}>
-                <option value="keep">Se queda</option>
+              <select value={rows[r.uid].action} onChange={(e) => set(r.uid, { action: e.target.value as ResAction })} aria-label={`What happens to ${r.name}`}>
+                <option value="keep">Stays</option>
                 {work.filter((o) => o.uid !== r.uid && rows[o.uid].action === 'keep').map((o) => (
-                  <option key={o.uid} value={`to:${o.uid}`}>Sale: sus tareas pasan a {o.name}</option>
+                  <option key={o.uid} value={`to:${o.uid}`}>Leaves: their tasks go to {o.name}</option>
                 ))}
-                <option value="remove">Sale: sus tareas quedan sin recurso</option>
+                <option value="remove">Leaves: their tasks are left with no one</option>
               </select>
             </div>
           ))}
         </div>
       ) : (
-        <p className="muted">El plan no tiene recursos de trabajo; el escenario será una copia exacta.</p>
+        <p className="muted">The plan has no people; the scenario will be an exact copy.</p>
       )}
-      <label className="check-row" title="Retrasa las tareas que hagan falta para que ningún recurso tenga más trabajo que horas disponibles. Así ves el fin realista del escenario.">
+      <label className="check-row" title="Delays the tasks needed so that nobody has more work than available hours. This shows the scenario's realistic finish.">
         <input type="checkbox" checked={level} onChange={(e) => setLevel(e.target.checked)} />
-        Redistribuir automáticamente para que nadie quede sobreasignado
+        Level automatically so nobody is overallocated
       </label>
       <p className="muted small">
-        {changes.length === 0 ? 'Sin cambios de recursos: una copia para probar cambios a mano.' : `${changes.length} cambio${changes.length > 1 ? 's' : ''} de recursos.`}
+        {changes.length === 0 ? 'No changes in people: a copy to try changes by hand.' : `${changes.length} ${changes.length > 1 ? 'changes' : 'change'} in people.`}
       </p>
-      <Actions onCancel={props.onCancel} submit="Crear escenario" disabled={!name.trim()} />
+      <Actions onCancel={props.onCancel} submit="Create scenario" disabled={!name.trim()} />
     </Modal>
   );
 }
@@ -337,22 +337,181 @@ export function ScenarioDialog(props: {
 /** Adopting a scenario replaces the plan it was copied from. */
 export function DiscardScenarioDialog(props: { scenario: string; base: string; onDiscard: () => void; onCancel: () => void }) {
   return (
-    <Modal title="Descartar escenario" onCancel={props.onCancel} onSubmit={props.onDiscard}>
-      <p>Se cierra «{props.scenario}» sin guardar y vuelves a «{props.base}», que no cambió.</p>
-      <p className="muted small">Los cambios hechos en el escenario se pierden.</p>
-      <Actions onCancel={props.onCancel} submit="Descartar" danger />
+    <Modal title="Discard scenario" onCancel={props.onCancel} onSubmit={props.onDiscard}>
+      <p>«{props.scenario}» closes without saving and you go back to «{props.base}», which did not change.</p>
+      <p className="muted small">The changes made in the scenario are lost.</p>
+      <Actions onCancel={props.onCancel} submit="Discard" danger />
     </Modal>
   );
 }
 
 export function AdoptDialog(props: { scenario: string; base: string; onAdopt: () => void; onCancel: () => void }) {
   return (
-    <Modal title="Adoptar escenario" onCancel={props.onCancel} onSubmit={props.onAdopt}>
+    <Modal title="Adopt scenario" onCancel={props.onCancel} onSubmit={props.onAdopt}>
       <p>
-        «{props.scenario}» pasa a ser el plan «{props.base}»: toma su nombre y su archivo, y el plan anterior se cierra sin guardar sus cambios.
+        «{props.scenario}» becomes the plan «{props.base}»: it takes its name and file, and the previous plan closes without saving its changes.
       </p>
-      <p className="muted small">El archivo no se escribe hasta que guardes. Si te arrepientes, cierra sin guardar y vuelve a abrir el archivo.</p>
+      <p className="muted small">The file is not written until you save. If you change your mind, close without saving and open the file again.</p>
       <Actions onCancel={props.onCancel} submit="Adoptar como plan" />
+    </Modal>
+  );
+}
+
+/** The tasks a person is on, in plan order. */
+function tasksOf(snapshot: Snapshot, resourceUid: number) {
+  const on = new Set(snapshot.assignments.filter((a) => a.resourceUid === resourceUid).map((a) => a.taskUid));
+  return snapshot.tasks.filter((t) => on.has(t.uid));
+}
+
+/**
+ * Deleting a person (D-45): says which tasks they are on and whether those lose them or go to
+ * someone else. Tasks that share their work keep it either way (D-41). One undo step.
+ */
+export function DeletePersonDialog(props: { person: Resource; snapshot: Snapshot; onDelete: (reassignTo: number | null) => void; onCancel: () => void }) {
+  const { person, snapshot } = props;
+  const tasks = useMemo(() => tasksOf(snapshot, person.uid), [snapshot, person.uid]);
+  const open = tasks.filter((t) => t.percentComplete < 1);
+  const others = snapshot.resources.filter((r) => r.uid !== person.uid && r.type === person.type);
+  const [reassign, setReassign] = useState(false);
+  const [to, setTo] = useState<number | null>(others[0]?.uid ?? null);
+  const shown = tasks.slice(0, 8);
+  const target = reassign && to != null ? others.find((r) => r.uid === to) : undefined;
+
+  return (
+    <Modal title={`Delete «${person.name}»`} onCancel={props.onCancel} onSubmit={() => props.onDelete(target ? target.uid : null)}>
+      {tasks.length === 0 ? (
+        <p>They are on no task. They are only removed from the plan's people.</p>
+      ) : (
+        <>
+          <p>
+            On <b>{tasks.length} {tasks.length === 1 ? 'task' : 'tasks'}</b>
+            {open.length < tasks.length ? ` (${open.length} not done)` : ''}. Deleting them removes them from all of these.
+          </p>
+          <ul className="person-tasks">
+            {shown.map((t) => (
+              <li key={t.uid}>
+                <span className="muted">{t.id}</span>
+                <span className="ellipsis" title={t.name}>{t.name}</span>
+                {t.percentComplete >= 1 && <span className="muted small">done</span>}
+              </li>
+            ))}
+            {tasks.length > shown.length && <li className="muted">and {tasks.length - shown.length} more</li>}
+          </ul>
+          <fieldset className="choice">
+            <legend className="sr-only">What happens to their tasks</legend>
+            <label>
+              <input type="radio" name="after" checked={!reassign} onChange={() => setReassign(false)} />
+              Take them off those tasks
+            </label>
+            <label className={others.length ? undefined : 'disabled'}>
+              <input type="radio" name="after" checked={reassign} disabled={!others.length} onChange={() => setReassign(true)} />
+              Give their tasks to
+              <select aria-label="Person who gets their tasks" value={to ?? ''} disabled={!reassign || !others.length} onChange={(e) => setTo(Number(e.target.value))}>
+                {others.map((r) => <option key={r.uid} value={r.uid}>{r.name}</option>)}
+              </select>
+            </label>
+          </fieldset>
+          <p className="muted small">
+            On tasks that share the work among their people the hours are not lost: whoever stays does them, or the task gets longer if nobody is left. Ctrl+Z brings them back with all their tasks.
+          </p>
+        </>
+      )}
+      <Actions onCancel={props.onCancel} submit={target ? `Delete and give to ${target.name}` : 'Delete'} danger />
+    </Modal>
+  );
+}
+
+const MODES: { id: AssignMode; label: string; help: string }[] = [
+  { id: 'add', label: 'Add', help: 'They join whoever is already on each task.' },
+  { id: 'remove', label: 'Remove', help: 'They leave the tasks they are on; the rest stay.' },
+  { id: 'replace', label: 'Replace', help: 'Each task keeps only these people.' },
+];
+
+/** People on several tasks at once (D-46): add, remove or replace, one undo step. Phases are skipped. */
+export function BulkAssignDialog(props: {
+  tasks: Task[];
+  snapshot: Snapshot;
+  onSave: (resourceUids: number[], mode: AssignMode) => void;
+  onAddResource: (name: string) => Promise<unknown>;
+  onCancel: () => void;
+}) {
+  const { snapshot } = props;
+  const leaves = props.tasks.filter((t) => !t.summary);
+  const phases = props.tasks.length - leaves.length;
+  const [mode, setMode] = useState<AssignMode>('add');
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [filter, setFilter] = useState('');
+  const [newName, setNewName] = useState('');
+  const [known, setKnown] = useState(() => new Set(snapshot.resources.map((r) => r.uid)));
+  // a person created here comes back with the next snapshot: pick them
+  useEffect(() => {
+    const added = snapshot.resources.filter((r) => !known.has(r.uid)).map((r) => r.uid);
+    if (!added.length) return;
+    setPicked((p) => new Set([...p, ...added]));
+    setKnown(new Set(snapshot.resources.map((r) => r.uid)));
+  }, [snapshot.resources, known]);
+  const count = useMemo(() => {
+    const on = new Set(leaves.map((t) => t.uid));
+    const m = new Map<number, number>();
+    for (const a of snapshot.assignments) if (on.has(a.taskUid)) m.set(a.resourceUid, (m.get(a.resourceUid) ?? 0) + 1);
+    return m;
+  }, [snapshot.assignments, leaves]);
+  const shown = snapshot.resources.filter((r) => r.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const n = leaves.length;
+  const tareas = `${n} ${n === 1 ? 'task' : 'tasks'}`;
+  const submit =
+    mode === 'add' ? `Add to ${tareas}` : mode === 'remove' ? `Remove from ${tareas}` : picked.size ? `Replace on ${tareas}` : `Leave ${tareas} with no people`;
+  const toggle = (uid: number, on: boolean) => {
+    const s = new Set(picked);
+    if (on) s.add(uid);
+    else s.delete(uid);
+    setPicked(s);
+  };
+
+  return (
+    <Modal title={`People on ${tareas}`} onCancel={props.onCancel} onSubmit={() => props.onSave([...picked], mode)} wide>
+      <div className="chips" role="radiogroup" aria-label="What to do with the chosen people">
+        {MODES.map((m) => (
+          <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} className={`chip${mode === m.id ? ' active' : ''}`} onClick={() => setMode(m.id)}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <p className="muted small">{MODES.find((m) => m.id === mode)!.help} Tasks that share their work keep it: with more people they get shorter, with fewer they get longer.</p>
+      {snapshot.resources.length > 6 && (
+        <input type="search" className="search" placeholder="Filter people…" aria-label="Filter people" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      )}
+      <div className="assign-list" role="group" aria-label="People">
+        {snapshot.resources.length === 0 && <p className="muted">The plan has no people yet. Add one below.</p>}
+        {shown.map((r) => {
+          const c = count.get(r.uid) ?? 0;
+          return (
+            <div key={r.uid} className={`assign-row${picked.has(r.uid) ? ' on' : ''}`}>
+              <label className="assign-name">
+                <input type="checkbox" checked={picked.has(r.uid)} onChange={(e) => toggle(r.uid, e.target.checked)} />
+                <span className="ellipsis" title={r.name}>{r.name}</span>
+                <span className="muted small">{c === 0 ? 'on none' : c === n ? (n === 1 ? 'already on it' : `on all ${n}`) : `on ${c} of ${n}`}</span>
+              </label>
+            </div>
+          );
+        })}
+      </div>
+      <div className="field-row">
+        <input placeholder="New person…" aria-label="New person's name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+        <button
+          type="button"
+          className="btn"
+          disabled={!newName.trim()}
+          onClick={async () => {
+            await props.onAddResource(newName.trim());
+            setNewName('');
+          }}
+        >
+          + Add to the plan
+        </button>
+      </div>
+      {phases > 0 && <p className="muted small">{phases === 1 ? 'The selected phase is skipped' : `The ${phases} selected phases are skipped`}: their people come from their tasks.</p>}
+      <Actions onCancel={props.onCancel} submit={submit} disabled={n === 0 || (mode !== 'replace' && picked.size === 0)} danger={mode !== 'add'} />
     </Modal>
   );
 }

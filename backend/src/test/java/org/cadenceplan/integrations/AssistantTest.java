@@ -101,7 +101,7 @@ public class AssistantTest {
 	@Test
 	public void testsTheConnectionWithoutLeakingTheToken() {
 		script.add(text("ok"));
-		assertEquals("gpt-test respondió «ok»", new AiClient(settings).test());
+		assertEquals("gpt-test answered «ok»", new AiClient(settings).test());
 		assertFalse(settings.publicView().toString().contains(TOKEN));
 		assertEquals("gpt-test", requests.get(0).path("model").asText());
 	}
@@ -124,7 +124,7 @@ public class AssistantTest {
 
 		assertEquals("Propongo dos tareas para Juan.", r.reply());
 		assertEquals(r.changes().toString(), 2, r.changes().size());
-		assertTrue(r.changes().get(1), r.changes().get(1).contains("después de N1"));
+		assertTrue(r.changes().get(1), r.changes().get(1).contains("after N1"));
 		assertEquals("the plan itself is untouched", base.tasks().size(), ops.snapshot(id).tasks().size());
 		assertEquals(baseUndo, ops.snapshot(id).project().undoLabel());
 		Dto.Task api = task(r.scenario(), "API de pedidos"), tests = task(r.scenario(), "Pruebas");
@@ -140,24 +140,24 @@ public class AssistantTest {
 		List<String> results = new ArrayList<>();
 		for (JsonNode m : requests.get(1).path("messages")) if (m.path("role").asText().equals("tool")) results.add(m.path("content").asText());
 		assertEquals(4, results.size());
-		assertTrue(results.get(0), results.get(0).startsWith("Hecho: nueva tarea «API de pedidos»") && results.get(0).contains("[ref N1]"));
-		assertTrue(results.get(2), results.get(2).startsWith("Error: Tarea no encontrada: T99999"));
-		assertTrue(results.get(3), results.get(3).contains("No existe el recurso «Nadie»"));
+		assertTrue(results.get(0), results.get(0).startsWith("Done: new task «API de pedidos»") && results.get(0).contains("[ref N1]"));
+		assertTrue(results.get(2), results.get(2).startsWith("Error: Task not found: T99999"));
+		assertTrue(results.get(3), results.get(3).contains("There is no person «Nadie»"));
 		assertFalse("a failed call leaves nothing behind", r.scenario().tasks().stream().anyMatch(t -> t.name().equals("Sin dueño")));
 		String plan = requests.get(2).path("messages").path(requests.get(2).path("messages").size() - 1).path("content").asText();
-		assertTrue(plan, plan.contains("N2 | Pruebas") && plan.contains("límite 2004-08-20"));
+		assertTrue(plan, plan.contains("N2 | Pruebas") && plan.contains("deadline 2004-08-20"));
 
 		// a follow-up in the same proposal
 		script.add(calls(call("update_task", "{\"task\":\"N2\",\"duration\":\"3d\"}")));
 		script.add(text("Ahora las pruebas duran 3 días."));
 		Dto.AssistantReply r2 = chat.say(r.session(), "Las pruebas necesitan 3 días");
 		assertEquals(3, r2.changes().size());
-		assertEquals(List.of("«Pruebas»: duración 3d"), r2.latest());
+		assertEquals(List.of("«Pruebas»: duration 3d"), r2.latest());
 		assertEquals(r.scenarioId(), r2.scenarioId());
 
 		// accepted: the same calls on the plan, one undo step
 		Dto.Snapshot applied = assistant.accept(r.session());
-		assertEquals("Asistente (3 cambios)", applied.project().undoLabel());
+		assertEquals("Assistant (3 changes)", applied.project().undoLabel());
 		assertNull(applied.project().scenarioOf());
 		assertEquals(base.tasks().size() + 2, applied.tasks().size());
 		assertEquals(24.0, task(applied, "Pruebas").workHours(), 0.01);
@@ -187,7 +187,7 @@ public class AssistantTest {
 			assistant.accept(r.session());
 			fail("the plan changed since the proposal");
 		} catch (EngineException e) {
-			assertTrue(e.getMessage(), e.getMessage().contains("El plan cambió"));
+			assertTrue(e.getMessage(), e.getMessage().contains("The plan changed"));
 		}
 		Dto.Snapshot after = assistant.discard(r.session());
 		assertEquals(tasks + 1, after.tasks().size());
@@ -233,7 +233,7 @@ public class AssistantTest {
 	/** GitHub addresses that cannot answer get a clear reason instead of an HTTP error. */
 	@Test
 	public void explainsWhyGitHubAddressesCannotWork() {
-		org.junit.Assert.assertTrue(AiClient.retired("https://models.github.ai/inference").contains("30 de julio de 2026"));
+		org.junit.Assert.assertTrue(AiClient.retired("https://models.github.ai/inference").contains("30 July 2026"));
 		org.junit.Assert.assertNull("Copilot's own API works", AiClient.retired("https://api.githubcopilot.com"));
 		org.junit.Assert.assertNull(AiClient.retired("https://empresa.openai.azure.com/openai/v1"));
 		org.junit.Assert.assertNull(AiClient.retired("http://localhost:11434/v1"));
@@ -296,7 +296,7 @@ public class AssistantTest {
 				new AiClient(settings).test();
 				fail("401 expected");
 			} catch (EngineException e) {
-				assertTrue(e.getMessage(), e.getMessage().contains("licencia de Copilot"));
+				assertTrue(e.getMessage(), e.getMessage().contains("Copilot licence"));
 				assertFalse(e.getMessage().contains("wrong"));
 			}
 			// the OpenAI-compatible provider sends no Copilot header
@@ -305,7 +305,7 @@ public class AssistantTest {
 				new AiClient(settings).test();
 				fail("400 expected without the header");
 			} catch (EngineException e) {
-				assertFalse("no Copilot hint for other providers", e.getMessage().contains("licencia de Copilot"));
+				assertFalse("no Copilot hint for other providers", e.getMessage().contains("Copilot licence"));
 			}
 		} finally {
 			copilot.stop(0);

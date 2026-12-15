@@ -68,7 +68,7 @@ public class LevelingTest {
 			Dto.Snapshot cleared = leveling.clear(reopened);
 			assertEquals(0, byRow(cleared, row).levelingDelay());
 			assertEquals(before.start(), byRow(cleared, row).start());
-			assertEquals("Quitar redistribución", cleared.project().undoLabel());
+			assertEquals("Clear leveling", cleared.project().undoLabel());
 
 			assertEquals(delayed.levelingDelay(), byRow(ops.undo(reopened), row).levelingDelay());
 		} finally {
@@ -95,8 +95,8 @@ public class LevelingTest {
 		assertTrue("A keeps precedence (lower ID)", a.levelingDelay() == 0 && b.levelingDelay() > 0);
 		assertTrue("B starts once A is done", b.start() >= a.finish());
 		assertTrue("the plan gets longer", leveled.project().finish() > finishBefore);
-		assertEquals("Redistribuir recursos", leveled.project().undoLabel());
-		assertTrue("the user gets a summary", leveled.messages().stream().anyMatch(m -> m.level().equals("info") && m.text().contains("1 tarea")));
+		assertEquals("Level work", leveled.project().undoLabel());
+		assertTrue("the user gets a summary", leveled.messages().stream().anyMatch(m -> m.level().equals("info") && m.text().contains("1 task")));
 
 		Dto.Snapshot undone = ops.undo(id);
 		assertEquals("one undo step restores the plan", 0, byName(undone, "B").levelingDelay());
@@ -145,8 +145,8 @@ public class LevelingTest {
 		assertTrue("one pending task alone fits the day", leveling.overallocations(id).resources().isEmpty());
 
 		Dto.Snapshot levelled = leveling.level(id, null);
-		assertEquals("nothing left to level", "No hacía falta retrasar ninguna tarea.", levelled.messages().stream()
-				.filter(m -> m.text().startsWith("No hacía falta") || m.text().startsWith("Se retrasaron")).findFirst().orElseThrow().text());
+		assertEquals("nothing left to level", "No task needed delaying.", levelled.messages().stream()
+				.filter(m -> m.text().startsWith("No task needed") || m.text().startsWith("Delayed ")).findFirst().orElseThrow().text());
 		for (long uid : new long[] { a, b, c }) assertEquals(0, task(levelled, uid).levelingDelay());
 	}
 

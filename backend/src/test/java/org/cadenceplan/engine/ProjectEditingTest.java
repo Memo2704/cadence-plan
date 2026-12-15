@@ -49,7 +49,7 @@ public class ProjectEditingTest {
 		assertTrue(task(moved, "B").start() >= task(moved, "A").finish());
 		assertEquals("María Ruiz", moved.project().manager());
 		assertEquals("Notas del proyecto", moved.project().notes());
-		assertEquals("Editar proyecto", moved.project().undoLabel());
+		assertEquals("Edit project", moved.project().undoLabel());
 
 		Path file = Files.createTempFile("project-info-", ".pod");
 		try {
@@ -142,7 +142,7 @@ public class ProjectEditingTest {
 		assertEquals(t.resourceNames(), m.resourceNames());
 		assertEquals(t.duration(), m.duration());
 		assertEquals(before.tasks().size(), after.tasks().size());
-		assertEquals("Mover tareas", after.project().undoLabel());
+		assertEquals("Move tasks", after.project().undoLabel());
 
 		Dto.Snapshot undone = ops.undo(id);
 		assertEquals(order(before), order(undone));
@@ -297,5 +297,75 @@ public class ProjectEditingTest {
 		Dto.Task undone = byName(ops.undo(id), "Informe");
 		assertEquals("one undo step: the three are back", sixty / 3, undone.duration());
 		assertEquals("Ana;Eva;Luis", java.util.Arrays.stream(undone.resourceNames().split(";")).sorted().collect(Collectors.joining(";")));
+	}
+
+	private static String people(Dto.Task t) {
+		return t.resourceNames() == null || t.resourceNames().isBlank() ? ""
+				: java.util.Arrays.stream(t.resourceNames().split(";")).sorted().collect(Collectors.joining(";"));
+	}
+
+	private static long resourceUid(Dto.Snapshot s, String name) {
+		return s.resources().stream().filter(r -> r.name().equals(name)).findFirst().orElseThrow().uid();
+	}
+
+	/** D-45: deleting a person takes them off their tasks, keeping the work; or hands the tasks to someone else */
+	@Test
+	public void deletingAPersonTakesThemOffTheirTasks() {
+		String id = engine.create("Baja " + System.nanoTime()).id();
+		for (String r : new String[] { "Ana", "Luis", "Eva" }) ops.addResource(id, r);
+		long informe = byName(ops.addTask(id, "Informe", null, null), "Informe").uid();
+		long prueba = byName(ops.addTask(id, "Prueba", null, null), "Prueba").uid();
+		ops.updateTask(id, informe, Map.of("duration", "60d"));
+		long sixty = byName(ops.snapshot(id), "Informe").duration();
+		ops.updateTask(id, informe, Map.of("resourceNames", "Ana;Luis"));
+		ops.updateTask(id, prueba, Map.of("duration", "4d", "resourceNames", "Luis"));
+
+		Dto.Snapshot s = ops.deleteResource(id, resourceUid(ops.snapshot(id), "Luis"));
+		assertTrue(s.resources().stream().noneMatch(r -> r.name().equals("Luis")));
+		assertEquals("Ana", people(byName(s, "Informe")));
+		assertEquals("Ana does all the work now", 480.0, byName(s, "Informe").workHours(), 0.01);
+		assertEquals(sixty, byName(s, "Informe").duration());
+		assertEquals("", people(byName(s, "Prueba")));
+		assertEquals("nobody left: the work as duration", 32.0, byName(s, "Prueba").workHours(), 0.01);
+		s = ops.undo(id);
+		assertEquals("one undo step", "Ana;Luis", people(byName(s, "Informe")));
+		assertEquals("Luis", people(byName(s, "Prueba")));
+
+		s = ops.deleteResource(id, resourceUid(s, "Luis"), resourceUid(s, "Eva"));
+		assertEquals("Ana;Eva", people(byName(s, "Informe")));
+		assertEquals("Eva", people(byName(s, "Prueba")));
+		assertEquals(sixty / 2, byName(s, "Informe").duration());
+	}
+
+	/** D-46: people on several tasks at once, one undo step */
+	@Test
+	public void assignsPeopleToSeveralTasks() {
+		String id = engine.create("Bloque " + System.nanoTime()).id();
+		for (String r : new String[] { "Ana", "Luis", "Eva" }) ops.addResource(id, r);
+		long a = byName(ops.addTask(id, "A", null, null), "A").uid();
+		long b = byName(ops.addTask(id, "B", null, null), "B").uid();
+		long c = byName(ops.addTask(id, "C", null, null), "C").uid();
+		ops.updateTask(id, c, Map.of("resourceNames", "Ana"));
+		Dto.Snapshot s = ops.snapshot(id);
+		long luis = resourceUid(s, "Luis"), ana = resourceUid(s, "Ana"), eva = resourceUid(s, "Eva");
+
+		s = ops.assignPeople(id, List.of(a, b, c), List.of(luis), "add");
+		assertEquals("Luis", people(byName(s, "A")));
+		assertEquals("Luis", people(byName(s, "B")));
+		assertEquals("Ana;Luis", people(byName(s, "C")));
+		s = ops.assignPeople(id, List.of(a, c), List.of(ana, luis), "remove");
+		assertEquals("", people(byName(s, "A")));
+		assertEquals("", people(byName(s, "C")));
+		assertEquals("Luis", people(byName(s, "B")));
+		s = ops.assignPeople(id, List.of(a, b, c), List.of(eva), "replace");
+		for (String n : new String[] { "A", "B", "C" }) assertEquals("Eva", people(byName(s, n)));
+		s = ops.undo(id);
+		assertEquals("one undo step", "Luis", people(byName(s, "B")));
+		assertEquals("", people(byName(s, "A")));
+		try {
+			ops.assignPeople(id, List.of(a), List.of(eva), "swap");
+			fail("unknown mode");
+		} catch (EngineException expected) {
+		}
 	}
 }

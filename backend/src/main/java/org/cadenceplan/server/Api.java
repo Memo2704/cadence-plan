@@ -42,6 +42,7 @@ final class Api {
 	private final Tracking tracking;
 	private final org.cadenceplan.engine.Team team;
 	private final Scenarios scenarios;
+	private final org.cadenceplan.engine.Compare compare;
 	private final Settings settings;
 	private final JiraClient jira;
 	private final JiraSync jiraSync;
@@ -60,6 +61,7 @@ final class Api {
 		this.tracking = new Tracking(engine);
 		this.team = new org.cadenceplan.engine.Team(engine);
 		this.scenarios = new Scenarios(engine, ops, leveling);
+		this.compare = new org.cadenceplan.engine.Compare(engine, scenarios, leveling);
 		this.settings = settings;
 		this.jira = new JiraClient(settings);
 		this.jiraSync = new JiraSync(engine, ops);
@@ -93,8 +95,8 @@ final class Api {
 			Path dir = engine.recoveryDir();
 			if (dir == null) throw new EngineException.NotFound("Autoguardado desactivado");
 			Path src = Engine.resolveInside(dir, String.valueOf(str(body(ctx), "file")));
-			if (!Files.isRegularFile(src)) throw new EngineException.NotFound("No existe la copia " + src.getFileName());
-			String base = src.getFileName().toString().replaceFirst("(?i)\\.pod$", "") + " (recuperado)";
+			if (!Files.isRegularFile(src)) throw new EngineException.NotFound("No such copy: " + src.getFileName());
+			String base = src.getFileName().toString().replaceFirst("(?i)\\.pod$", "") + " (recovered)";
 			Path dst = Engine.resolveInside(projects, base + ".pod");
 			for (int i = 2; Files.exists(dst); i++) dst = Engine.resolveInside(projects, base + " " + i + ".pod");
 			Files.copy(src, dst);
@@ -110,7 +112,7 @@ final class Api {
 		// bundled sample plans: copied into the projects folder first, never modified in place
 		app.get("/api/samples", ctx -> ctx.json(samples == null ? List.of() : files(samples)));
 		app.post("/api/samples/open", ctx -> {
-			if (samples == null) throw new EngineException.NotFound("No hay carpeta de ejemplos");
+			if (samples == null) throw new EngineException.NotFound("There is no samples folder");
 			Path src = Engine.resolveInside(samples, String.valueOf(str(body(ctx), "file")));
 			Path dst = Engine.resolveInside(projects, src.getFileName().toString());
 			if (!Files.exists(dst)) Files.copy(src, dst);
@@ -129,7 +131,7 @@ final class Api {
 		});
 		app.post("/api/projects/open", ctx -> {
 			String name = str(body(ctx), "file");
-			if (name == null) throw new EngineException("Falta 'file'");
+			if (name == null) throw new EngineException("Missing 'file'");
 			ctx.json(ops.snapshot(engine.open(Engine.resolveInside(projects, name)).id()));
 		});
 		app.post("/api/projects/upload", this::upload);
@@ -160,6 +162,13 @@ final class Api {
 		app.delete("/api/projects/{id}/tasks/{uid}", ctx -> ctx.json(ops.deleteTasks(id(ctx), List.of(uid(ctx)))));
 		// bulk operations on a selection: {uids:[...]} (+ delta | targetUid, where)
 		app.post("/api/projects/{id}/tasks/delete", ctx -> ctx.json(ops.deleteTasks(id(ctx), uids(ctx))));
+		app.post("/api/projects/{id}/baseline", ctx -> ctx.json(ops.saveBaseline(id(ctx)))); // D-50
+		app.post("/api/projects/{id}/tasks/assign", ctx -> { // people on several tasks at once (D-46)
+			Map<?, ?> b = body(ctx);
+			List<Long> people = new ArrayList<>();
+			if (b.get("resourceUids") instanceof List<?> l) for (Object o : l) people.add(o instanceof Number n ? n.longValue() : Long.valueOf(o.toString()));
+			ctx.json(ops.assignPeople(id(ctx), uids(ctx), people, str(b, "mode")));
+		});
 		app.post("/api/projects/{id}/tasks/indent", ctx -> {
 			Long delta = num(body(ctx), "delta");
 			ctx.json(ops.indentTasks(id(ctx), uids(ctx), delta == null ? 1 : delta.intValue()));
@@ -167,7 +176,7 @@ final class Api {
 		app.post("/api/projects/{id}/tasks/move", ctx -> {
 			Map<?, ?> b = body(ctx);
 			Long target = num(b, "targetUid");
-			if (target == null) throw new EngineException("Falta 'targetUid'");
+			if (target == null) throw new EngineException("Missing 'targetUid'");
 			ctx.json(ops.moveTasks(id(ctx), uids(ctx), target, str(b, "where")));
 		});
 		app.post("/api/projects/{id}/tasks/{uid}/indent", ctx -> {
@@ -179,7 +188,10 @@ final class Api {
 		app.get("/api/projects/{id}/resources", ctx -> ctx.json(ops.snapshot(id(ctx)).resources()));
 		app.post("/api/projects/{id}/resources", ctx -> ctx.status(201).json(ops.addResource(id(ctx), str(body(ctx), "name"))));
 		app.patch("/api/projects/{id}/resources/{uid}", ctx -> ctx.json(ops.updateResource(id(ctx), uid(ctx), changes(ctx))));
-		app.delete("/api/projects/{id}/resources/{uid}", ctx -> ctx.json(ops.deleteResource(id(ctx), uid(ctx))));
+		app.delete("/api/projects/{id}/resources/{uid}", ctx -> { // ?reassignTo=uid: their tasks go to that person (D-45)
+			String to = ctx.queryParam("reassignTo");
+			ctx.json(ops.deleteResource(id(ctx), uid(ctx), to == null || to.isBlank() ? null : Long.valueOf(to)));
+		});
 		app.get("/api/projects/{id}/resources/{uid}/histogram", ctx -> ctx.json(ops.histogram(id(ctx), uid(ctx),
 				Long.parseLong(ctx.queryParam("start")), Long.parseLong(ctx.queryParam("end")),
 				Long.parseLong(ctx.queryParamAsClass("step", String.class).getOrDefault("86400000")))));
@@ -193,7 +205,12 @@ final class Api {
 			ScenarioBody b = ctx.body().isBlank() ? new ScenarioBody(null, null, false) : ctx.bodyAsClass(ScenarioBody.class);
 			ctx.status(201).json(scenarios.create(id(ctx), b.name(), b.changes(), b.level()));
 		});
-		app.get("/api/projects/{id}/comparison", ctx -> ctx.json(scenarios.compare(id(ctx))));
+		// ?against=saved|baseline|file (with &file=name in the projects folder); a scenario by default (D-50)
+		app.get("/api/projects/{id}/comparison", ctx -> {
+			String file = ctx.queryParam("file");
+			ctx.json(compare.compare(id(ctx), ctx.queryParam("against"),
+					file == null || file.isBlank() ? null : Engine.resolveInside(projects, file)));
+		});
 		app.post("/api/projects/{id}/adopt", ctx -> ctx.json(scenarios.adopt(id(ctx))));
 
 		// integration settings: tokens are stored by the server and never sent back (only hasToken)
@@ -227,7 +244,7 @@ final class Api {
 			boolean roadmap = jql != null && !jql.isBlank();
 			List<String> keys = jiraDates.keys(id(ctx));
 			if (keys.isEmpty() && !roadmap)
-				throw new EngineException("Ninguna tarea del plan empieza con una clave de Jira (p. ej. «WEB-123 …»). Escribe la consulta del roadmap para traer sus tickets.");
+				throw new EngineException("No task in the plan starts with a Jira key (e.g. «WEB-123 …»). Write the roadmap query to bring its tickets.");
 			List<Dto.JiraIssue> issues = keys.isEmpty() ? List.of() : jira.byKeys(keys);
 			List<Dto.JiraIssue> found = roadmap ? jira.search(jql, JiraClient.MAX) : List.of();
 			Settings.Jira j = settings.jira();
@@ -246,7 +263,7 @@ final class Api {
 		// refresh the plan's Jira tasks: read their issues (GET only), preview, then apply
 		app.post("/api/projects/{id}/jira/progress", ctx -> {
 			List<String> keys = jiraSync.keys(id(ctx));
-			if (keys.isEmpty()) throw new EngineException("El plan no tiene tareas de Jira (las que empiezan por su clave, «WEB-12 · …»). Usa Importar de Jira primero.");
+			if (keys.isEmpty()) throw new EngineException("The plan has no Jira tasks (those starting with their key, «WEB-12 · …»). Use Import from Jira first.");
 			ctx.json(jiraSync.progressPreview(id(ctx), jira.byKeys(keys)));
 		});
 		app.post("/api/projects/{id}/jira/progress/apply", ctx -> ctx.json(jiraSync.applyProgress(id(ctx), ctx.bodyAsClass(Dto.JiraProgressRequest.class))));
@@ -285,6 +302,11 @@ final class Api {
 			DaysBody b = ctx.bodyAsClass(DaysBody.class);
 			ctx.json(calendars.setDays(id(ctx), ctx.pathParam("key"), b.start(), b.end(), b.mode(), b.hours()));
 		});
+		app.post("/api/projects/{id}/calendars/{key}/holidays", ctx -> { // from an .ics file (D-52)
+			List<Long> days = new ArrayList<>();
+			if (body(ctx).get("days") instanceof List<?> l) for (Object o : l) days.add(o instanceof Number n ? n.longValue() : Long.valueOf(o.toString()));
+			ctx.json(calendars.addHolidays(id(ctx), ctx.pathParam("key"), days));
+		});
 		app.put("/api/projects/{id}/resources/calendar", ctx -> ctx.json(calendars.setResourcesBase(id(ctx), uids(ctx), str(body(ctx), "base"))));
 		app.put("/api/projects/{id}/resources/{uid}/calendar", ctx ->
 				ctx.json(calendars.setResourceBase(id(ctx), uid(ctx), str(body(ctx), "base"))));
@@ -319,15 +341,15 @@ final class Api {
 
 	private void upload(Context ctx) throws IOException {
 		UploadedFile f = ctx.uploadedFile("file");
-		if (f == null) throw new EngineException("Falta el archivo 'file'");
+		if (f == null) throw new EngineException("Missing the 'file' upload");
 		String name = Path.of(f.filename()).getFileName().toString();
 		String lower = name.toLowerCase();
 		if (!lower.endsWith(".pod") && !lower.endsWith(".xml") && !lower.endsWith(".mpp"))
-			throw new EngineException("Solo se aceptan .pod, .mpp o .xml (MS Project)");
+			throw new EngineException("Only .pod, .mpp or .xml (MS Project) are accepted");
 		Path target = Engine.resolveInside(projects, name);
 		for (OpenProject o : engine.list())
 			if (target.equals(o.file()))
-				throw new EngineException("«" + name + "» está abierto; ciérralo antes de reemplazarlo con una subida.");
+				throw new EngineException("«" + name + "» is open; close it before replacing it with an upload.");
 		try (InputStream in = f.content()) {
 			Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
 		}
@@ -358,7 +380,7 @@ final class Api {
 
 	private static String safeName(String s) {
 		String n = s == null ? "" : s.replaceAll("[^\\p{L}\\p{N} ._-]", "").trim();
-		return n.isEmpty() ? "proyecto" : n;
+		return n.isEmpty() ? "plan" : n;
 	}
 
 	private static String id(Context ctx) {
@@ -386,7 +408,7 @@ final class Api {
 
 	private static List<Long> uids(Context ctx) {
 		Object v = body(ctx).get("uids");
-		if (!(v instanceof List<?> l) || l.isEmpty()) throw new EngineException("Falta 'uids'");
+		if (!(v instanceof List<?> l) || l.isEmpty()) throw new EngineException("Missing 'uids'");
 		List<Long> out = new ArrayList<>();
 		for (Object o : l) out.add(o instanceof Number n ? n.longValue() : Long.valueOf(o.toString()));
 		return out;

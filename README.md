@@ -1,33 +1,33 @@
 # Cadence Plan
 
-Interfaz web para planificar proyectos sobre el motor de **ProjectLibre / OpenProj**. El backend Java se arranca desde la terminal y la aplicación se usa en el navegador. Lee y escribe archivos `.pod` con las mismas clases que la versión de escritorio.
+A web interface for planning projects on top of the **ProjectLibre / OpenProj** engine. The Java backend starts from the terminal and the app is used in the browser. It reads and writes `.pod` files with the same classes as the desktop version.
 
-> **Es un fork.** Cadence Plan deriva de [smartqubit/projectlibre](https://github.com/smartqubit/projectlibre), una copia del código de ProjectLibre 1.6.2, que a su vez actualiza OpenProj de Projity. No está afiliado ni respaldado por ProjectLibre, Inc. ni por Projity, Inc. El código original se distribuye bajo la **CPAL 1.0**. Ver [NOTICE.md](NOTICE.md) y [docs/DECISIONS.md](docs/DECISIONS.md) (D-01).
+> **This is a fork.** Cadence Plan derives from [smartqubit/projectlibre](https://github.com/smartqubit/projectlibre), a copy of the ProjectLibre 1.6.2 code, which in turn updates Projity's OpenProj. It is not affiliated with or endorsed by ProjectLibre, Inc. or Projity, Inc. The original code is distributed under the **CPAL 1.0**. See [NOTICE.md](NOTICE.md) and [docs/DECISIONS.md](docs/DECISIONS.md) (D-01).
 
-## Qué cambió respecto al original
+## What changed from the original
 
-| Área | Cambio |
+| Area | Change |
 |---|---|
-| `openproj_*`, `projectlibre_*` | `build.xml` y `build.properties`: `source/target=1.8`, `encoding=ISO-8859-1` y JAXB en el classpath, para compilar con JDK actuales. Un único cambio en Java: un observador opcional en `com.projity.util.Alert` para que la web reciba los avisos del motor. Sin observador, el comportamiento del escritorio es idéntico (D-13). Ningún algoritmo modificado. |
-| `backend/` | Nuevo servidor HTTP (Javalin) que expone el motor por REST. Incluye tests de ida y vuelta de `.pod`. Integraciones opcionales, apagadas por defecto: Jira en solo lectura y un asistente de planificación (D-26, D-27). |
-| `web/` | Nueva SPA con React, TypeScript y Vite: cartera, tabla WBS, Gantt, recursos e histograma. Tema claro y oscuro. |
-| `tools/` | Wrapper mínimo de Ant y dependencias fijadas con SHA-1 (`tools/deps.txt`). |
-| `dev.*`, `run.*` | Scripts para el modo desarrollo y el modo ejecución. |
-| `docs/` | [AUDIT.md](docs/AUDIT.md) (auditoría del repo original) y [DECISIONS.md](docs/DECISIONS.md). |
-| `README.md` | Sustituido. El original era texto promocional del producto comercial. |
+| `openproj_*`, `projectlibre_*` | `build.xml` and `build.properties`: `source/target=1.8`, `encoding=ISO-8859-1` and JAXB on the classpath, to build with current JDKs. A single Java change: an optional observer in `com.projity.util.Alert` so the web receives the engine's alerts. Without an observer the desktop behaves exactly as before (D-13). No algorithm changed. |
+| `backend/` | A new HTTP server (Javalin) that exposes the engine over REST. Includes `.pod` round-trip tests. Optional integrations, off by default: read-only Jira and a planning assistant (D-26, D-27). |
+| `web/` | A new SPA with React, TypeScript and Vite: plans, WBS table, Gantt, people and histogram. Light and dark themes. |
+| `tools/` | A minimal Ant wrapper and dependencies pinned by SHA-1 (`tools/deps.txt`). |
+| `dev.*`, `run.*` | Scripts for development mode and run mode. |
+| `docs/` | [AUDIT.md](docs/AUDIT.md) (audit of the original repository) and [DECISIONS.md](docs/DECISIONS.md) (in Spanish up to D-48; later entries in English). |
+| `README.md` | Replaced. The original was marketing text for the commercial product. |
 
-## Requisitos
+## Requirements
 
-- **Java JDK 17 o superior.** Probado con Temurin 21. `java` debe estar en el `PATH`, o definido `JAVA_HOME`.
-- **Node.js 18 o superior** con npm. Probado con Node 24.
-- Conexión a internet la primera vez, para descargar desde Maven Central y npm: Ant, JAXB, Javalin y los paquetes de npm. Se guardan en `.tools/` y `web/node_modules/`.
-- **No** hace falta instalar Ant ni Maven.
+- **Java JDK 17 or later.** Tested with Temurin 21. `java` must be on the `PATH`, or `JAVA_HOME` set.
+- **Node.js 18 or later** with npm. Tested with Node 24.
+- An internet connection the first time, to download from Maven Central and npm: Ant, JAXB, Javalin and the npm packages. They are kept in `.tools/` and `web/node_modules/`.
+- You do **not** need to install Ant or Maven.
 
-## Uso rápido
+## Quick start
 
-### Modo ejecución (para usar la app sin tocar código)
+### Run mode (to use the app without touching code)
 
-Compila el frontend, lo sirve desde el backend y abre http://localhost:8080.
+Builds the frontend, serves it from the backend and opens http://localhost:8080.
 
 ```bash
 ./run.sh
@@ -37,9 +37,9 @@ Compila el frontend, lo sirve desde el backend y abre http://localhost:8080.
 run.bat
 ```
 
-### Modo desarrollo
+### Development mode
 
-Backend en http://localhost:8080 y Vite con recarga en caliente en http://localhost:3000 (redirige `/api` al backend). Abre el navegador.
+Backend on http://localhost:8080 and Vite with hot reload on http://localhost:3000 (it forwards `/api` to the backend). Opens the browser.
 
 ```bash
 ./dev.sh
@@ -49,177 +49,181 @@ Backend en http://localhost:8080 y Vite con recarga en caliente en http://localh
 dev.bat
 ```
 
-`Ctrl+C` detiene ambos procesos.
+`Ctrl+C` stops both processes.
 
-### Comandos sueltos
+### Single commands
 
 ```bash
-tools/ant.sh -f backend/build.xml dist    # motor original + backend → backend/build/dist/
-tools/ant.sh -f backend/build.xml test    # tests originales + ida y vuelta .pod
-tools/ant.sh -f backend/build.xml run     # solo la API en :8080
+tools/ant.sh -f backend/build.xml dist    # original engine + backend → backend/build/dist/
+tools/ant.sh -f backend/build.xml test    # original tests + .pod round trip
+tools/ant.sh -f backend/build.xml run     # just the API on :8080
 cd web && npm ci && npm run build         # frontend → web/dist/
 ```
 
-En Windows, usa `tools\ant.cmd` en lugar de `tools/ant.sh`.
+On Windows, use `tools\ant.cmd` instead of `tools/ant.sh`.
 
-Opciones del backend (flag o variable de entorno): `--host`/`CADENCE_HOST` (por defecto `127.0.0.1`), `--port`/`CADENCE_PORT` (`8080`), `--projects`/`CADENCE_PROJECTS` (`./projects`), `--static`/`CADENCE_STATIC` (carpeta del frontend compilado), `--samples`/`CADENCE_SAMPLES`, `--autosave`/`CADENCE_AUTOSAVE` (segundos entre copias de recuperación, `60`; `0` las desactiva) y `--settings`/`CADENCE_SETTINGS` (archivo de ajustes de las integraciones, por defecto `~/.cadence-plan/settings.json`).
+Backend options (flag or environment variable): `--host`/`CADENCE_HOST` (default `127.0.0.1`), `--port`/`CADENCE_PORT` (`8080`), `--projects`/`CADENCE_PROJECTS` (`./projects`), `--static`/`CADENCE_STATIC` (folder of the built frontend), `--samples`/`CADENCE_SAMPLES`, `--autosave`/`CADENCE_AUTOSAVE` (seconds between recovery copies, `60`; `0` turns them off) and `--settings`/`CADENCE_SETTINGS` (the integrations' settings file, `~/.cadence-plan/settings.json` by default).
 
-## Configurar Jira y el asistente
+## Setting up Jira and the assistant
 
-Las dos integraciones son opcionales y están apagadas hasta que las configuras. Se configuran desde **Ajustes de integraciones**, el botón con controles deslizantes de la barra superior, a la derecha. "Importar de Jira…" y el panel del asistente también llevan a esos ajustes si aún no están configurados.
+Both integrations are optional and stay off until you set them up. They are set up in **Integration settings**, the sliders button at the right of the top bar. "Import from Jira…" and the assistant panel also lead there while they are not set up.
 
-**Jira (solo lectura)**
+**Jira (read-only)**
 
-1. En Ajustes, escribe la **Dirección de Jira**, la misma con la que lo abres en el navegador (por ejemplo `https://jira.empresa.com`, `https://empresa.com/jira` o `https://empresa.atlassian.net`).
-2. Elige cómo entrar:
-   - **Jira Data Center / Server con token personal:** en Jira, abre tu perfil → **Tokens de acceso personal** → **Crear token**. Deja **Usuario o correo** vacío y pega el token.
-   - **Data Center sin tokens personales:** escribe tu usuario y tu contraseña.
-   - **Jira Cloud (`*.atlassian.net`):** tu correo como usuario y un **token de API** (id.atlassian.com → Seguridad → Tokens de API). La contraseña de la cuenta no sirve.
-3. Pulsa **Probar conexión**: guarda los datos y muestra "Conectado como …". Si falla, el mensaje dice qué probar: credenciales rechazadas, CAPTCHA por intentos fallidos (entra una vez desde el navegador), o una página de inicio de sesión de la empresa (SSO) en lugar de Jira (D-38).
-4. La sección **Jira** de la barra lateral compara las fechas del plan con las de sus tickets: una tarea va con su ticket si su nombre empieza con la clave (`WEB-123 …`, también con tabulaciones, como queda al pegar desde Jira). Lista aparte las **fechas distintas** (por días, + si Jira es más tarde), las tareas en las que **pasaron días** (fin del plan o fecha de Jira vencidos sin terminar), los tickets sin fecha, los que no se encuentran y, si escribes la consulta JQL del roadmap, los tickets que **solo están en Jira**. Se elige con qué fecha del ticket se compara (fecha de vencimiento, *Target end*, *Target start*…). **No cambia ninguna fecha del plan** ni nada en Jira.
-5. Usa **Archivo → Importar de Jira…**: en la pestaña **Épica** pega la clave o el enlace de una épica, o en **Consulta JQL** escribe una consulta, y pulsa **Buscar**. Las incidencias de una épica van dentro de la tarea que la representa en el plan (por ejemplo un placeholder con su nombre), que pasa a ser una fase, o en una fase nueva (D-42).
-6. Más adelante, **Archivo → Actualizar desde Jira…** (o el botón del mismo nombre en **Seguimiento**) consulta el estado y las horas cargadas de las incidencias que ya están en el plan y actualiza el avance de sus tareas. Muestra antes qué va a cambiar:
-   - Terminada en Jira: 100 %.
-   - Con horas cargadas: cargado ÷ (cargado + restante), como la barra de progreso de Jira (sin terminar, como mucho 99 %).
-   - Por hacer sin horas: 0 %. En curso sin horas: no cambia.
-   - Opcional: poner el trabajo de la tarea en cargado + restante, y la fecha de estado en hoy. Todo es un solo paso de deshacer (D-34).
+1. In the settings, write the **Jira address**, the same one you open it with in the browser (for example `https://jira.company.com`, `https://company.com/jira` or `https://company.atlassian.net`).
+2. Choose how to sign in:
+   - **Jira Data Center / Server with a personal token:** in Jira, open your profile → **Personal access tokens** → **Create token**. Leave **User or email** empty and paste the token.
+   - **Data Center without personal tokens:** write your user name and password.
+   - **Jira Cloud (`*.atlassian.net`):** your email as the user and an **API token** (id.atlassian.com → Security → API tokens). The account password does not work.
+3. Press **Test connection**: it saves the details and shows who you are connected as. If it fails, the message says what to try: credentials rejected, a CAPTCHA after failed attempts (sign in once from the browser), or a company sign-in page (SSO) instead of Jira (D-38).
+4. The **Jira** section of the sidebar compares the plan's dates with its tickets' dates: a task goes with its ticket when its name starts with the key (`WEB-123 …`, also with tabs, as it comes when pasted from Jira). It lists separately the **dates that differ** (in days, + when Jira is later), the tasks where **days have passed** (the plan's finish or the Jira date overdue and not done), tickets with no date, tickets not found and, if you write the roadmap's JQL query, the tickets that are **only in Jira**. You choose which ticket date to compare with (due date, *Target end*, *Target start*…). **It changes no date in the plan** and nothing in Jira.
+5. Use **File → Import from Jira…**: in the **Epic** tab paste an epic's key or link, or in **JQL query** write a query, and press **Search**. An epic's issues go inside the task that stands for it in the plan (for example a placeholder with its name), which becomes a phase, or into a new phase (D-42).
+6. Later, **File → Update from Jira…** (or the button of the same name in **Tracking**) reads the status and logged hours of the issues already in the plan and updates their tasks' progress. It shows what will change first:
+   - Done in Jira: 100 %.
+   - With logged hours: logged ÷ (logged + remaining), like Jira's progress bar (99 % at most while not done).
+   - To do with no hours: 0 %. In progress with no hours: no change.
+   - Optional: set the task's work to logged + remaining, and the status date to today. It is all one undo step (D-34).
 
-**Asistente: GitHub Copilot o un servicio compatible con OpenAI**
+**Assistant: GitHub Copilot or an OpenAI-compatible service**
 
-En Ajustes, elige el **Proveedor**.
+In the settings, choose the **Provider**.
 
-*Con tu licencia de GitHub Copilot:*
+*With your GitHub Copilot licence:*
 
-1. Elige **GitHub Copilot**. La dirección se rellena sola (`https://api.githubcopilot.com`). Con Copilot Business o Enterprise puede que tu plan use `https://api.business.githubcopilot.com` o `https://api.enterprise.githubcopilot.com`; si tu empresa usa GHE.com, `https://copilot-api.SUBDOMINIO.ghe.com`.
-2. En **Token**, pega un token de GitHub de una cuenta con licencia de Copilot. Lo más directo es el que da `gh auth token` en una terminal con GitHub CLI (empieza por `gho_`). Los tokens personales clásicos (`ghp_`) no funcionan.
-3. Pulsa **Ver modelos** y elige uno que use herramientas. Luego **Probar conexión**.
+1. Choose **GitHub Copilot**. The address fills itself in (`https://api.githubcopilot.com`). With Copilot Business or Enterprise your plan may use `https://api.business.githubcopilot.com` or `https://api.enterprise.githubcopilot.com`; if your company uses GHE.com, `https://copilot-api.SUBDOMAIN.ghe.com`.
+2. In **Token**, paste a GitHub token from an account with a Copilot licence. The simplest is the one `gh auth token` prints in a terminal with GitHub CLI (it starts with `gho_`). Classic personal tokens (`ghp_`) do not work.
+3. Press **See models** and choose one that uses tools. Then **Test connection**.
 
-Es la misma API que usan n8n, LiteLLM o Docker para Copilot. GitHub no la publica para otras apps, así que puede cambiar sin aviso, y cada mensaje cuenta para tu cuota de Copilot. Usa una cuenta y un uso que tu empresa permita (D-35).
+It is the same API that n8n, LiteLLM or Docker use for Copilot. GitHub does not publish it for other apps, so it may change without notice, and each message counts against your Copilot quota. Use an account and a use your company allows (D-35).
 
-*Con un servicio compatible con OpenAI* (`/chat/completions` con llamadas a herramientas):
+*With an OpenAI-compatible service* (`/chat/completions` with tool calls):
 
-1. Elige **Compatible con OpenAI** y escribe la dirección base, la clave o token y el modelo (o pulsa **Ver modelos**). Por ejemplo:
-   - Azure OpenAI o Azure AI Foundry de tu empresa: `https://RECURSO.openai.azure.com/openai/v1`, con la clave del recurso y el nombre del despliegue como modelo.
+1. Choose **OpenAI-compatible** and write the base address, the key or token and the model (or press **See models**). For example:
+   - Your company's Azure OpenAI or Azure AI Foundry: `https://RESOURCE.openai.azure.com/openai/v1`, with the resource key and the deployment name as the model.
    - OpenAI: `https://api.openai.com/v1`.
-   - Un modelo local con [Ollama](https://ollama.com): `http://localhost:11434/v1`. El token puede ser cualquier texto, y nada sale de tu equipo.
-2. Pulsa **Probar conexión**: guarda los datos y envía un mensaje mínimo al modelo.
+   - A local model with [Ollama](https://ollama.com): `http://localhost:11434/v1`. The token can be any text, and nothing leaves your computer.
+2. Press **Test connection**: it saves the details and sends a minimal message to the model.
 
-GitHub Models (`models.github.ai`) se retiró el 30 de julio de 2026; si aún tienes esa dirección, la app lo avisa.
+GitHub Models (`models.github.ai`) was retired on 30 July 2026; if you still have that address, the app says so.
 
-Después, abre el panel con el botón **Asistente** de la barra superior.
+Then open the panel with the **Assistant** button in the top bar.
 
-**Sobre los tokens**
+**About tokens**
 
-- Se escriben una sola vez en Ajustes. El backend los guarda en `~/.cadence-plan/settings.json` (en Windows, `C:\Users\<usuario>\.cadence-plan\settings.json`), fuera del proyecto y del repositorio. Para usar otra ubicación: `--settings`/`CADENCE_SETTINGS`.
-- El navegador nunca los recibe de vuelta: el campo solo dice "Hay un token guardado". Para cambiarlo, escribe otro. Para borrarlo, pulsa **Quitar token**.
-- Nunca los pegues en archivos del proyecto ni los subas al repositorio. Como red de seguridad, `.gitignore` excluye `settings.json`, `.cadence-plan/`, `*.token` y `.env*`.
-- Las peticiones usan el proxy del sistema y los certificados raíz de Windows. Si sale un error de certificado, hay que instalar el certificado raíz de la empresa en Windows.
+- They are typed once in the settings. The backend keeps them in `~/.cadence-plan/settings.json` (on Windows, `C:\Users\<user>\.cadence-plan\settings.json`), outside the project and the repository. For another location: `--settings`/`CADENCE_SETTINGS`.
+- The browser never gets them back: the field only says a token is saved. To change it, type another one. To delete it, press **Remove token**.
+- Never paste them into project files or push them to the repository. As a safety net, `.gitignore` excludes `settings.json`, `.cadence-plan/`, `*.token` and `.env*`.
+- Requests use the system proxy and the Windows root certificates. If a certificate error shows up, install your company's root certificate in Windows.
 
-## Dónde se guardan los archivos
+## Where files are kept
 
-- **Guardar** escribe el `.pod` en `./projects/` (configurable). **Guardar como…** pide un nombre dentro de esa carpeta.
-- **Descargar .pod** lo baja desde el navegador. **Exportar MS Project XML** genera un MSPDI.
-- **Abrir** acepta archivos de `./projects/`, subidas `.pod`, `.mpp` o `.xml` (MS Project, leídos con el `MicrosoftImporter` del motor) y copias de los ejemplos de `openproj_build/resources/samples/`. Los originales nunca se modifican. Un `.mpp` o `.xml` importado se guarda como `.pod`.
-- **Copias de recuperación:** cada 60 s, los proyectos con cambios nuevos sin guardar se copian en `./projects/.recuperacion/` y nunca sobre tu archivo. Al cerrar el backend con Ctrl+C se hace una última copia. Guardar o cerrar el proyecto borra su copia. Si el backend se cae, la Cartera muestra "Trabajo sin guardar recuperable": **Recuperar** abre la copia como `Nombre (recuperado).pod` y **Descartar** la borra.
-- **Ajustes de las integraciones** (dirección de Jira, endpoint del asistente y sus tokens): en `~/.cadence-plan/settings.json`, fuera del proyecto y del repositorio. El navegador nunca recibe los tokens de vuelta (D-27).
-- El motor no admite dos proyectos abiertos con el mismo nombre. Los proyectos nuevos se numeran ("Nuevo proyecto 2"), y abrir el mismo proyecto desde otro archivo da un aviso.
+- **Save** writes the `.pod` to `./projects/` (configurable). **Save as…** asks for a name inside that folder.
+- **Download .pod** downloads it from the browser. **Export MS Project XML** produces an MSPDI file.
+- **Open** accepts files from `./projects/`, `.pod`, `.mpp` or `.xml` uploads (MS Project, read with the engine's `MicrosoftImporter`) and copies of the samples in `openproj_build/resources/samples/`. The originals are never changed. An imported `.mpp` or `.xml` is saved as `.pod`.
+- **Recovery copies:** every 60 s, plans with new unsaved changes are copied to `./projects/.recuperacion/`, never over your file. Stopping the backend with Ctrl+C makes one last copy. Saving or closing the plan deletes its copy. If the backend crashes, the Plans page shows "Unsaved work you can recover": **Recover** opens the copy as `Name (recovered).pod` and **Discard** deletes it.
+- **Integration settings** (Jira address, the assistant's endpoint and their tokens): in `~/.cadence-plan/settings.json`, outside the project and the repository. The browser never gets the tokens back (D-27).
+- The engine does not allow two open plans with the same name. New plans are numbered ("New project 2"), and opening the same plan from another file gives a warning.
 
-## Compatibilidad de .pod
+## .pod compatibility
 
-El backend no tiene formato propio. Para abrir y guardar llama a `ProjectFactory.openProject` y `saveProject` con `LocalFileImporter`, igual que el menú Archivo del escritorio. Para verificarlo:
+The backend has no format of its own. To open and save it calls `ProjectFactory.openProject` and `saveProject` with `LocalFileImporter`, like the desktop File menu. To check it:
 
-1. **Tests automáticos:**
+1. **Automated tests:**
 
    ```bash
    tools/ant.sh -f backend/build.xml test
    ```
 
-   - `PodRoundTripTest.samplesSurviveRoundTrip`: abre cada ejemplo, lo guarda, lo vuelve a abrir y compara tareas (jerarquía, fechas, duraciones, % completado, hitos, ruta crítica, dependencias con tipo y lag, asignaciones con unidades y trabajo, costo, línea base, notas) y recursos. También comprueba la estructura del archivo (serialización Java + sección XML de recuperación) y que lo lea `LocalFileImporter`, la clase que usa el escritorio.
-   - `PodRoundTripTest.projectBuiltFromApiSurvivesRoundTrip`: crea un proyecto por la API con resumen, subtareas, dos recursos, asignaciones y una dependencia, y repite la misma comprobación.
-   - `LegacySuiteTest`: ejecuta sin cambios el test original `MicrosoftImporterTest`.
-   - `UndoTest`, `EngineMessagesTest`, `ImportTest`: deshacer y rehacer, avisos del motor, nombres únicos e importación de `.mpp` y `.xml`.
-\1 La redistribución automática pone en serie dos tareas que comparten recurso, en el ejemplo solo retrasa (nunca adelanta ni mueve tareas empezadas), no deja conflictos resolubles y se deshace en un paso.
-   - `ViewsTest`: los filtros coinciden con los indicadores calculados por el motor (crítica, hito, resumen…) y cada agrupación reparte todas las tareas de trabajo sin repetir ninguna.
-   - `ProjectEditingTest`: cambiar el inicio del proyecto reprograma y se guarda; mover tareas (antes, después, dentro de un resumen) conserva vínculos y asignaciones y se puede deshacer; no se puede mover un resumen dentro de sí mismo; borrar y sangrar varias tareas a la vez.
-   - `DataSafetyTest`: el indicador de cambios sin guardar sigue los cambios reales (descargar no cuenta como guardar). Las copias de recuperación solo se escriben si hay cambios nuevos, contienen la edición y desaparecen al guardar o cerrar.
-   - `WebMatchesReloadTest`: lo que muestra la web tras editar coincide con lo que calcula el motor al reabrir el `.pod` en otro proceso Java.
-   - `CalendarTest`: semana laboral, vacaciones de un recurso, validaciones, deshacer y persistencia. La ida y vuelta de calendarios se comprueba releyendo el `.pod` en **otro proceso Java**, porque los calendarios base viven en memoria compartida.
+   - `PodRoundTripTest.samplesSurviveRoundTrip`: opens each sample, saves it, opens it again and compares tasks (hierarchy, dates, durations, % complete, milestones, critical path, dependencies with type and lag, assignments with units and work, cost, baseline, notes) and resources. It also checks the file's structure (Java serialization + XML recovery section) and that `LocalFileImporter`, the class the desktop uses, reads it.
+   - `PodRoundTripTest.projectBuiltFromApiSurvivesRoundTrip`: builds a plan through the API with a summary, subtasks, two resources, assignments and a dependency, and runs the same check.
+   - `LegacySuiteTest`: runs the original `MicrosoftImporterTest` unchanged.
+   - `UndoTest`, `EngineMessagesTest`, `ImportTest`: undo and redo, engine alerts, unique names and `.mpp` and `.xml` import.
+   - `LevelingTest`: automatic leveling puts two tasks that share a person in sequence, only delays in the sample (never brings forward or moves started tasks), leaves no solvable conflicts, ignores finished tasks and undoes in one step.
+   - `ViewsTest`: the filters match the flags the engine works out (critical, milestone, summary…) and each grouping spreads all work tasks without repeating any.
+   - `ProjectEditingTest`: changing the plan's start reschedules and is saved; moving tasks (before, after, inside a summary) keeps links and assignments and can be undone; a summary cannot be moved inside itself; several tasks are deleted and indented at once; deleting a person and assigning people in bulk keep the work.
+   - `DataSafetyTest`: the unsaved-changes flag follows real changes (downloading does not count as saving). Recovery copies are only written when there are new changes, hold the edit and go away on save or close.
+   - `WebMatchesReloadTest`: what the web shows after an edit matches what the engine works out when it reopens the `.pod` in another Java process.
+   - `CalendarTest`: working week, a person's time off, validation, undo, persistence, imported holidays and holidays reaching people after save and reopen. The calendars' round trip is checked by reading the `.pod` in **another Java process**, because base calendars live in shared memory.
+   - `CompareTest`, `JiraTest`, `AssistantTest`: comparison against the last save and the baseline, Jira against a fake local server, and the assistant against a scripted model.
 
-2. **Con la ventana real del escritorio:**
-
-   ```bash
-   tools/ant.sh -f backend/build.xml desktop-check                          # proyecto de ejemplo construido por la API web
-   tools/ant.sh -f backend/build.xml desktop-check -Dpod="projects/Mi proyecto.pod"
-   ```
-
-   Arranca el ProjectLibre de escritorio (`com.projity.main.Main`, con su GUI Swing) con el archivo, por la misma ruta que Archivo > Abrir. Lee lo que muestra la ventana, lo compara campo a campo con lo que da el backend web y guarda una imagen de las vistas Gantt y Recursos. El resultado de la última ejecución, con las diferencias encontradas y cómo se corrigieron, está en [docs/VERIFICACION-ESCRITORIO.md](docs/VERIFICACION-ESCRITORIO.md).
-
-   También puedes abrirlo a mano (en Windows, separa el classpath con `;`) o con un ProjectLibre instalado:
+2. **With the real desktop window:**
 
    ```bash
-   java -cp "openproj_build/dist/projectlibre.jar:openproj_build/dist/lib/*:.tools/jaxb/*" com.projity.main.Main "projects/Mi proyecto.pod"
+   tools/ant.sh -f backend/build.xml desktop-check                          # a sample plan built through the web API
+   tools/ant.sh -f backend/build.xml desktop-check -Dpod="projects/My plan.pod"
    ```
 
-La comparación es semántica, no byte a byte: el motor reserializa sus objetos y renumera identificadores al cargar, así que dos guardados del mismo proyecto nunca son idénticos a nivel de bytes.
+   It starts the ProjectLibre desktop app (`com.projity.main.Main`, with its Swing GUI) with the file, along the same path as File > Open. It reads what the window shows, compares it field by field with what the web backend returns and saves a picture of the Gantt and Resources views. The result of the last run, with the differences found and how they were fixed, is in [docs/VERIFICACION-ESCRITORIO.md](docs/VERIFICACION-ESCRITORIO.md) (in Spanish).
 
-## Funciones de la interfaz
+   You can also open it by hand (on Windows, separate the classpath with `;`) or with an installed ProjectLibre:
 
-- **Proyecto:** tabla WBS con indentación, expandir y contraer, virtualización y edición en línea (doble clic o F2; Enter confirma; Esc cancela). Teclado: ↑/↓ seleccionar, Insert nueva tarea, Supr borrar, Tab/Mayús+Tab indentar, ←/→ contraer/expandir. **Selección múltiple** con Ctrl+clic y Mayús+clic: borrar, sangrar y mover actúan sobre todas. **Mover tareas** con los botones ↑ ↓, Alt+Mayús+↑/↓, o arrastrando el número de fila (antes, después o dentro de un resumen). Los vínculos y las asignaciones se conservan. **Recursos…** abre un selector con casillas y % de unidades, y permite crear un recurso sin salir del diálogo. Chips de vista: **Entrada**, **Esfuerzo**, **Seguimiento**, **Línea base** (barra gris de línea base), **Costo** y **Uso** (filas de asignación). Los nombres largos se editan en un cuadro ancho que se ajusta al texto, y el ancho de cada columna se cambia arrastrando el borde de su cabecera (doble clic lo restablece; se recuerda en el navegador).
-- **Esfuerzo:** trabajo (horas) junto a la duración, dedicación, tipo de tarea (unidades fijas, duración fija o trabajo fijo) y "condicionada por el esfuerzo", todo editable. El motor reparte el trabajo entre las asignaciones y, según el tipo de tarea, cambia la duración o las unidades, como el formulario de tarea del escritorio. El trabajo solo se indica en tareas con recursos (D-30). En las tareas condicionadas por el esfuerzo, cambiar los recursos mantiene el trabajo: quitarlos alarga la duración y, sin ninguno, la tarea vuelve a la duración que tenía (D-41).
-- **Seguimiento** (barra lateral): dónde está el plan a la fecha de estado, que se cambia en la misma vista. Muestra avance real frente al esperado (con la línea base si la hay), índice de plazo, fin previsto frente a la línea base, tareas vencidas y trabajo hecho. Incluye la **curva S** de trabajo acumulado (plan actual, línea base y real, con tooltip y vista de tabla), el **avance por fase** con una marca de lo esperado a la fecha, y listas de vencidas, de las que deberían haber empezado, de las próximas 2 semanas y de los próximos hitos. Cada tarea se abre en el proyecto. Las curvas y el valor ganado los calcula el motor (D-32). Si el plan tiene tareas de Jira, **Actualizar desde Jira…** trae su estado y sus horas cargadas (D-34).
-- **Riesgo** (barra lateral): puntos débiles del cronograma a la fecha de estado. Los clasifica en alto (fechas límite incumplidas, tareas vencidas), medio (desvío frente a la línea base, recursos sobreasignados, ruta crítica, tareas sin persona) y bajo (menos de 3 días de margen, sin predecesoras o sucesoras, fechas fijadas por restricciones, tareas de más de 20 días). Cada tarea se abre en el proyecto (D-36).
-- **Mi trabajo** (barra lateral): eliges quién eres entre los recursos de los proyectos abiertos y ves tus tareas de todos ellos: vencidas, en curso, próximas 2 semanas, más adelante y terminadas. El avance se edita ahí mismo (Ctrl+Z lo deshace en su proyecto). El nombre elegido se recuerda en el navegador y lo usa el filtro **Mis tareas** de la vista Proyecto (D-36).
-- **Mi equipo** (barra lateral): carga semanal de cada persona sumando todos los proyectos abiertos, como % de su capacidad, con las semanas sobreasignadas marcadas. Al pulsar una semana se ven las tareas que la llenan. Los escenarios no cuentan (D-36).
-- **Filtros extra** en la vista Proyecto: **Mis tareas** y **Activas entre dos fechas**. En la vista **Esfuerzo**, la columna **Calendario** da a una tarea un calendario propio (por ejemplo, 24 horas).
-- **Ayuda en pantalla:** casi todos los botones, columnas, indicadores y barras del Gantt explican qué hacen al pasar el ratón o al enfocarlos con el teclado. Las etiquetas con subrayado punteado tienen explicación (D-33).
-- **Exportar a PDF** (Archivo > Exportar a PDF…): un informe con las cifras clave, el cronograma simplificado (por fases, hasta un nivel o completo, con hitos, ruta crítica y línea base), la lista de hitos y el plan detallado, en A4, A3 o Carta apaisado. Se guarda con la impresora «Guardar como PDF» del navegador (D-31).
-- **Filtros y agrupación:** los mismos filtros (tareas críticas, hitos, en curso, desplazadas, con sobrecosto, que empiezan esta semana…) y agrupaciones (crítica/no crítica, duración, recursos, completas/incompletas) que define el motor para el Gantt de escritorio, con sus nombres. Además: búsqueda por nombre o número (sin tildes ni mayúsculas) y filtro por recurso. Al filtrar se mantiene la jerarquía: los resúmenes que contienen tareas coincidentes aparecen atenuados como contexto. Los grupos se contraen y se ven también como franja en el Gantt.
-- **Redistribución:** botón **Redistribuir ahora** (todos los recursos o uno): borra los retrasos anteriores y retrasa las tareas de menor precedencia hasta que ningún recurso esté sobreasignado. Conserva las tareas empezadas y las de mayor prioridad, y avisa del nuevo fin del proyecto y de los días que no tienen solución. Es un solo paso que se puede deshacer, y las fechas las sigue calculando el motor (D-24). A mano: chip "Redistribución" con la columna "Retraso de redistribución" editable (por ejemplo "3ed" = 3 días transcurridos). El motor reprograma la tarea con ese retraso. Un aviso indica qué recursos están sobreasignados y en cuántas tareas, las tareas afectadas llevan ⚠, los recursos un punto rojo, y hay un filtro "Con recursos sobreasignados". "Quitar redistribución" pone todos los retrasos a cero en un solo paso que se puede deshacer.
-- **Información del proyecto** (clic en las fechas de la cabecera o Archivo > Información del proyecto): nombre, fecha de inicio, fecha de estado, responsable y notas. Cambiar el inicio reprograma el proyecto.
-- **Gantt:** barras redondeadas, resúmenes, hitos, ruta crítica en rojo, % completado, flechas FS/SS/FF/SF, marcador de hoy, 6 niveles de zoom. Arrastrar una barra mueve la tarea (el motor crea la restricción "Iniciar no antes del"). Arrastrar el borde derecho cambia el fin. **Vincular arrastrando** desde el círculo que aparece a la derecha de una barra hasta otra tarea crea un vínculo Fin → Comienzo. Clic en una flecha abre el vínculo para cambiar el tipo o la demora, o para borrarlo.
-- **Recursos:** tabla editable (nombre, iniciales, grupo, capacidad, tasas) e histograma de carga frente a capacidad del calendario, calculado por el motor. En la vista Proyecto hay un panel inferior con el histograma alineado al Gantt.
-- **Calendarios:** calendario del proyecto, calendarios base (crear como copia, renombrar) y el calendario de cada recurso (basado en un calendario base). Las tareas con recursos siguen el calendario de sus recursos: si al importar un .pod los recursos usan la semana interna del motor, o un calendario base al que le faltan feriados del calendario del proyecto, el calendario del proyecto lo avisa y ofrece basarlos en él en un paso (D-29, D-40). Al abrir un archivo, los feriados guardados a una hora distinta de medianoche (que se veían en la lista pero el motor no aplicaba) pasan a contar, y un aviso dice cuáles (D-40). Se edita la semana laboral (laborable, no laborable o hasta 5 tramos horarios por día) y las excepciones por rango de fechas desde una vista de mes (vacaciones, festivos, jornadas especiales). Cada cambio reprograma el proyecto al momento y se puede deshacer.
-- **Escenarios** (Archivo > Nuevo escenario…): una copia del plan con cambios de recursos (capacidad, reasignar, quitar) y redistribución opcional. **Comparar** muestra el fin, el costo, el trabajo y las tareas que cambian frente al plan base. El Gantt del escenario marca las tareas nuevas y la posición en el plan base. **Adoptar como plan** o **Descartar** (D-25).
-- **Jira** (barra lateral, **solo lectura**): las fechas del plan frente a las de sus tickets, sin cambiar el plan: fechas distintas, tareas en las que pasaron días, tickets sin fecha o no encontrados y los del roadmap que no están en el plan, que se pueden importar (D-38).
-- **Importar de Jira** (Archivo > Importar de Jira…, Jira Data Center / Server o Cloud, **solo lectura**): una épica con sus incidencias o una consulta JQL, vista previa de lo que cada incidencia haría en el plan y una importación que es un solo paso de deshacer. Las de una épica van dentro de su placeholder en el roadmap o de una fase nueva, y no empiezan antes que él; el fin del placeholder queda como fecha límite de la fase, marcada en el Gantt y vigilada por Riesgo (D-43). Más adelante, la sección Jira avisa qué cambió en cada épica del plan (nuevas, cerradas, otros cambios, las que ya no están) y «Traer cambios…» lo aplica con vista previa (D-44). Cada tarea lleva la clave de su incidencia, así que importar otra vez actualiza en lugar de duplicar (D-26, D-42).
-- **Asistente** (botón ✦ Asistente; funciona con tu licencia de GitHub Copilot o con un servicio compatible con OpenAI, como Azure OpenAI u Ollama; ver D-35): pide cambios con tus palabras. Por ejemplo: "tenemos estas 5 tareas refinadas, asígnalas a Juan entre el 12 y el 30 de enero y adapta el plan". El asistente usa las mismas acciones que la app y el motor calcula las fechas. Lo prepara en una copia: ves la lista de cambios, la comparación y el Gantt, y lo ajustas con más mensajes. **Aplicar al plan** lo trae como un solo paso que Ctrl+Z deshace entero, y **Descartar** no toca el plan (D-27).
-- **Cartera:** proyectos abiertos, carpeta de proyectos, ejemplos y subida de archivos.
-- **Protección del trabajo:** el punto junto al nombre del archivo indica cambios sin guardar (descargar no cuenta como guardar). Cerrar un proyecto con cambios pregunta antes, y cerrar la pestaña del navegador también. Además hay copias de recuperación automáticas (ver arriba).
-- **Deshacer/rehacer** (↶ ↷, Ctrl+Z, Ctrl+Y o Ctrl+Mayús+Z, y el menú Archivo con el nombre de la acción). Cada acción web es un paso, aunque toque tareas y recursos a la vez. Usa los `UndoController` del motor y guarda hasta 100 pasos por proyecto.
-- **Avisos del motor:** lo que en el escritorio sería un diálogo aparece como aviso. Las confirmaciones (por ejemplo, "¿esta tarea puede comenzar antes del inicio del proyecto?") el motor las acepta solo, la web lo dice y se pueden deshacer.
-- Tema claro y oscuro (se recuerda en el navegador). Diseño probado con zoom del navegador al 100, 150 y 200 %.
+   ```bash
+   java -cp "openproj_build/dist/projectlibre.jar:openproj_build/dist/lib/*:.tools/jaxb/*" com.projity.main.Main "projects/My plan.pod"
+   ```
 
-## Limitaciones conocidas
+The comparison is semantic, not byte by byte: the engine reserializes its objects and renumbers ids on load, so two saves of the same plan are never identical byte for byte.
 
-- **Riesgo** analiza el cronograma con reglas fijas; no es un registro de riesgos, porque el motor no los modela. **Mi trabajo** y **Mi equipo** reconocen a una persona por su nombre de recurso: no hay cuentas ni servidor de recursos compartido, así que dos personas con el mismo nombre se suman como una (D-36).
-- Las **confirmaciones** del motor no se preguntan antes: se aplican con la respuesta por defecto del modo sin GUI (Aceptar / No), y la web lo avisa después para poder deshacer (D-05, D-13).
-- Los **calendarios base se comparten** entre todos los proyectos abiertos en el backend, igual que en el escritorio: editar "Estándar" afecta a cada proyecto abierto que lo use.
-- Con una agrupación activa no se puede cambiar la sangría (la estructura EDT no se ve).
-- La **redistribución automática es propia de Cadence Plan** (el original no la tiene): una heurística día a día, no un optimizador. No divide tareas ni cambia unidades, y un día en que una sola tarea supera la capacidad se informa sin resolverse (D-24).
-- No hay web para: vistas PERT/RBS, informes, subproyectos, campos personalizados. Siguen disponibles en el motor y en el escritorio.
-- **Mover tareas** usa cortar y pegar del motor, como el escritorio, porque `NodeModel.move` pierde las dependencias. Las tareas movidas reciben un identificador interno nuevo y la selección las sigue (D-20). Con una agrupación activa no se puede mover ni sangrar.
-- Los vínculos creados arrastrando son Fin → Comienzo sin demora: el tipo se cambia después, con clic en la flecha.
-- El selector de recursos compone el mismo texto que la columna "Nombres de recursos" del escritorio (`Ana[50%];Luis`). Un recurso con `;` o corchetes en el nombre puede confundir al motor; el diálogo lo avisa.
-- Las copias de recuperación se escriben cada 60 s. Si el proceso muere de golpe (corte de luz, `kill -9`) se pueden perder los cambios del último minuto.
-- El historial de deshacer vive en memoria: se pierde al cerrar el proyecto o reiniciar el backend, igual que en el escritorio.
-- Los textos de duración y tasas salen con los formatos del motor según el locale de la JVM (por ejemplo, "5 days" en inglés con locale `es`, igual que en el escritorio).
-- El **escritorio original** compila con JDK 21, pero para ejecutarlo en Java 11+ hay que añadir `.tools/jaxb/*` al classpath (ver el comando de arriba). Su empaquetado nativo (`rpm`, `deb`, `wix`, `mac`) no se ha probado.
-- Edición concurrente: un único usuario local. No hay bloqueo de archivos entre varias pestañas.
-- **Escenarios:** una tarea movida dentro de un escenario aparece en la comparación como quitada y nueva (mover es cortar y pegar, D-20).
-- **Jira:** solo lectura. Data Center / Server (token personal o usuario y contraseña) y Cloud (correo y token de API). El inicio de sesión único (SSO) por navegador no se admite: hace falta un token o una contraseña que Jira acepte por su API. No hay jerarquía de épicas ni puntos de historia, las estimaciones se redondean a horas enteras y no se admiten proxies con PAC (D-26, D-38). La parte de Cloud se probó contra la documentación de su API, no contra un Jira Cloud real.
-- **Asistente:** envía al modelo los datos del plan abierto (nombres, fechas, recursos). Su calidad depende del modelo configurado, y la conversación se pierde al reiniciar el backend. Si editas a mano el plan o la propuesta mientras está abierta, "Aplicar" se rechaza: descártala y vuelve a pedirla (D-27).
+## Interface features
 
-## Estructura
+- **Project:** WBS table with indentation, expand and collapse, virtualization and inline editing (double-click or F2; Enter confirms; Esc cancels). Keyboard: ↑/↓ select, Insert new task, Del delete, Tab/Shift+Tab indent, ←/→ collapse/expand. **Multiple selection** with Ctrl+click and Shift+click: delete, indent and move act on all of them. **Move tasks** with the ↑ ↓ buttons, Alt+Shift+↑/↓, or by dragging the row number (before, after or inside a summary). Links and assignments are kept. **People…** opens a picker with checkboxes and % units, and lets you create a person without leaving the dialog. View chips: **Entry**, **Effort**, **Tracking**, **Baseline** (grey baseline bar), **Cost**, **Usage** (assignment rows) and **Leveling**. Long names are edited in a wide box that fits the text, and each column's width is changed by dragging the edge of its header (double-click resets it; the browser remembers it).
+- **Search with Ctrl+K:** the **Search** button in the top bar (or Ctrl+K anywhere) finds a task, a person, a section or an action («import epic», «save baseline», «undo»…) and goes there with the keyboard. It ignores case and accents (D-53).
+- **Effort:** work (hours) next to duration, allocation, task type (fixed units, fixed duration or fixed work) and "effort driven", all editable. The engine spreads the work over the assignments and, depending on the task type, changes the duration or the units, like the desktop task form. Work can only be set on tasks with people (D-30). On effort-driven tasks, changing people keeps the work: removing them makes the task longer and, with nobody left, it goes back to the duration it had (D-41).
+- **Tracking** (sidebar): where the plan stands at the status date, which is changed in the same view. It shows actual progress against the expected one (against the baseline if there is one), the schedule index, the expected finish against the baseline, overdue tasks and work done. It includes the **S-curve** of accumulated work (current plan, baseline and actual, with a tooltip and a table view), **progress by phase** with a mark at what is expected by now, and lists of overdue tasks, tasks that should have started, the next 2 weeks and the next milestones. Each task opens in the project. The curves and earned value come from the engine (D-32). If the plan has Jira tasks, **Update from Jira…** brings their status and logged hours (D-34).
+- **Risk** (sidebar): the schedule's weak spots at the status date. It sorts them into high (missed deadlines, overdue tasks), medium (slips against the baseline, overallocated people, critical path, tasks with nobody assigned) and low (under 3 days of slack, no predecessors or successors, dates pinned by constraints, tasks over 20 days). Phases with a deadline count too. Each task opens in the project (D-36, D-43).
+- **Compare** (sidebar): the plan against the **last saved** version, the **baseline**, **another file** in the plans folder (an earlier copy) or, for a scenario, the plan it was copied from. It shows the finish, cost and work, what changed per task and per person, and a **summary** ready to copy into an email or a chat (moved tasks, how far the finish slipped, new and finished tasks). With no baseline yet, it offers to save one (D-50).
+- **My work** (sidebar): you choose who you are among the people of the open plans and see your tasks in all of them: overdue, in progress, next 2 weeks, later and done. Progress is edited right there (Ctrl+Z undoes it in its plan). The browser remembers the chosen name, and the **My tasks** filter of the Project view uses it (D-36).
+- **My team** (sidebar): each person's weekly load across all open plans, as a % of their capacity, with overallocated weeks marked. Clicking a week shows the tasks that fill it. Scenarios do not count (D-36).
+- **Extra filters** in the Project view: **My tasks** and **Active between two dates**. In the **Effort** view, the **Calendar** column gives a task a calendar of its own (for example, 24 hours).
+- **On-screen help:** almost every button, column, indicator and Gantt bar explains what it does on hover or keyboard focus. Labels with a dotted underline have an explanation (D-33).
+- **Export to PDF** (File > Export to PDF…): a report with the key figures, the simplified timeline (by phase, down to a level or complete, with milestones, critical path and baseline), the milestone list and the detailed plan, on landscape A4, A3 or Letter. It is saved with the browser's «Save as PDF» printer (D-31).
+- **Filters and grouping:** the same filters (critical tasks, milestones, in progress, slipped, over budget, starting this week…) and groupings (critical/not critical, duration, resources, complete/incomplete) that the engine defines for the desktop Gantt, with their names. Plus: search by name or number (ignoring accents and case) and a filter by person. Filtering keeps the hierarchy: summaries that hold matching tasks show dimmed as context. Groups collapse and also show as a band in the Gantt.
+- **Leveling:** the **Level now** button (everyone or one person) clears earlier delays and delays lower-priority tasks until nobody is overallocated. It keeps started and higher-priority tasks, and reports the plan's new finish and the days that have no solution. It is one undoable step, and the engine still works out the dates (D-24). Finished tasks are neither flagged nor counted (D-39). By hand: the "Leveling" chip with the editable "Leveling delay" column (for example "3ed" = 3 elapsed days). The engine reschedules the task with that delay. A notice says who is overallocated and on how many tasks, the affected tasks carry ⚠, people carry a red dot, and there is a "With overallocated people" filter. "Clear leveling" sets every delay to zero in one undoable step.
+- **Project information** (click the dates in the header or File > Project information…): name, start date, status date, manager and notes. Changing the start reschedules the plan.
+- **Gantt:** rounded bars, summaries, milestones, critical path in red, % complete, FS/SS/FF/SF arrows, a today marker, 6 zoom levels. Dragging a bar moves the task (the engine adds the "Start no earlier than" constraint). Dragging the right edge changes the finish. **Link by dragging** from the circle that shows at the right of a bar to another task creates a Finish → Start link. Clicking an arrow opens the link to change its type or lag, or to delete it. Deadlines show as a flag (red when the task misses it). With **Jira dates** on (toolbar, only when the plan has Jira tasks), each task shows its ticket's date next to its bar, highlighted when it differs from the plan; the plan's dates do not change (D-51).
+- **People** (formerly «Resources»): an editable table (name, initials, group, capacity, rates) and a histogram of load against the calendar's capacity, worked out by the engine. The Project view has a bottom panel with the histogram lined up with the Gantt. **Delete** warns which tasks the person is on and lets you hand them to someone else (D-45). With several tasks selected, **People…** adds, removes or replaces people on all of them at once (D-46).
+- **Calendars:** the project calendar, base calendars (create as a copy, rename) and each person's calendar (based on a base calendar). Tasks with people follow their people's calendar: if, after importing a .pod, people use the engine's built-in week, or a base calendar missing holidays of the project calendar, the project calendar says so and offers to base them on it in one step (D-29, D-40). On opening a file, holidays saved at a time other than midnight (which showed in the list but the engine did not apply) start to count, and a notice says which ones (D-40); people based on a hidden copy of the project calendar are moved onto it, so its holidays reach them (D-54). The working week is edited (working, non-working or up to 5 periods of hours a day), and exceptions by date range from a month view (time off, holidays, special days). **Import holidays (.ics)…** reads a calendar file from your country or company, including yearly events, and adds the chosen days in one undoable step (D-52). Each change reschedules the plan at once and can be undone.
+- **Scenarios** (File > New scenario…): a copy of the plan with people changes (capacity, reassign, remove) and optional leveling. **Compare** shows the finish, cost, work and the tasks that change against the base plan. The scenario's Gantt marks new tasks and their place in the base plan. **Adopt as plan** or **Discard** (D-25).
+- **Jira** (sidebar, **read-only**): the plan's dates against its tickets' dates, without changing the plan: differing dates, tasks where days have passed, tickets with no date or not found, and the roadmap's tickets that are not in the plan, which can be imported (D-38).
+- **Import from Jira** (File > Import from Jira…, Jira Data Center / Server or Cloud, **read-only**): an epic with its issues or a JQL query, a preview of what each issue would do in the plan and an import that is one undo step. An epic's issues go inside its placeholder in the roadmap or into a new phase, and start no earlier than it; the placeholder's finish is kept as the phase's deadline, marked in the Gantt and watched by Risk (D-43). Later, the Jira section reports what changed in each of the plan's epics (new, closed, other changes, no longer in the epic) and «Bring changes…» applies it with a preview (D-44). Each task carries its issue's key, so importing again updates instead of duplicating (D-26, D-42).
+- **Assistant** (the ✦ Assistant button; it works with your GitHub Copilot licence or with an OpenAI-compatible service such as Azure OpenAI or Ollama; see D-35): ask for changes in your own words. For example: "we have these 5 refined tasks, assign them to Ana between 12 and 30 January and adjust the plan". The assistant uses the same actions as the app and the engine works out the dates. It prepares them in a copy: you see the list of changes, the comparison and the Gantt, and you adjust it with more messages. **Apply to the plan** brings it in as one step that Ctrl+Z undoes whole, and **Discard** leaves the plan alone (D-27).
+- **Plans:** open plans, the plans folder, samples and file upload.
+- **Protecting your work:** the dot next to the file name means unsaved changes (downloading does not count as saving). Closing a plan with changes asks first, and so does closing the browser tab. There are also automatic recovery copies (see above).
+- **Undo/redo** (↶ ↷, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, and the File menu with the action's name). Each web action is one step, even when it touches tasks and people at once. It uses the engine's `UndoController`s and keeps up to 100 steps per plan.
+- **Engine alerts:** what would be a dialog on the desktop shows as a notice. The engine accepts confirmations on its own (for example, "can this task start before the plan's start?"), the web says so and they can be undone.
+- Light and dark themes (the browser remembers the choice). The layout was tested with browser zoom at 100, 150 and 200 %.
+
+## Known limitations
+
+- **Risk** checks the schedule with fixed rules; it is not a risk register, because the engine does not model risks. **My work** and **My team** match a person by their name: there are no accounts and no shared resource server, so two people with the same name add up as one (D-36).
+- The engine's **confirmations** are not asked first: they are applied with the default answer of the no-GUI mode (OK / No), and the web says so afterwards so they can be undone (D-05, D-13).
+- **Base calendars are shared** by all the plans open in the backend, as on the desktop: editing "Standard" affects every open plan that uses it.
+- With a grouping on, indentation cannot change (the WBS structure is not shown).
+- **Automatic leveling is Cadence Plan's own** (the original has none): a day-by-day heuristic, not an optimizer. It does not split tasks or change units, and a day when a single task is over capacity is reported without being solved (D-24).
+- There is no web view for: PERT/RBS views, reports, subprojects, custom fields. They are still available in the engine and on the desktop.
+- **Moving tasks** uses the engine's cut and paste, like the desktop, because `NodeModel.move` loses dependencies. Moved tasks get a new internal id and the selection follows them (D-20). With a grouping on, tasks cannot be moved or indented.
+- Links created by dragging are Finish → Start with no lag: change the type afterwards by clicking the arrow.
+- The people picker builds the same text as the desktop's "Resource names" column (`Ana[50%];Luis`). A person with `;` or brackets in their name can confuse the engine; the dialog warns about it.
+- Recovery copies are written every 60 s. If the process dies suddenly (power cut, `kill -9`), the last minute's changes can be lost.
+- The undo history lives in memory: it is lost when the plan closes or the backend restarts, as on the desktop.
+- Duration and rate texts use the engine's formats for the JVM's locale (for example, "5 days").
+- **Compare** against another file or the last save matches tasks by name: renaming a task shows it as removed and new.
+- The **original desktop app** builds with JDK 21, but running it on Java 11+ needs `.tools/jaxb/*` on the classpath (see the command above). Its native packaging (`rpm`, `deb`, `wix`, `mac`) has not been tested.
+- Concurrent editing: a single local user. There is no file locking between tabs.
+- **Scenarios:** a task moved inside a scenario shows in the comparison as removed and new (moving is cut and paste, D-20).
+- **Jira:** read-only. Data Center / Server (personal token, or user and password) and Cloud (email and API token). Browser single sign-on (SSO) is not supported: it needs a token or a password that Jira accepts through its API. There is no epic hierarchy or story points, estimates are rounded to whole hours, and PAC proxies are not supported (D-26, D-38). The Cloud part was checked against its API documentation, not against a real Jira Cloud.
+- **Assistant:** it sends the open plan's data (names, dates, people) to the model. Its quality depends on the model set up, and the conversation is lost when the backend restarts. If you edit the plan or the proposal by hand while it is open, "Apply" is refused: discard it and ask again (D-27).
+
+## Layout
 
 ```
-backend/            servidor Javalin (org.cadenceplan.engine / .server) y tests
-web/                SPA React + Vite
-tools/              wrapper de Ant, bootstrap de dependencias, helpers de scripts
+backend/            Javalin server (org.cadenceplan.engine / .server) and tests
+web/                React + Vite SPA
+tools/              Ant wrapper, dependency bootstrap, script helpers
 docs/               AUDIT.md, DECISIONS.md
-openproj_*/ projectlibre_*/   código original (CPAL); solo Alert.java tiene un cambio (D-13)
-projects/           carpeta de trabajo por defecto (ignorada por git)
+openproj_*/ projectlibre_*/   original code (CPAL); only Alert.java has a change (D-13)
+projects/           default working folder (ignored by git)
 ```
 
-## Licencia
+## Licence
 
-El código original y sus modificaciones están bajo la CPAL 1.0. Ver `openproj_build/license/`. El código nuevo de `backend/`, `web/` y `tools/` se distribuye en este fork bajo los mismos términos, con las obligaciones de atribución de [NOTICE.md](NOTICE.md).
+The original code and its changes are under the CPAL 1.0. See `openproj_build/license/`. The new code in `backend/`, `web/` and `tools/` is distributed in this fork under the same terms, with the attribution obligations in [NOTICE.md](NOTICE.md).

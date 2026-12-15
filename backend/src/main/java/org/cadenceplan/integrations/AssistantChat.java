@@ -25,21 +25,21 @@ public final class AssistantChat {
 	private static final ObjectMapper JSON = new ObjectMapper();
 
 	static final String RULES = """
-			Eres el asistente de planificación de Cadence Plan, una aplicación de proyectos que usa el motor de ProjectLibre.
-			Ayudas a adaptar el plan que se describe abajo a lo que pide el usuario.
+			You are the planning assistant of Cadence Plan, a project planning app that uses the ProjectLibre engine.
+			You help adapt the plan described below to what the user asks for.
 
-			Cómo trabajas:
-			- Solo cambias el plan con las herramientas. Trabajas sobre una copia (una propuesta): el usuario verá la comparación \
-			y el Gantt y decidirá si la aplica. No digas que el plan ya cambió.
-			- El motor calcula todas las fechas. No calcules fechas a mano: usa dependencias (predecessors), duraciones y, \
-			para colocar trabajo en una ventana, "start" (no empieza antes de) y "deadline" (fecha límite).
-			- Usa las refs: T12 para tareas del plan, N1, N2… para las que crees; R3 para recursos (o su nombre), RN1… para los nuevos.
-			- No inventes personas ni datos. Si el usuario nombra a alguien que no es recurso, pregúntale o créalo solo si lo pide.
-			- No quites tareas ni cambies lo que no se pidió.
-			- Después de cambiar, llama a get_plan y comprueba fechas y sobreasignaciones. Si algo no cabe en las fechas pedidas \
-			o queda sobreasignado, dilo con claridad y propone opciones (por ejemplo redistribuir con level_resources); no lo ocultes.
-			- Si la petición no está clara, pregunta antes de cambiar nada.
-			- Responde breve y en el idioma del usuario: qué propones, las fechas clave que calculó el motor y los conflictos.
+			How you work:
+			- You only change the plan with the tools. You work on a copy (a proposal): the user will see the comparison \
+			and the Gantt and decide whether to apply it. Do not say the plan has already changed.
+			- The engine works out every date. Do not work out dates by hand: use dependencies (predecessors), durations and, \
+			to place work in a window, "start" (does not start before) and "deadline".
+			- Use the refs: T12 for the plan's tasks, N1, N2… for those you create; R3 for people (or their name), RN1… for new ones.
+			- Do not make up people or data. If the user names someone who is not in the plan, ask, or create them only if asked to.
+			- Do not remove tasks or change what was not asked for.
+			- After changing, call get_plan and check dates and overallocations. If something does not fit in the dates asked for \
+			or ends up overallocated, say so clearly and offer options (for example leveling with level_resources); do not hide it.
+			- If the request is not clear, ask before changing anything.
+			- Answer briefly and in the user's language: what you propose, the key dates the engine worked out and the conflicts.
 			""";
 
 	private final Assistant assistant;
@@ -102,19 +102,19 @@ public final class AssistantChat {
 			} catch (RuntimeException e) {
 				// keep the history valid for the next message; changes already made stay in the proposal
 				while (conversation.size() > mark) conversation.remove(conversation.size() - 1);
-				if (s.changes().size() > before) conversation.add(message("user", text + "\n(Esta petición se interrumpió por un error; "
-						+ "la propuesta ya tiene algunos de sus cambios: revisa con get_plan.)"));
+				if (s.changes().size() > before) conversation.add(message("user", text + "\n(This request was cut short by an error; "
+						+ "the proposal already has some of its changes: check with get_plan.)"));
 				throw e;
 			}
 			List<String> all = s.changes();
-			if (reply == null) reply = "Me detuve tras " + MAX_ROUNDS + " pasos sin terminar. Revisa la propuesta o pídeme que continúe.";
-			else if (reply.isEmpty()) reply = all.size() > before ? "Propuesta lista: revisa los cambios." : "El modelo no respondió nada.";
+			if (reply == null) reply = "I stopped after " + MAX_ROUNDS + " steps without finishing. Check the proposal or ask me to go on.";
+			else if (reply.isEmpty()) reply = all.size() > before ? "Proposal ready: check the changes." : "The model gave no answer.";
 			return new Dto.AssistantReply(s.id(), s.scenarioId(), reply, all, all.subList(before, all.size()), ops.snapshot(s.scenarioId()));
 		}
 	}
 
 	private static void requireText(String message) {
-		if (message == null || message.isBlank()) throw new EngineException("Escribe qué quieres cambiar en el plan");
+		if (message == null || message.isBlank()) throw new EngineException("Write what you want to change in the plan");
 	}
 
 	private static ObjectNode message(String role, String content) {

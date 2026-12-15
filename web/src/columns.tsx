@@ -4,13 +4,13 @@ import { DAY, formatDate, hours, money, percent, toInputDate, withDay } from './
 export type ViewChip = 'entry' | 'effort' | 'tracking' | 'baseline' | 'cost' | 'usage' | 'leveling';
 
 export const CHIPS: { id: ViewChip; label: string; help: string }[] = [
-  { id: 'entry', label: 'Entrada', help: 'Para crear el plan: nombre, duración, fechas, predecesoras y recursos de cada tarea.' },
-  { id: 'effort', label: 'Esfuerzo', help: 'Trabajo en horas junto a la duración, dedicación y tipo de tarea: qué cambia cuando cambias el trabajo.' },
-  { id: 'tracking', label: 'Seguimiento', help: 'Para registrar el avance: % completado y fechas reales de comienzo y fin.' },
-  { id: 'baseline', label: 'Línea base', help: 'Compara las fechas actuales con las de la línea base (el plan aprobado guardado) y muestra cuántos días se desvía cada tarea.' },
-  { id: 'cost', label: 'Costo', help: 'Costo y trabajo de cada tarea, calculados con las tarifas de sus recursos.' },
-  { id: 'usage', label: 'Uso', help: 'Cada tarea con sus asignaciones debajo: qué recurso, a qué % y cuántas horas.' },
-  { id: 'leveling', label: 'Redistribución', help: 'Resolver sobreasignaciones (un recurso con más trabajo que horas disponibles) retrasando tareas, a mano o automáticamente.' },
+  { id: 'entry', label: 'Entry', help: "To build the plan: each task's name, duration, dates, predecessors and people." },
+  { id: 'effort', label: 'Effort', help: 'Work in hours next to duration, allocation and task type: what changes when you change the work.' },
+  { id: 'tracking', label: 'Tracking', help: 'To record progress: % complete and actual start and finish dates.' },
+  { id: 'baseline', label: 'Baseline', help: 'Compares the current dates with the baseline (the approved plan that was saved) and shows how many days each task is off.' },
+  { id: 'cost', label: 'Cost', help: "Each task's cost and work, worked out from its people's rates." },
+  { id: 'usage', label: 'Usage', help: 'Each task with its assignments below it: who, at what % and how many hours.' },
+  { id: 'leveling', label: 'Leveling', help: 'Resolve overallocations (a person with more work than available hours) by delaying tasks, by hand or automatically.' },
 ];
 
 export type Editor =
@@ -39,45 +39,45 @@ export interface Column {
 
 const name: Column = {
   id: 'name',
-  label: 'Nombre de la tarea',
+  label: 'Task name',
   width: 17,
   long: true,
-  help: 'Nombre de la tarea. Doble clic o F2 para editarlo. Las tareas con flecha son resúmenes (fases): sus fechas y totales salen de las tareas que contienen.',
+  help: "The task's name. Double-click or F2 to edit it. Tasks with an arrow are summaries (phases): their dates and totals come from the tasks they hold.",
   render: (t) => t.name,
   editor: { type: 'text', get: (t) => t.name, set: (v) => ({ name: v }) },
 };
 const duration: Column = {
   id: 'duration',
-  label: 'Duración',
+  label: 'Duration',
   width: 6.5,
-  help: 'Tiempo laborable que dura la tarea: «5d» = 5 días, «3h» = 3 horas, «2w» = 2 semanas, «0» = hito. Los días se cuentan según el calendario.',
+  help: 'Working time the task lasts: «5d» = 5 days, «3h» = 3 hours, «2w» = 2 weeks, «0» = milestone. Days are counted with the calendar.',
   render: (t) => t.durationText ?? '',
   leafOnly: true,
   editor: { type: 'text', get: (t) => t.durationText ?? '', set: (v) => ({ duration: v }) },
 };
 const start: Column = {
   id: 'start',
-  label: 'Inicio',
+  label: 'Start',
   width: 6.5,
-  help: 'Fecha de comienzo calculada. Si la escribes a mano, la tarea queda fijada con la restricción «No comenzar antes del».',
+  help: 'The calculated start date. If you type it, the task is pinned with the constraint «Start no earlier than».',
   render: (t) => formatDate(t.start),
   leafOnly: true,
   editor: { type: 'date', get: (t) => toInputDate(t.start), set: (v, t) => ({ start: withDay(t.start, v) }) },
 };
 const finish: Column = {
   id: 'finish',
-  label: 'Fin',
+  label: 'Finish',
   width: 6.5,
-  help: 'Fecha de fin calculada a partir del inicio, la duración y el calendario. Si la cambias, cambia la duración.',
+  help: 'The finish date worked out from the start, the duration and the calendar. Changing it changes the duration.',
   render: (t) => formatDate(t.finish),
   leafOnly: true,
   editor: { type: 'date', get: (t) => toInputDate(t.finish), set: (v, t) => ({ finish: withDay(t.finish, v) }) },
 };
 const deadline: Column = {
   id: 'deadline',
-  label: 'Fecha límite',
+  label: 'Deadline',
   width: 6.5,
-  help: 'Fecha comprometida (también en fases). No mueve el plan: el Gantt la marca y Riesgo avisa si el fin previsto la pasa. Bórrala para quitarla.',
+  help: 'A committed date (on phases too). It does not move the plan: the Gantt marks it and Risk warns if the expected finish passes it. Clear it to remove it.',
   render: (t) => (t.deadline ? formatDate(t.deadline) : ''),
   editor: {
     type: 'date',
@@ -88,26 +88,26 @@ const deadline: Column = {
 };
 const predecessors: Column = {
   id: 'pred',
-  label: 'Predecesoras',
+  label: 'Predecessors',
   width: 7,
-  help: 'Tareas que deben ocurrir antes, por su número. «3» = empieza cuando termina la 3. «3CC» = empiezan a la vez, «3FF» = terminan a la vez. «3+2d» añade 2 días de espera. Varias se separan con «;».',
+  help: 'Tasks that must happen first, by number. «3» = starts when 3 finishes. «3SS» = they start together, «3FF» = they finish together. «3+2d» adds 2 days of lag. Separate several with «;».',
   render: (t) => t.predecessorsText ?? '',
   editor: { type: 'text', get: (t) => t.predecessorsText ?? '', set: (v) => ({ predecessors: v }) },
 };
 const resources: Column = {
   id: 'res',
-  label: 'Recursos',
+  label: 'People',
   width: 11,
-  help: 'Quién hace la tarea. «Ana[50%]» = Ana dedicada a media jornada. Doble clic abre el selector de recursos.',
+  help: 'Who does the task. «Ana[50%]» = Ana at half time. Double-click opens the people picker.',
   render: (t) => t.resourceNames ?? '',
   leafOnly: true,
   editor: { type: 'text', get: (t) => t.resourceNames ?? '', set: (v) => ({ resourceNames: v }) },
 };
 const pct: Column = {
   id: 'pct',
-  label: '% compl.',
+  label: '% done',
   width: 5.5,
-  help: 'Porcentaje completado de la tarea. Escribe el avance real para que el seguimiento y la curva S lo reflejen.',
+  help: "The task's percent complete. Type the actual progress so tracking and the S-curve show it.",
   align: 'right',
   render: (t) => percent(t.percentComplete),
   leafOnly: true,
@@ -118,10 +118,10 @@ const pct: Column = {
   },
 };
 const DATE_HELP: Record<string, string> = {
-  as: 'Fecha en que la tarea empezó de verdad. Se rellena al registrar avance.',
-  af: 'Fecha en que la tarea terminó de verdad. Se rellena al llegar al 100 %.',
-  bs: 'Inicio según la línea base: el plan aprobado que se guardó para comparar.',
-  bf: 'Fin según la línea base: el plan aprobado que se guardó para comparar.',
+  as: 'The date the task actually started. Filled in when progress is recorded.',
+  af: 'The date the task actually finished. Filled in when it reaches 100 %.',
+  bs: 'The start in the baseline: the approved plan saved for comparison.',
+  bf: 'The finish in the baseline: the approved plan saved for comparison.',
 };
 const date = (id: string, label: string, get: (t: Task) => number | null): Column => ({
   id,
@@ -132,9 +132,9 @@ const date = (id: string, label: string, get: (t: Task) => number | null): Colum
 });
 const variance: Column = {
   id: 'var',
-  label: 'Var. fin',
+  label: 'Finish var.',
   width: 5.5,
-  help: 'Días de diferencia entre el fin actual y el fin de la línea base. Positivo = la tarea termina más tarde de lo aprobado.',
+  help: 'Days between the current finish and the baseline finish. Positive = the task finishes later than approved.',
   align: 'right',
   render: (t) => {
     if (!t.baselineFinish) return '';
@@ -145,51 +145,51 @@ const variance: Column = {
 /** the engine schedules the task this much later (TaskSchedule); "5ed" = 5 elapsed days */
 const levelingDelay: Column = {
   id: 'lvl',
-  label: 'Retraso de redistribución',
+  label: 'Leveling delay',
   width: 8,
-  help: 'Cuánto se retrasa la tarea para que sus recursos no estén sobreasignados. «3ed» = 3 días transcurridos (cuentan fines de semana). 0 = sin retraso.',
+  help: 'How much the task is delayed so its people are not overallocated. «3ed» = 3 elapsed days (weekends count). 0 = no delay.',
   align: 'right',
   render: (t) => (t.levelingDelay ? t.levelingDelayText ?? '' : ''),
   leafOnly: true,
   editor: { type: 'text', get: (t) => (t.levelingDelay ? t.levelingDelayText ?? '' : '0'), set: (v) => ({ levelingDelay: v.trim() || '0' }) },
 };
-const cost: Column = { id: 'cost', label: 'Costo', width: 7.5, align: 'right', help: 'Costo de la tarea: horas de trabajo por la tarifa de cada recurso, más los costos por uso.', render: (t) => money(t.cost) };
+const cost: Column = { id: 'cost', label: 'Cost', width: 7.5, align: 'right', help: "The task's cost: hours of work times each person's rate, plus per-use costs.", render: (t) => money(t.cost) };
 const work: Column = {
   id: 'work',
-  label: 'Trabajo',
+  label: 'Work',
   width: 6.5,
   align: 'right',
-  help: 'Esfuerzo total en horas de persona. No es lo mismo que la duración: 2 personas a tiempo completo durante 5 días son 80 h de trabajo.',
+  help: 'Total effort in person-hours. Not the same as duration: 2 people full time for 5 days are 80 h of work.',
   render: (t) => hours(t.workHours),
 };
 
 const TASK_TYPES = [
-  { value: '0', label: 'Unidades fijas' },
-  { value: '1', label: 'Duración fija' },
-  { value: '2', label: 'Trabajo fijo' },
+  { value: '0', label: 'Fixed units' },
+  { value: '1', label: 'Fixed duration' },
+  { value: '2', label: 'Fixed work' },
 ];
 /** what changes when work changes: the engine follows the task type, like the desktop task form */
 const taskType: Column = {
   id: 'type',
-  label: 'Tipo de tarea',
+  label: 'Task type',
   width: 8,
-  help: 'Qué se mantiene fijo al cambiar el trabajo, la duración o las unidades. Unidades fijas: más trabajo alarga la tarea. Duración fija: más trabajo sube la dedicación. Trabajo fijo: más personas acortan la tarea.',
+  help: 'What stays fixed when work, duration or units change. Fixed units: more work makes the task longer. Fixed duration: more work raises the allocation. Fixed work: more people make the task shorter.',
   render: (t) => (t.summary ? '' : TASK_TYPES[t.taskType]?.label ?? ''),
   leafOnly: true,
   editor: { type: 'select', options: TASK_TYPES, get: (t) => String(t.taskType), set: (v) => ({ taskType: Number(v) }) },
 };
 const effortDriven: Column = {
   id: 'driven',
-  label: 'Condicionada por el esfuerzo',
+  label: 'Effort driven',
   width: 7,
-  help: 'Sí: al añadir o quitar recursos, el trabajo total se mantiene y se reparte (más personas, menos duración). No: cada recurso añadido suma su propio trabajo.',
+  help: 'Yes: adding or removing people keeps the total work and shares it (more people, less duration). No: each person added brings their own work.',
   align: 'center',
-  render: (t) => (t.summary ? '' : t.effortDriven ? 'Sí' : 'No'),
+  render: (t) => (t.summary ? '' : t.effortDriven ? 'Yes' : 'No'),
   leafOnly: true,
   editor: {
     type: 'select',
     options: [
-      { value: 'true', label: 'Sí' },
+      { value: 'true', label: 'Yes' },
       { value: 'false', label: 'No' },
     ],
     get: (t) => String(t.effortDriven),
@@ -200,15 +200,15 @@ const effortDriven: Column = {
 const workEdit: Column = {
   ...work,
   leafOnly: true,
-  canEdit: (t) => (t.resourceNames ? true : 'Asigna un recurso para indicar el trabajo: sin recursos, la tarea solo tiene duración'),
+  canEdit: (t) => (t.resourceNames ? true : 'Assign someone to set the work: with no people, the task only has a duration'),
   editor: { type: 'text', get: (t) => `${Math.round(t.workHours * 100) / 100}h`, set: (v) => ({ work: /^\s*\d+([.,]\d+)?\s*$/.test(v) ? `${v.trim().replace(',', '.')}h` : v }) },
 };
 /** work over working time: 100% = one full-time person for the whole task */
 const allocation: Column = {
   id: 'load',
-  label: 'Dedicación',
+  label: 'Allocation',
   width: 6,
-  help: 'Trabajo dividido entre la duración: 100 % = una persona a tiempo completo toda la tarea; 150 % = una y media.',
+  help: 'Work divided by duration: 100 % = one person full time for the whole task; 150 % = one and a half.',
   align: 'right',
   render: (t) => (t.summary || t.duration <= 0 || t.workHours <= 0 ? '' : percent(t.workHours / (t.duration / 3_600_000))),
 };
@@ -216,8 +216,8 @@ const allocation: Column = {
 export const COLUMNS: Record<ViewChip, Column[]> = {
   entry: [name, duration, start, finish, predecessors, resources],
   effort: [name, workEdit, duration, allocation, taskType, effortDriven, resources],
-  tracking: [name, pct, date('as', 'Comienzo real', (t) => t.actualStart), date('af', 'Fin real', (t) => t.actualFinish), duration, finish, deadline],
-  baseline: [name, date('bs', 'Inicio LB', (t) => t.baselineStart), date('bf', 'Fin LB', (t) => t.baselineFinish), start, finish, deadline, variance],
+  tracking: [name, pct, date('as', 'Actual start', (t) => t.actualStart), date('af', 'Actual finish', (t) => t.actualFinish), duration, finish, deadline],
+  baseline: [name, date('bs', 'Baseline start', (t) => t.baselineStart), date('bf', 'Baseline finish', (t) => t.baselineFinish), start, finish, deadline, variance],
   cost: [name, cost, work, resources],
   usage: [name, work, duration, start, finish],
   leveling: [name, levelingDelay, duration, start, finish, resources],
