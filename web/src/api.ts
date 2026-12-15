@@ -187,6 +187,8 @@ export type TaskChanges = Partial<{
   work: string;
   taskType: number;
   effortDriven: boolean;
+  /** a committed date (null: none); it does not move the plan */
+  deadline: number | null;
 }>;
 
 /** A change to a work resource when creating a scenario (uids of the base plan). */
@@ -382,6 +384,20 @@ export interface JiraImportBody {
   startNotBefore?: number | null;
   groupUid?: number | null;
   groupKey?: string | null;
+  /** keep groupUid's finish as its deadline before it becomes a phase (D-43) */
+  keepFinish?: boolean;
+  /** also set each task's % complete from Jira (done: 100 %); removeUids: tasks to delete, in the same undo step (D-44) */
+  progress?: boolean;
+  removeUids?: number[];
+}
+
+/** A task in an epic's phase whose issue is no longer in the epic (D-44) */
+export interface JiraEpicGone {
+  taskUid: number;
+  taskId: number;
+  key: string;
+  name: string;
+  percentComplete: number;
 }
 
 /** An epic's issues ready to import (D-42); taskUid: the plan task suggested for them, by key or name; group: name for a new phase */
@@ -391,6 +407,8 @@ export interface JiraEpic {
   taskUid: number | null;
   matchedBy: 'key' | 'name' | null;
   group: string;
+  /** tasks in the epic's phase whose issue left the epic (only when the phase carries its key) */
+  gone: JiraEpicGone[];
 }
 
 export type MoveWhere = 'before' | 'after' | 'into';

@@ -340,16 +340,21 @@ export function JiraImportDialog(props: {
   initialJql?: string;
   /** which tab opens first; a query given opens the JQL one */
   initialMode?: ImportMode;
+  /** an epic to look up as soon as the dialog opens (from the Jira section's list of epics) */
+  initialEpic?: string;
 }) {
   const [mode, setMode] = useState<ImportMode>(() =>
     props.initialJql ? 'jql' : props.initialMode ?? (localStorage.getItem('cadence.jira.importMode') === 'jql' ? 'jql' : 'epic'),
   );
   const [jql, setJql] = useState(() => props.initialJql ?? localStorage.getItem('cadence.jira.jql') ?? 'project = ABC AND sprint in openSprints() ORDER BY rank');
-  const [epicKey, setEpicKey] = useState(() => localStorage.getItem('cadence.jira.epic') ?? '');
+  const [epicKey, setEpicKey] = useState(() => props.initialEpic ?? localStorage.getItem('cadence.jira.epic') ?? '');
+  /** tasks whose issue left the epic, to delete (D-44) */
+  const [removing, setRemoving] = useState<Set<number>>(new Set());
   const [epic, setEpic] = useState<JiraEpic | null>(null);
   /** where an epic's issues go: a plan task's uid, or '' for a new phase */
   const [target, setTarget] = useState('');
   const [link, setLink] = useState(true);
+  const [keepFinish, setKeepFinish] = useState(true);
   const [startNotBefore, setStartNotBefore] = useState('');
   const [max, setMax] = useState(200);
   const [items, setItems] = useState<JiraPreviewItem[] | null>(null);
@@ -388,18 +393,24 @@ export function JiraImportDialog(props: {
     localStorage.setItem('cadence.jira.jql', jql);
     searching$(async () => show(await api.jiraSearch(id, jql, max)));
   };
-  const searchEpic = () => {
-    localStorage.setItem('cadence.jira.epic', epicKey.trim());
+  const searchEpic = (key = epicKey) => {
+    localStorage.setItem('cadence.jira.epic', key.trim());
     searching$(async () => {
-      const e = await api.jiraEpic(id, epicKey.trim());
+      const e = await api.jiraEpic(id, key.trim());
       const uid = e.taskUid == null ? '' : String(e.taskUid);
       setEpic(e);
       setTarget(uid);
       setStartNotBefore(startFor(uid, e));
+      // started tasks keep their progress unless chosen: removing them is a deliberate choice
+      setRemoving(new Set(e.gone.filter((g) => g.percentComplete === 0).map((g) => g.taskUid)));
       show(e.items);
     });
   };
-  const search = mode === 'epic' ? searchEpic : searchJql;
+  useEffect(() => {
+    if (props.initialEpic) searchEpic(props.initialEpic);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const search = mode === 'epic' ? () => searchEpic() : searchJql;
   const switchTo = (m: ImportMode) => {
     if (m === mode) return;
     localStorage.setItem('cadence.jira.importMode', m);
@@ -431,6 +442,18 @@ export function JiraImportDialog(props: {
         : `«${targetTask.name}» (fila ${targetTask.id}) pasa a ser una fase con estas tareas: sus fechas y su trabajo saldrán de ellas` +
           (targetTask.resourceNames ? `, y deja de estar asignada a ${targetTask.resourceNames} para no contar dos veces ese trabajo.` : '.');
   const linkable = !!epic && !!targetTask && !JIRA_KEY.test(targetTask.name);
+  /** a placeholder's finish is lost once it is a phase: it can stay as its deadline (D-43) */
+  const keepable = !!epic && !!targetTask && !targetTask.summary && targetTask.deadline == null;
+  /** the epic is already in the plan as this phase: what left the epic can be taken out (D-44) */
+  const gone = epic && epic.matchedBy === 'key' && targetTask?.uid === epic.taskUid ? epic.gone : [];
+  const removals = gone.filter((g) => removing.has(g.taskUid));
+  const total = checked.size + removals.length;
+  const toggleRemove = (uid: number) => {
+    const next = new Set(removing);
+    if (next.has(uid)) next.delete(uid);
+    else next.add(uid);
+    setRemoving(next);
+  };
 
   return (
     <Modal
@@ -438,7 +461,7 @@ export function JiraImportDialog(props: {
       wide
       onCancel={props.onCancel}
       onSubmit={() => {
-        if (!items || checked.size === 0) return search();
+        if (!items || total === 0) return search();
         const issues = items.filter((i) => checked.has(i.issue.key)).map((i) => i.issue);
         if (mode === 'epic' && epic)
           props.onImport({
@@ -446,6 +469,9 @@ export function JiraImportDialog(props: {
             group: targetTask ? null : epic.group,
             groupUid: targetTask ? targetTask.uid : null,
             groupKey: linkable && link ? epic.epic.key : null,
+            keepFinish: keepable && keepFinish,
+            progress: true,
+            removeUids: removals.map((g) => g.taskUid),
             createResources,
             startNotBefore: startNotBefore ? Date.parse(startNotBefore) : null,
           });
@@ -483,7 +509,7 @@ export function JiraImportDialog(props: {
               }}
             />
           </label>
-          <button type="button" className="btn" onClick={searchEpic} disabled={!epicKey.trim() || searching}>
+          <button type="button" className="btn" onClick={() => searchEpic()} disabled={!epicKey.trim() || searching}>
             {searching ? 'Buscando…' : 'Buscar'}
           </button>
         </div>
@@ -540,13 +566,19 @@ export function JiraImportDialog(props: {
                   Vincularla a la épica: pasa a llamarse «{epic.epic.key} · {targetTask!.name.trim()}»
                 </label>
               )}
+              {keepable && (
+                <label className="check-row" title="Como fase, su fin saldrá de las tareas de la épica. Con la fecha límite no se pierde la fecha comprometida: el Gantt la marca y Riesgo avisa si la fase termina después. Se puede cambiar o borrar en la columna «Fecha límite» (vistas Seguimiento y Línea base).">
+                  <input type="checkbox" checked={keepFinish} onChange={(e) => setKeepFinish(e.target.checked)} />
+                  Guardar su fin actual, {formatDate(targetTask!.finish)}, como fecha límite de la fase
+                </label>
+              )}
             </>
           )}
         </div>
       )}
 
       {items && (items.length === 0 ? (
-        <p className="muted">{mode === 'epic' ? 'La épica no tiene incidencias, o no tienes permiso para verlas.' : 'La consulta no devolvió incidencias.'}</p>
+        gone.length === 0 && <p className="muted">{mode === 'epic' ? 'La épica no tiene incidencias, o no tienes permiso para verlas.' : 'La consulta no devolvió incidencias.'}</p>
       ) : (
         <div className="jira-results">
           <table className="data-table">
@@ -594,6 +626,31 @@ export function JiraImportDialog(props: {
         </div>
       ))}
 
+      {gone.length > 0 && (
+        <section className="jira-gone" aria-label="Ya no están en la épica">
+          <h4>
+            Ya no están en la épica <span className="badge muted-badge">{gone.length}</span>
+          </h4>
+          <p className="muted small">
+            Están en la fase pero Jira ya no las lista en la épica: se movieron a otra, se borraron o no tienes permiso para verlas. Las marcadas se quitan
+            del plan (Ctrl+Z las devuelve). Las que tienen avance no se marcan solas.
+          </p>
+          <ul>
+            {gone.map((g) => (
+              <li key={g.taskUid} className={removing.has(g.taskUid) ? '' : 'unchecked'}>
+                <label className="check-row">
+                  <input type="checkbox" checked={removing.has(g.taskUid)} onChange={() => toggleRemove(g.taskUid)} />
+                  <span className="ellipsis">
+                    <span className="muted">{g.taskId}</span> {g.name}
+                  </span>
+                  {g.percentComplete > 0 && <span className="muted small nowrap">{Math.round(g.percentComplete * 100)} % hecho</span>}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {items && items.length > 0 && (
         <div className="jira-options">
           {mode === 'epic' ? (
@@ -615,8 +672,14 @@ export function JiraImportDialog(props: {
       )}
       <Actions
         onCancel={props.onCancel}
-        submit={!items ? 'Buscar' : `Importar ${checked.size}${checked.size ? ` (${counts.new} nuevas, ${counts.update + counts.same} existentes)` : ''}`}
-        disabled={items != null && checked.size === 0}
+        submit={
+          !items
+            ? 'Buscar'
+            : mode === 'epic' && epic?.matchedBy === 'key' && targetTask?.uid === epic.taskUid
+              ? `Traer ${total} ${total === 1 ? 'cambio' : 'cambios'}`
+              : `Importar ${checked.size}${checked.size ? ` (${counts.new} nuevas, ${counts.update + counts.same} existentes)` : ''}`
+        }
+        disabled={items != null && total === 0}
       />
     </Modal>
   );

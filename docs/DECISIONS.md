@@ -324,3 +324,22 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **El placeholder pasa a ser la fase:** sus fechas y su trabajo salen de las tareas nuevas. Se le quitan los recursos, porque el motor conserva las asignaciones de una fase y ese trabajo se contaría dos veces. Por defecto se le antepone la clave de la épica («WEB-100 · Checkout») para que la sección Jira la compare con la épica y una nueva importación la encuentre.
 - **Fechas:** las tareas nuevas quedan con «No comenzar antes de» el inicio del placeholder (o la fecha de inicio de la épica en Jira, si no hay placeholder), para que no salten al inicio del proyecto. El usuario puede cambiar o vaciar esa fecha. Las tareas que ya estaban en el plan no cambian de fecha.
 - Todo es un solo paso de deshacer: vuelve el placeholder con su nombre, duración y recursos, y se quitan las tareas y los recursos creados.
+
+## D-43 · La fecha comprometida del placeholder queda como fecha límite
+
+- **Problema:** al importar una épica en su placeholder (D-42), el placeholder pasa a ser una fase y su fin sale de las tareas de la épica. La fecha que estaba comprometida en el roadmap se perdía.
+- **Decisión:** al importar, el fin del placeholder queda como **fecha límite** de la fase (casilla marcada por defecto en el diálogo, solo si la tarea no tenía ya una). La fecha límite no mueve el plan.
+- **Dónde se ve:** el Gantt marca la fecha límite de cada tarea o fase con una bandera, roja cuando el fin previsto la pasa. Riesgo avisa también por las fases, no solo por las tareas. La columna «Fecha límite» de las vistas Seguimiento y Línea base permite cambiarla o borrarla.
+- **Deshacer:** la edición del motor no sabía volver a «sin fecha límite», así que deshacer dejaba la fecha puesta. Las fechas límite se cambian ahora con su propio paso de deshacer.
+- **De paso:** la búsqueda de tareas muestra también las fases cuyo nombre coincide (antes solo las mostraba si alguna tarea de adentro coincidía), así que buscar la clave de una épica encuentra su fase.
+
+## D-44 · Traer los cambios de una épica ya importada
+
+- **Necesidad:** después de importar una épica (D-42), en Jira se le agregan incidencias, se cierran o se mueven a otra épica. El plan tiene que poder ponerse al día sin volver a cargarlo a mano.
+- **Dónde:** la sección Jira lista las **Épicas del plan** (fases cuyo nombre empieza con una clave). Al consultar Jira revisa cada una y resume qué cambió: nuevas, cerradas, con otros cambios y las que ya no están en la épica. «Traer cambios…» abre Importar de Jira en esa épica con la vista previa. Solo se lee de Jira.
+- **Qué se aplica, en un solo paso de deshacer:**
+  - Las nuevas se crean dentro de la fase, sin empezar antes que ella.
+  - Las que cambiaron en Jira (nombre, responsable, estimación, fecha de vencimiento, bloqueos) se actualizan como en cualquier importación.
+  - El avance sale del estado: cerrada en Jira es 100 %, y con tiempo cargado es cargado ÷ (cargado + restante), como en «Actualizar desde Jira» (D-34). Las fases no se tocan: su avance sale de sus tareas.
+  - Las tareas de la fase cuya incidencia ya no está en la épica se pueden quitar del plan. Vienen marcadas, salvo las que tienen avance, que se marcan a mano. Si Jira no devuelve ninguna incidencia para la épica, no se propone quitar nada: no se puede distinguir una épica vacía de una consulta que no encontró nada.
+- **Lo que no cambia:** las fechas de las tareas que ya estaban en el plan y la fecha límite de la fase (D-43). Después de aplicar, la sección vuelve a revisar las épicas.

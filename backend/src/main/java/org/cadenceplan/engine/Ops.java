@@ -37,7 +37,8 @@ public final class Ops {
 			Map.entry("levelingDelay", "Field.levelingDelay"),
 			Map.entry("work", "Field.work"),
 			Map.entry("taskType", "Field.taskType"),
-			Map.entry("effortDriven", "Field.effortDriven"));
+			Map.entry("effortDriven", "Field.effortDriven"),
+			Map.entry("deadline", "Field.deadline"));
 
 	public static final Map<String, String> RESOURCE_FIELDS = Map.ofEntries(
 			Map.entry("name", "Field.name"),
@@ -379,10 +380,44 @@ public final class Ops {
 	 * Dates arrive as epoch millis and are set as typed values; everything else is parsed
 	 * by the engine's own field formats, exactly like text typed into the desktop grid.
 	 */
+	/**
+	 * A task's deadline (0: none), with its own undo step: the engine's edit cannot take a deadline
+	 * back to none, so undoing one set on a task that had none left it in place (D-43). A deadline
+	 * does not move any date, so nothing else is recalculated.
+	 */
+	private static void setDeadline(NodeModel model, Field field, NormalTask t, long deadline) {
+		long before = t.getDeadline();
+		t.setDeadline(deadline);
+		long after = t.getDeadline();
+		if (after == before || model.getUndoableEditSupport() == null) return;
+		model.getUndoableEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+			@Override
+			public void undo() {
+				super.undo();
+				t.setDeadline(before);
+			}
+
+			@Override
+			public void redo() {
+				super.redo();
+				t.setDeadline(after);
+			}
+
+			@Override
+			public String getPresentationName() {
+				return field.getName();
+			}
+		});
+	}
+
 	void setField(NodeModel model, Node node, String fieldId, Object value) throws FieldParseException {
 		Field field = Configuration.getFieldFromId(fieldId);
 		if (field == null) throw new EngineException("Campo desconocido: " + fieldId);
 		if (field.isReadOnly(node, model, null)) throw new EngineException("Campo de solo lectura: " + fieldId);
+		if ("Field.deadline".equals(fieldId) && node.getImpl() instanceof NormalTask t) {
+			setDeadline(model, field, t, value instanceof Number n ? n.longValue() : 0L);
+			return;
+		}
 		try {
 			if (field.isDate() && value instanceof Number n) {
 				model.setFieldValue(field, node, this, Long.valueOf(n.longValue()), null, NodeModel.NORMAL);

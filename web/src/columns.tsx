@@ -15,7 +15,7 @@ export const CHIPS: { id: ViewChip; label: string; help: string }[] = [
 
 export type Editor =
   | { type: 'text'; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges }
-  | { type: 'date'; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges }
+  | { type: 'date'; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges; clearable?: boolean }
   | { type: 'number'; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges }
   | { type: 'select'; options: { value: string; label: string }[]; get: (t: Task) => string; set: (v: string, t: Task) => TaskChanges };
 
@@ -72,6 +72,19 @@ const finish: Column = {
   render: (t) => formatDate(t.finish),
   leafOnly: true,
   editor: { type: 'date', get: (t) => toInputDate(t.finish), set: (v, t) => ({ finish: withDay(t.finish, v) }) },
+};
+const deadline: Column = {
+  id: 'deadline',
+  label: 'Fecha límite',
+  width: 6.5,
+  help: 'Fecha comprometida (también en fases). No mueve el plan: el Gantt la marca y Riesgo avisa si el fin previsto la pasa. Bórrala para quitarla.',
+  render: (t) => (t.deadline ? formatDate(t.deadline) : ''),
+  editor: {
+    type: 'date',
+    clearable: true,
+    get: (t) => toInputDate(t.deadline),
+    set: (v, t) => ({ deadline: v ? withDay(t.deadline ?? t.finish, v) : null }),
+  },
 };
 const predecessors: Column = {
   id: 'pred',
@@ -203,8 +216,8 @@ const allocation: Column = {
 export const COLUMNS: Record<ViewChip, Column[]> = {
   entry: [name, duration, start, finish, predecessors, resources],
   effort: [name, workEdit, duration, allocation, taskType, effortDriven, resources],
-  tracking: [name, pct, date('as', 'Comienzo real', (t) => t.actualStart), date('af', 'Fin real', (t) => t.actualFinish), duration, finish],
-  baseline: [name, date('bs', 'Inicio LB', (t) => t.baselineStart), date('bf', 'Fin LB', (t) => t.baselineFinish), start, finish, variance],
+  tracking: [name, pct, date('as', 'Comienzo real', (t) => t.actualStart), date('af', 'Fin real', (t) => t.actualFinish), duration, finish, deadline],
+  baseline: [name, date('bs', 'Inicio LB', (t) => t.baselineStart), date('bf', 'Fin LB', (t) => t.baselineFinish), start, finish, deadline, variance],
   cost: [name, cost, work, resources],
   usage: [name, work, duration, start, finish],
   leveling: [name, levelingDelay, duration, start, finish, resources],

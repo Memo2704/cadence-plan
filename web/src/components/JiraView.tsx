@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { api, type IntegrationSettings, type JiraDateItem, type JiraDates, type JiraField, type JiraIssue, type Snapshot } from '../api';
+import { api, type IntegrationSettings, type JiraDateItem, type JiraDates, type JiraEpic, type JiraField, type JiraIssue, type Snapshot, type Task } from '../api';
 import { Icon } from '../icons';
 import { formatDate } from '../time';
 import { type Status, Tile } from './TrackingView';
@@ -23,8 +23,8 @@ interface Props {
   onOpenTask: (uid: number) => void;
   /** opens Importar de Jira with this query */
   onImport: (jql: string) => void;
-  /** opens Importar de Jira on its epic tab */
-  onImportEpic: () => void;
+  /** opens Importar de Jira on its epic tab, looking up this epic if given */
+  onImportEpic: (key?: string) => void;
 }
 
 /** last answer per plan, so going to another section and back does not ask Jira again */
@@ -32,6 +32,23 @@ const cache = new Map<string, { data: JiraDates; at: number; version: number; jq
 const DUE = 'duedate';
 
 const roadmapKey = (name: string) => `cadence.jira.roadmap.${name}`;
+
+/** what changed in Jira for one of the plan's epics since it was imported (D-44) */
+interface EpicCheck {
+  added: number;
+  closed: number;
+  changed: number;
+  gone: number;
+  error?: string;
+}
+/** last check per plan, like the dates' cache */
+const epicCache = new Map<string, { checks: Record<string, EpicCheck>; version: number }>();
+
+const countEpic = (e: JiraEpic): EpicCheck => {
+  const updates = e.items.filter((i) => i.action === 'update');
+  const closed = updates.filter((i) => i.changes.some((c) => c.startsWith('cerrada en Jira'))).length;
+  return { added: e.items.filter((i) => i.action === 'new').length, closed, changed: updates.length - closed, gone: e.gone.length };
+};
 
 export function JiraView({ snapshot, version, run, integrations, onIntegrations, onSettings, onOpenTask, onImport, onImportEpic }: Props) {
   const p = snapshot.project;
@@ -47,10 +64,44 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
   const configured = !!integrations?.jira.configured;
 
   const withKey = useMemo(() => snapshot.tasks.filter((t) => JIRA_KEY.test(t.name)).length, [snapshot.tasks]);
+  /** phases named with a Jira key: the plan's epics (D-42) */
+  const epics = useMemo(
+    () => snapshot.tasks.filter((t) => t.summary && JIRA_KEY.test(t.name)).map((t) => ({ task: t, key: t.name.match(/[A-Z][A-Z0-9_]*-\d+/)![0] })),
+    [snapshot.tasks],
+  );
+  const [epicChecks, setEpicChecks] = useState<Record<string, EpicCheck> | null>(epicCache.get(p.id)?.checks ?? null);
+  const [checkingEpics, setCheckingEpics] = useState(false);
+  const epicsStale = epicCache.get(p.id) != null && epicCache.get(p.id)!.version !== version;
+
+  /** what changed in each epic: GET only, nothing in the plan changes until a review is applied */
+  const checkEpics = (keys = epics.map((e) => e.key)) => {
+    if (keys.length === 0) return;
+    setCheckingEpics(true);
+    Promise.all(
+      keys.map((k) =>
+        api.jiraEpic(p.id, k).then(
+          (e) => [k, countEpic(e)] as const,
+          (err) => [k, { added: 0, closed: 0, changed: 0, gone: 0, error: err instanceof Error ? err.message : String(err) }] as const,
+        ),
+      ),
+    ).then((results) => {
+      const checks = { ...(epicCache.get(p.id)?.checks ?? {}), ...Object.fromEntries(results) };
+      epicCache.set(p.id, { checks, version });
+      setEpicChecks(checks);
+      setCheckingEpics(false);
+    });
+  };
+
+  // after changes made from this section (an epic's review applied), look again
+  useEffect(() => {
+    if (epicsStale && epicCache.get(p.id)) checkEpics();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
 
   const query = (q = jql) => {
     setLoading(true);
     setError(null);
+    checkEpics();
     localStorage.setItem(roadmapKey(p.name), q.trim());
     api.jiraDates(p.id, q.trim() || undefined).then(
       (d) => {
@@ -157,7 +208,7 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
           </button>
           <button
             className="btn"
-            onClick={onImportEpic}
+            onClick={() => onImportEpic()}
             title="Trae una épica con sus incidencias como tareas del plan, por ejemplo dentro de un placeholder del roadmap. Muestra una vista previa y no cambia nada hasta que confirmes."
           >
             <Icon name="download" /> Importar épica…
@@ -208,6 +259,10 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
         )}
         {stale && <p className="muted small">El plan cambió desde la consulta: vuelve a consultar para comparar con sus fechas de ahora.</p>}
       </section>
+
+      {epics.length > 0 && (
+        <EpicsCard epics={epics} checks={epicChecks} checking={checkingEpics} onOpen={onOpenTask} onReview={onImportEpic} />
+      )}
 
       {data && (
         <>
@@ -431,6 +486,69 @@ function OnlyInJira({ issues, endName, onImport }: { issues: JiraIssue[]; endNam
           {all ? 'Ver menos' : `Ver los ${issues.length}`}
         </button>
       )}
+    </section>
+  );
+}
+
+/**
+ * The plan's epics (phases named with an epic's key) and what changed in Jira since they were
+ * imported: new issues, issues closed, other changes and issues no longer in the epic (D-44).
+ * Reviewing one opens Importar de Jira on it, with a preview; nothing changes before that.
+ */
+function EpicsCard(props: {
+  epics: { task: Task; key: string }[];
+  checks: Record<string, EpicCheck> | null;
+  checking: boolean;
+  onOpen: (uid: number) => void;
+  onReview: (key: string) => void;
+}) {
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const text = (c: EpicCheck | undefined) => {
+    if (!c) return props.checking ? 'Revisando…' : 'Sin revisar: pulsa «Consultar Jira»';
+    if (c.error) return c.error;
+    const parts = [
+      c.added && plural(c.added, 'nueva', 'nuevas'),
+      c.closed && plural(c.closed, 'cerrada', 'cerradas'),
+      c.changed && plural(c.changed, 'con otros cambios', 'con otros cambios'),
+      c.gone && plural(c.gone, 'ya no está en la épica', 'ya no están en la épica'),
+    ].filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'Al día con Jira';
+  };
+  const pending = (c: EpicCheck | undefined) => !!c && !c.error && c.added + c.closed + c.changed + c.gone > 0;
+  return (
+    <section className="tracking-card risk-card info jira-epics">
+      <header className="card-head">
+        <h3>
+          Épicas del plan <span className="badge muted-badge">{props.epics.length}</span>
+        </h3>
+      </header>
+      <p className="muted small">
+        Fases con la clave de una épica. Al consultar Jira se revisa qué cambió en cada una desde que se importó. Nada cambia en el plan hasta que lo
+        revisas y lo aplicas.
+      </p>
+      <ul className="jira-epic-list">
+        {props.epics.map(({ task, key }) => {
+          const c = props.checks?.[key];
+          return (
+            <li key={task.uid}>
+              <button className="link-btn" onClick={() => props.onOpen(task.uid)} title="Ver la fase en el plan">
+                {task.id}
+              </button>
+              <span className="ellipsis grow" title={task.name}>
+                {task.name}
+              </span>
+              <span className={`small nowrap ${c?.error ? 'form-error' : pending(c) ? 'epic-pending' : 'muted'}`}>{text(c)}</span>
+              <button
+                className={`btn${pending(c) ? ' primary' : ''}`}
+                onClick={() => props.onReview(key)}
+                title="Abre la épica con una vista previa: nuevas, cambios, cerradas y las que ya no están. Eliges qué aplicar; se deshace con un Ctrl+Z."
+              >
+                Traer cambios…
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

@@ -76,7 +76,7 @@ export const WbsTable = forwardRef<HTMLDivElement, Props>(function WbsTable(prop
   const commit = async (t: Task, c: Column, value: string) => {
     setEditing(null);
     if (!c.editor || value === c.editor.get(t)) return;
-    if (c.editor.type === 'date' && !value) return;
+    if (c.editor.type === 'date' && !value && !c.editor.clearable) return;
     await props.onEdit(t.uid, c.editor.set(value, t));
   };
 

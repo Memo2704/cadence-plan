@@ -89,14 +89,55 @@ public final class JiraSync {
 	 * epic's name («Checkout»). The user confirms or picks another one, or a new phase.
 	 */
 	public Dto.JiraEpic epicPreview(String id, Dto.JiraIssue epic, List<Dto.JiraIssue> children) {
-		List<Dto.JiraPreviewItem> items = preview(id, children);
+		List<Dto.JiraPreviewItem> preview = preview(id, children);
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
-			NormalTask t = tasksByKey(p).get(epic.key());
+			Map<String, NormalTask> byKey = tasksByKey(p);
+			List<Dto.JiraPreviewItem> items = new ArrayList<>();
+			for (Dto.JiraPreviewItem item : preview) items.add(withProgress(item, byKey.get(item.issue().key())));
+			NormalTask t = byKey.get(epic.key());
 			String by = t == null ? null : "key";
 			if (t == null && (t = placeholder(p, epic.summary())) != null) by = "name";
-			return new Dto.JiraEpic(epic, items, t == null ? null : t.getUniqueId(), by, taskName(epic));
+			List<Dto.JiraEpicGone> gone = "key".equals(by) ? gone(p, t, epic, children) : List.of();
+			return new Dto.JiraEpic(epic, items, t == null ? null : t.getUniqueId(), by, taskName(epic), gone);
 		});
+	}
+
+	/** The preview item plus the % complete its issue gives, as {@link #apply} sets it with progress (D-44). */
+	private static Dto.JiraPreviewItem withProgress(Dto.JiraPreviewItem item, NormalTask t) {
+		Double after = percentFrom(item.issue());
+		if (after == null || (t != null && t.isWbsParent())) return item;
+		double before = t == null ? 0 : t.getPercentComplete();
+		boolean done = "done".equals(item.issue().statusCategory());
+		if (t == null ? after <= 0.005 : Math.abs(after - before) <= 0.005) return item;
+		List<String> changes = new ArrayList<>(item.changes());
+		changes.add(t == null ? (done ? "cerrada en Jira: 100 %" : "avance " + percent(after))
+				: (done ? "cerrada en Jira: avance " : "avance ") + percent(before) + " → " + percent(after));
+		return new Dto.JiraPreviewItem(item.issue(), item.taskUid(), "same".equals(item.action()) ? "update" : item.action(), changes);
+	}
+
+	/**
+	 * Tasks inside the epic's phase whose issue is no longer in the epic (D-44). Only once Jira listed
+	 * some of its issues: an empty answer cannot tell a removed issue from a query that found nothing.
+	 */
+	private static List<Dto.JiraEpicGone> gone(OpenProject p, NormalTask phase, Dto.JiraIssue epic, List<Dto.JiraIssue> children) {
+		if (children.isEmpty()) return List.of();
+		Set<String> inEpic = new HashSet<>();
+		for (Dto.JiraIssue i : children) inEpic.add(i.key());
+		List<Dto.JiraEpicGone> out = new ArrayList<>();
+		for (Iterator<?> it = p.project().getTaskOutlineIterator(); it.hasNext();) {
+			if (!(it.next() instanceof NormalTask t) || t == phase) continue;
+			String key = keyOf(t.getName());
+			if (key == null || key.equals(epic.key()) || inEpic.contains(key) || !inside(t, phase)) continue;
+			out.add(new Dto.JiraEpicGone(t.getUniqueId(), (int) t.getId(), key, t.getName(), t.getPercentComplete()));
+		}
+		return out;
+	}
+
+	private static boolean inside(com.projity.pm.task.Task t, NormalTask phase) {
+		for (com.projity.pm.task.Task u = t.getWbsParentTask(); u != null; u = u.getWbsParentTask())
+			if (u == phase) return true;
+		return false;
 	}
 
 	/**
@@ -124,12 +165,16 @@ public final class JiraSync {
 	/**
 	 * The plan task chosen for an epic (D-42) becomes its phase: named with the epic's key, so the
 	 * Jira section and later imports find it, and without resources of its own. The engine keeps a
-	 * phase's assignments, so a placeholder's estimate would count again on top of its tasks.
+	 * phase's assignments, so a placeholder's estimate would count again on top of its tasks. Its
+	 * finish can stay as its deadline (D-43), unless it already has one.
 	 */
 	private Node target(OpenProject p, Dto.JiraImport req) throws Exception {
 		Node n = Ops.taskNode(p.project(), req.groupUid());
 		NormalTask t = (NormalTask) n.getImpl();
 		NodeModel model = p.project().getTaskOutline();
+		// the date promised for the placeholder: once a phase, its finish comes from its tasks (D-43)
+		if (Boolean.TRUE.equals(req.keepFinish()) && !t.isWbsParent() && t.getDeadline() == 0)
+			ops.setField(model, n, "Field.deadline", t.getEnd());
 		if (req.groupKey() != null && keyOf(t.getName()) == null) ops.setField(model, n, "Field.name", req.groupKey() + SEP + t.getName().trim());
 		if (t.getResourceNames() != null && !t.getResourceNames().isBlank()) ops.setField(model, n, "Field.resourceNames", "");
 		return n;
@@ -137,13 +182,17 @@ public final class JiraSync {
 
 	/** Creates or updates one task per issue (and the people who are not resources yet), in one undoable step. */
 	public Dto.Snapshot apply(String id, Dto.JiraImport req) {
-		if (req.issues() == null || req.issues().isEmpty()) throw new EngineException("No hay incidencias seleccionadas");
-		return ops.mutate(id, "Importar de Jira (" + req.issues().size() + ")", p -> {
+		List<Dto.JiraIssue> issues = req.issues() == null ? List.of() : req.issues();
+		List<Long> remove = req.removeUids() == null ? List.of() : req.removeUids();
+		if (issues.isEmpty() && remove.isEmpty()) throw new EngineException("No hay incidencias seleccionadas");
+		String label = remove.isEmpty() && req.progress() == null ? "Importar de Jira (" + issues.size() + ")"
+				: "Traer cambios de Jira (" + (issues.size() + remove.size()) + ")";
+		return ops.mutate(id, label, p -> {
 			NodeModel model = p.project().getTaskOutline();
 			Map<String, NormalTask> byKey = tasksByKey(p);
 			Map<String, ResourceImpl> resources = resourcesByName(p);
 			if (req.createResources()) // 0. the people
-				for (Dto.JiraIssue i : req.issues()) {
+				for (Dto.JiraIssue i : issues) {
 					if (i.assignee() == null) continue;
 					String name = resourceName(i.assignee());
 					if (!resources.containsKey(name.toLowerCase(Locale.ROOT)))
@@ -152,7 +201,7 @@ public final class JiraSync {
 			Node group = null;
 			List<Long> touched = new ArrayList<>();
 			Set<String> created = new HashSet<>();
-			for (Dto.JiraIssue i : req.issues()) { // 1. the tasks
+			for (Dto.JiraIssue i : issues) { // 1. the tasks
 				NormalTask t = byKey.get(i.key());
 				if (t == null) {
 					if (group == null) group = req.groupUid() != null ? target(p, req) : group(p, req.group());
@@ -167,7 +216,7 @@ public final class JiraSync {
 				touched.add(t.getUniqueId());
 			}
 			// 2. "is blocked by" becomes finish-to-start, once every task exists (ids are row numbers)
-			for (Dto.JiraIssue i : req.issues()) {
+			for (Dto.JiraIssue i : issues) {
 				NormalTask t = byKey.get(i.key());
 				List<String> add = new ArrayList<>();
 				for (String b : i.blockedBy()) {
@@ -180,7 +229,7 @@ public final class JiraSync {
 				ops.setField(model, Ops.taskNode(p.project(), t.getUniqueId()), "Field.predecessors", text);
 			}
 			// 3. who, how long, until when
-			for (Dto.JiraIssue i : req.issues()) {
+			for (Dto.JiraIssue i : issues) {
 				NormalTask t = byKey.get(i.key());
 				Node n = Ops.taskNode(p.project(), t.getUniqueId());
 				if (i.assignee() != null) {
@@ -195,7 +244,17 @@ public final class JiraSync {
 				if (i.dueDate() != null && t.getDeadline() != i.dueDate()) ops.setField(model, n, "Field.deadline", i.dueDate());
 				// new tasks only: the plan's own dates for tasks already in it stay as they are
 				if (req.startNotBefore() != null && created.contains(i.key())) ops.setField(model, n, "Field.start", req.startNotBefore());
+				// where the issue stands in Jira (D-44): done is 100 %, time logged gives logged ÷ (logged + remaining)
+				Double pct = Boolean.TRUE.equals(req.progress()) && !t.isWbsParent() ? percentFrom(i) : null;
+				if (pct != null && Math.abs(pct - t.getPercentComplete()) > 0.005) ops.setField(model, n, "Field.percentComplete", pct);
 			}
+			// 4. tasks whose issue left the epic (D-44), in the same undo step
+			List<Node> gone = new ArrayList<>();
+			for (Long uid : remove) {
+				gone.add(Ops.taskNode(p.project(), uid));
+				touched.remove(uid);
+			}
+			if (!gone.isEmpty()) model.remove(gone, NodeModel.NORMAL);
 			p.setFocus(touched);
 			p.project().setGroupDirty(true);
 		});

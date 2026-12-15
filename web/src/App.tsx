@@ -54,6 +54,7 @@ export function App() {
   /** Importar de Jira opened from the Jira section, with these tickets */
   const [jiraImportJql, setJiraImportJql] = useState<string | undefined>(undefined);
   const [jiraImportMode, setJiraImportMode] = useState<'epic' | 'jql' | undefined>(undefined);
+  const [jiraImportEpic, setJiraImportEpic] = useState<string | undefined>(undefined);
   const [jiraRefreshOpen, setJiraRefreshOpen] = useState(false);
   const [integrations, setIntegrations] = useState<IntegrationSettings | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -463,9 +464,10 @@ export function App() {
                 setJiraImportJql(jql);
                 setJiraOpen(true);
               }}
-              onImportEpic={() => {
+              onImportEpic={(key) => {
                 setJiraImportJql(undefined);
                 setJiraImportMode('epic');
+                setJiraImportEpic(key);
                 setJiraOpen(true);
               }}
             />
@@ -521,18 +523,26 @@ export function App() {
           run={run}
           initialJql={jiraImportJql}
           initialMode={jiraImportMode}
+          initialEpic={jiraImportEpic}
           onCancel={() => {
             setJiraOpen(false);
             setJiraImportJql(undefined);
             setJiraImportMode(undefined);
+            setJiraImportEpic(undefined);
           }}
           onImport={(body) => {
             setJiraOpen(false);
             setJiraImportJql(undefined);
             setJiraImportMode(undefined);
+            setJiraImportEpic(undefined);
             run(async () => {
               apply(await api.jiraImport(id, body));
-              setToast({ kind: 'ok', text: `${body.issues.length} incidencias de Jira en el plan. Ctrl+Z deshace la importación completa.` });
+              const n = body.issues.length, gone = body.removeUids?.length ?? 0;
+              const what = [
+                n ? `${n} ${n === 1 ? 'incidencia' : 'incidencias'} de Jira en el plan` : '',
+                gone ? `${gone} ${gone === 1 ? 'tarea quitada: ya no estaba' : 'tareas quitadas: ya no estaban'} en la épica` : '',
+              ].filter(Boolean);
+              setToast({ kind: 'ok', text: `${what.join('; ')}. Ctrl+Z lo deshace todo.` });
             });
           }}
         />

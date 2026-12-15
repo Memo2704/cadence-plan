@@ -72,8 +72,9 @@ export function RiskView({ snapshot, version, onOpenTask }: Props) {
         id: 'deadline',
         level: 'critical',
         title: 'Terminan después de su fecha límite',
-        help: 'Tareas con fecha límite cuyo fin previsto es posterior a ella.',
-        tasks: pending.filter((t) => t.deadline != null && t.finish > t.deadline).sort((a, b) => a.finish - b.finish),
+        help: 'Tareas y fases con fecha límite cuyo fin previsto es posterior a ella.',
+        // phases too: an epic's phase keeps the date promised for its placeholder (D-43)
+        tasks: snapshot.tasks.filter((t) => t.percentComplete < 1 && t.deadline != null && t.finish > t.deadline).sort((a, b) => a.finish - b.finish),
         meta: (t) => `Fin ${formatDate(t.finish)} · límite ${formatDate(t.deadline)} · ${days(t.finish - (t.deadline ?? 0))} d después`,
       },
       {

@@ -187,7 +187,8 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
             (!withResource || withResource.has(t.uid)) &&
             (!needle || fold(t.name).includes(needle) || String(t.id) === needle)
         : undefined,
-      showEmptySummaries: engine && !filterId.startsWith('@') ? viewResult!.filter!.showEmptySummaries : !(engine || needle || withResource),
+      // a phase found by its own name shows too (searching an epic's key finds its phase)
+      showEmptySummaries: engine && !filterId.startsWith('@') ? viewResult!.filter!.showEmptySummaries : !(engine || withResource),
       groups: grouperId && viewResult?.groups ? viewResult.groups : undefined,
       collapsedGroups,
     };

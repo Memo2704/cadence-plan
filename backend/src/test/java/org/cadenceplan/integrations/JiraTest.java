@@ -267,7 +267,7 @@ public class JiraTest {
 		assertTrue(preview.get(1).changes().toString(), preview.get(1).changes().contains("asignada a Ana Pérez (recurso nuevo)"));
 		assertTrue(preview.get(1).changes().contains("después de WEB-1"));
 
-		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(found, "Jira", true, null, null, null));
+		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(found, "Jira", true, null, null, null, null, null, null));
 		Dto.Task t1 = task(s, "WEB-1"), t2 = task(s, "WEB-2"), t3 = task(s, "WEB-3");
 		assertEquals("WEB-1 · Login page", t1.name());
 		assertEquals("Juan Pérez", t1.resourceNames());
@@ -288,7 +288,7 @@ public class JiraTest {
 		List<Dto.JiraPreviewItem> p2 = sync.preview(id, again);
 		assertEquals("update", p2.get(0).action());
 		assertEquals("same", p2.get(1).action());
-		Dto.Snapshot s2 = sync.apply(id, new Dto.JiraImport(again, "Jira", true, null, null, null));
+		Dto.Snapshot s2 = sync.apply(id, new Dto.JiraImport(again, "Jira", true, null, null, null, null, null, null));
 		assertEquals(s.tasks().size(), s2.tasks().size());
 		assertEquals("WEB-1 · Login page v2", task(s2, "WEB-1").name());
 		assertEquals(1, task(s2, "WEB-2").predecessors().size());
@@ -315,7 +315,7 @@ public class JiraTest {
 		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
 				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
 		ops.addResource(id, "Juan Pérez");
-		sync.apply(id, new Dto.JiraImport(new JiraClient(settings).search("project = WEB", 50), "Jira", true, null, null, null));
+		sync.apply(id, new Dto.JiraImport(new JiraClient(settings).search("project = WEB", 50), "Jira", true, null, null, null, null, null, null));
 		assertEquals(List.of("WEB-1", "WEB-2", "WEB-3"), sync.keys(id));
 		requests.clear();
 
@@ -422,7 +422,7 @@ public class JiraTest {
 		long day = 86_400_000L;
 		long from = Math.floorDiv(ops.snapshot(id).project().start(), day) * day + 21 * day;
 		List<Dto.JiraIssue> issues = preview.items().stream().map(Dto.JiraPreviewItem::issue).toList();
-		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(issues, preview.group(), true, from, null, null));
+		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(issues, preview.group(), true, from, null, null, null, null, null));
 		Dto.Task epic = task(s, "WEB-100"), cart = task(s, "WEB-101"), pay = task(s, "WEB-102");
 		assertTrue(epic.summary());
 		assertEquals(Long.valueOf(epic.uid()), cart.parentUid());
@@ -436,10 +436,11 @@ public class JiraTest {
 		long uid = ops.addTask(id, "Checkout", null, null).tasks().stream().filter(t -> t.name().equals("Checkout")).findFirst().orElseThrow().uid();
 		ops.updateTask(id, uid, java.util.Map.of("start", from + 7 * day, "duration", "5d", "resourceNames", "Juan Pérez"));
 		long placeholderStart = Math.floorDiv(task(ops.snapshot(id), "Checkout").start(), day) * day;
+		long promised = task(ops.snapshot(id), "Checkout").finish();
 		Dto.JiraEpic byName = sync.epicPreview(id, e.epic(), e.children());
 		assertEquals("suggested by its name", Long.valueOf(uid), byName.taskUid());
 		assertEquals("name", byName.matchedBy());
-		s = sync.apply(id, new Dto.JiraImport(issues, null, true, placeholderStart, uid, "WEB-100"));
+		s = sync.apply(id, new Dto.JiraImport(issues, null, true, placeholderStart, uid, "WEB-100", true, null, null));
 		Dto.Task holder = s.tasks().stream().filter(t -> t.uid() == uid).findFirst().orElseThrow();
 		assertEquals("linked to the epic", "WEB-100 · Checkout", holder.name());
 		assertTrue(holder.summary());
@@ -449,12 +450,59 @@ public class JiraTest {
 				holder.resourceNames() == null || holder.resourceNames().isBlank());
 		assertEquals(24.0, s.resources().stream().filter(r -> r.name().equals("Juan Pérez")).findFirst().orElseThrow().workHours(), 0.01);
 		assertEquals("no second phase", 1, s.tasks().stream().filter(t -> t.name().startsWith("WEB-100")).count());
+		assertEquals("the placeholder's finish stays as the phase's deadline (D-43)", Long.valueOf(promised), holder.deadline());
+		assertTrue("the phase now ends with its tasks", holder.finish() != promised);
+		ops.undo(id);
+		Dto.Task back = task(ops.snapshot(id), "Checkout");
+		assertNull("undone with the rest", back.deadline());
+		assertEquals(promised, back.finish());
+		s = sync.apply(id, new Dto.JiraImport(issues, null, true, placeholderStart, uid, "WEB-100", true, null, null));
+		long later = promised + 3 * day;
+		s = ops.updateTask(id, uid, java.util.Map.of("deadline", later));
+		assertEquals("a phase's deadline can be edited", Long.valueOf(later), s.tasks().stream().filter(t -> t.uid() == uid).findFirst().orElseThrow().deadline());
+		java.util.Map<String, Object> clear = new java.util.HashMap<>();
+		clear.put("deadline", null);
+		s = ops.updateTask(id, uid, clear);
+		assertNull("and removed", s.tasks().stream().filter(t -> t.uid() == uid).findFirst().orElseThrow().deadline());
 
 		// 3. now the phase carries the key: found by it
 		Dto.JiraEpic byKey = sync.epicPreview(id, e.epic(), e.children());
 		assertEquals(Long.valueOf(uid), byKey.taskUid());
 		assertEquals("key", byKey.matchedBy());
 		assertTrue("already imported", byKey.items().stream().allMatch(i -> i.action().equals("same")));
+
+		// 4. the epic changes in Jira (D-44): WEB-101 closed, WEB-102 moved to another epic, WEB-103 added
+		String done = issue("WEB-101", "Cart", "Juan Pérez", 16 * 3600, null, null).replace("\"status\":{\"name\":\"To Do\"}",
+				"\"status\":{\"name\":\"Done\",\"statusCategory\":{\"key\":\"done\"}}");
+		searchByJql = jql -> {
+			if (jql.startsWith("key in (WEB-100)")) return issues(issue("WEB-100", "Checkout", null, null, null, null));
+			if (jql.startsWith("parent = ")) return issues();
+			if (jql.equals("\"Epic Link\" = WEB-100")) return issues(done, issue("WEB-103", "Receipt", null, 4 * 3600, null, "WEB-101"));
+			return null;
+		};
+		ops.updateTask(id, task(ops.snapshot(id), "WEB-102").uid(), java.util.Map.of("notes", "kept by hand"));
+		JiraClient.Epic changed = new JiraClient(settings).epic("WEB-100");
+		Dto.JiraEpic sync2 = sync.epicPreview(id, changed.epic(), changed.children());
+		assertEquals("key", sync2.matchedBy());
+		java.util.Map<String, Dto.JiraPreviewItem> byIssue = new java.util.HashMap<>();
+		for (Dto.JiraPreviewItem i : sync2.items()) byIssue.put(i.issue().key(), i);
+		assertEquals("new", byIssue.get("WEB-103").action());
+		assertEquals("update", byIssue.get("WEB-101").action());
+		assertTrue(byIssue.get("WEB-101").changes().toString(), byIssue.get("WEB-101").changes().contains("cerrada en Jira: avance 0 % → 100 %"));
+		assertEquals("no longer in the epic", List.of("WEB-102"), sync2.gone().stream().map(Dto.JiraEpicGone::key).toList());
+		long goneUid = sync2.gone().get(0).taskUid();
+		s = sync.apply(id, new Dto.JiraImport(sync2.items().stream().map(Dto.JiraPreviewItem::issue).toList(), null, true, null, uid, "WEB-100",
+				false, true, List.of(goneUid)));
+		assertEquals(1.0, task(s, "WEB-101").percentComplete(), 0.001);
+		assertEquals("added inside the phase", Long.valueOf(uid), task(s, "WEB-103").parentUid());
+		assertTrue("gone", s.tasks().stream().noneMatch(t -> t.name().startsWith("WEB-102")));
+		assertEquals("the kept deadline is not touched", s.tasks().stream().filter(t -> t.uid() == uid).findFirst().orElseThrow().deadline(),
+				ops.snapshot(id).tasks().stream().filter(t -> t.uid() == uid).findFirst().orElseThrow().deadline());
+		ops.undo(id);
+		Dto.Snapshot before = ops.snapshot(id);
+		assertEquals("one undo step", "kept by hand", task(before, "WEB-102").notes());
+		assertEquals(0.0, task(before, "WEB-101").percentComplete(), 0.001);
+		assertTrue(before.tasks().stream().noneMatch(t -> t.name().startsWith("WEB-103")));
 		assertTrue("Jira is only read", requests.stream().allMatch(r -> r.startsWith("GET ")));
 	}
 }

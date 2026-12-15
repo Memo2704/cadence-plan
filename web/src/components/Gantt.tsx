@@ -223,6 +223,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
             t.summary ? 'Fase: sus fechas salen de las tareas que contiene' : t.milestone ? 'Hito' : `${Math.round(t.percentComplete * 100)} % completado`,
             t.resourceNames ? `Recursos: ${t.resourceNames}` : '',
             t.critical ? 'En la ruta crítica: si se retrasa, se retrasa el fin del proyecto' : '',
+            t.deadline ? `Fecha límite: ${formatDate(t.deadline)}${t.finish > t.deadline ? ` (la pasa por ${Math.max(1, Math.round((t.finish - t.deadline) / DAY))} d)` : ''}` : '',
             t.summary ? '' : 'Arrastra la barra para moverla o su extremo derecho para cambiar la duración',
           ]
             .filter(Boolean)
@@ -290,6 +291,7 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
                   onPointerUp={endLink}
                 />
               )}
+              {t.deadline != null && <Deadline x={scale.x(t.deadline)} y={y} task={t} />}
               {label && scale.pxPerDay >= 4 && (
                 <text x={x2 + (t.milestone ? 24 : 17)} y={y + ROW_H / 2 + 4} className="bar-label">{label}</text>
               )}
@@ -301,3 +303,15 @@ export const Gantt = forwardRef<HTMLDivElement, Props>(function Gantt(props, ref
     </div>
   );
 });
+
+/** A task's deadline: a flag on its row, red when the planned finish is after it (D-43). */
+function Deadline({ x, y, task }: { x: number; y: number; task: Task }) {
+  const late = task.deadline != null && task.finish > task.deadline;
+  const tip = `Fecha límite: ${formatDate(task.deadline)}` + (late ? `. El fin previsto (${formatDate(task.finish)}) la pasa por ${Math.max(1, Math.round((task.finish - (task.deadline ?? 0)) / DAY))} d.` : '. El fin previsto la cumple.');
+  return (
+    <g className={`deadline${late ? ' late' : ''}`} data-tip={tip}>
+      <line x1={x} y1={y + 2} x2={x} y2={y + ROW_H - 2} />
+      <path d={`M${x - 5},${y + 2} h10 l-5,7 z`} />
+    </g>
+  );
+}
