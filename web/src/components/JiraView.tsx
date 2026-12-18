@@ -369,8 +369,8 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
   );
 }
 
-/** a key at the start of a task name, as the backend reads it (JiraSync.keyOf) */
-export const JIRA_KEY = /^[\s[(]*[A-Z][A-Z0-9_]*-\d+(?![A-Za-z0-9])/;
+/** a key at the start of a task name, after the issue type if any («[Bug] WEB-12 · …», D-56), as the backend reads it (JiraSync.keyOf) */
+export const JIRA_KEY = /^\s*(?:\[[^[\]]{1,40}\]\s*)?[\s[(]*[A-Z][A-Z0-9_]*-\d+(?![A-Za-z0-9])/;
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 

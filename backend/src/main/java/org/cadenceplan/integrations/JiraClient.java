@@ -208,20 +208,52 @@ public final class JiraClient {
 		String d = f.path("duedate").asText(null);
 		if (d != null && d.length() >= 10) // end of that day: a deadline "on" the due date, not before it
 			due = LocalDate.parse(d.substring(0, 10)).atTime(17, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
-		List<String> blockedBy = new ArrayList<>();
+		List<String> blockedBy = new ArrayList<>(), blocks = new ArrayList<>();
 		for (JsonNode l : f.path("issuelinks")) {
+			// Jira gives each link as this issue sees it: «outward» words for an outwardIssue, «inward» for an inwardIssue
+			boolean out = l.has("outwardIssue");
+			String other = l.path(out ? "outwardIssue" : "inwardIssue").path("key").asText("");
+			if (other.isEmpty() || other.equals(key)) continue;
 			JsonNode type = l.path("type");
-			boolean blocks = "blocks".equalsIgnoreCase(type.path("name").asText())
-					|| "blocks".equalsIgnoreCase(type.path("outward").asText());
-			if (blocks && l.has("inwardIssue")) blockedBy.add(l.path("inwardIssue").path("key").asText());
+			int order = order(type.path(out ? "outward" : "inward").asText(""));
+			if (order == 0 && "blocks".equalsIgnoreCase(type.path("name").asText())) order = out ? 1 : -1;
+			List<String> list = order < 0 ? blockedBy : order > 0 ? blocks : null;
+			if (list != null && !list.contains(other)) list.add(other);
 		}
 		return new Dto.JiraIssue(key, f.path("summary").asText(""), f.path("issuetype").path("name").asText(null),
 				f.path("status").path("name").asText(null), text(f.path("assignee").path("displayName")), hours, due,
 				blockedBy, base + "/browse/" + key, text(f.path("status").path("statusCategory").path("key")),
 				seconds(f.path("timespent")), seconds(f.path("timeestimate")),
 				startField == null ? null : day(f.path(startField)), day(f.path(endField == null ? "duedate" : endField)),
-				day(f.path("resolutiondate")));
+				day(f.path("resolutiondate")), blocks);
 	}
+
+	/**
+	 * How a link reads from the issue that has it (D-56): 1 when the other issue goes after this one
+	 * («blocks», «is needed by», «is required by», «is depended on by»), -1 when it goes before
+	 * («is blocked by», «depends on», «needs», «requires»), 0 when it says nothing about order
+	 * («relates to», «duplicates», «clones»). Any link type counts, whatever its name, and the
+	 * wording of a Jira set up in Spanish too.
+	 */
+	static int order(String words) {
+		String s = words == null ? "" : java.text.Normalizer.normalize(words, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+				.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ").trim();
+		if (s.isEmpty()) return 0;
+		if (GOES_FIRST.matcher(s).find()) return 1;
+		if (WAITS.matcher(s).find()) return -1;
+		return 0;
+	}
+
+	/** this issue goes first: the other one needs it */
+	private static final java.util.regex.Pattern GOES_FIRST = java.util.regex.Pattern.compile(
+			"^blocks\\b|\\b(needed|required|depended (up)?on|waited (for|on)) by\\b|\\bprerequisite (of|for)\\b|\\bdependency (of|for)\\b"
+					+ "|\\bprecedes\\b|\\bbefore\\b|^bloquea\\b|\\bnecesari[oa] para\\b|\\brequerid[oa] por\\b|\\bprecede a\\b");
+
+	/** this issue waits for the other one */
+	private static final java.util.regex.Pattern WAITS = java.util.regex.Pattern.compile(
+			"\\bblocked by\\b|\\bdepends (up)?on\\b|\\bdependent (up)?on\\b|\\bhas (a )?dependency on\\b|^needs\\b|^requires\\b"
+					+ "|\\bwaits (for|on)\\b|\\bpreceded by\\b|\\bafter\\b|\\bbloquead[oa] por\\b|\\bdepende de\\b|^necesita\\b|^requiere\\b"
+					+ "|\\bprecedid[oa] por\\b");
 
 	/**
 	 * A date or date-time field as midnight UTC of its day, the way the engine and the web keep

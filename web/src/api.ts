@@ -309,7 +309,10 @@ export interface JiraIssue {
   assignee: string | null;
   estimateHours: number | null;
   dueDate: number | null;
+  /** issues that go before this one: «is blocked by», «depends on», «requires»… (D-56) */
   blockedBy: string[];
+  /** issues that go after it: «blocks», «is needed by», «is required by»… (D-56) */
+  blocks?: string[] | null;
   url: string;
   /** Jira's status category: new | indeterminate | done */
   statusCategory?: string | null;

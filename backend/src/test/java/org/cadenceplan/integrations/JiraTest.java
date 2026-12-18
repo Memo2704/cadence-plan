@@ -269,7 +269,7 @@ public class JiraTest {
 
 		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(found, "Jira", true, null, null, null, null, null, null));
 		Dto.Task t1 = task(s, "WEB-1"), t2 = task(s, "WEB-2"), t3 = task(s, "WEB-3");
-		assertEquals("WEB-1 · Login page", t1.name());
+		assertEquals("the issue type first (D-56)", "[Story] WEB-1 · Login page", t1.name());
 		assertEquals("Juan Pérez", t1.resourceNames());
 		assertEquals("16 h estimate, one person full time", 16.0, t1.workHours(), 0.001);
 		assertEquals("Ana Pérez", t2.resourceNames());
@@ -290,20 +290,20 @@ public class JiraTest {
 		assertEquals("same", p2.get(1).action());
 		Dto.Snapshot s2 = sync.apply(id, new Dto.JiraImport(again, "Jira", true, null, null, null, null, null, null));
 		assertEquals(s.tasks().size(), s2.tasks().size());
-		assertEquals("WEB-1 · Login page v2", task(s2, "WEB-1").name());
+		assertEquals("[Story] WEB-1 · Login page v2", task(s2, "WEB-1").name());
 		assertEquals(1, task(s2, "WEB-2").predecessors().size());
 
 		// the whole import, both times, goes away with undo and comes back with redo
 		Dto.Snapshot undone = ops.undo(id);
 		assertEquals(s.tasks().size(), undone.tasks().size());
-		assertEquals("WEB-1 · Login page", task(undone, "WEB-1").name());
+		assertEquals("[Story] WEB-1 · Login page", task(undone, "WEB-1").name());
 		Dto.Snapshot empty = ops.undo(id);
 		assertEquals(base.tasks().size(), empty.tasks().size());
 		assertEquals("new people go with the import", base.resources().size(), empty.resources().size());
 		assertEquals(s.tasks().size(), ops.redo(id).tasks().size());
 		assertEquals("and again", base.tasks().size(), ops.undo(id).tasks().size());
 		assertEquals(s.tasks().size(), ops.redo(id).tasks().size());
-		assertEquals("WEB-1 · Login page v2", task(ops.redo(id), "WEB-1").name());
+		assertEquals("[Story] WEB-1 · Login page v2", task(ops.redo(id), "WEB-1").name());
 
 		// Cadence Plan only reads from Jira
 		assertTrue(requests.toString(), requests.stream().allMatch(r -> r.startsWith("GET ")));
@@ -369,7 +369,7 @@ public class JiraTest {
 	}
 
 	private static Dto.JiraIssue jira(String category, Double spent, Double remaining, Double estimate) {
-		return new Dto.JiraIssue("X-1", "x", null, null, null, estimate, null, List.of(), null, category, spent, remaining, null, null, null);
+		return new Dto.JiraIssue("X-1", "x", null, null, null, estimate, null, List.of(), null, category, spent, remaining, null, null, null, null);
 	}
 
 	private static String progress(String key, String assignee, String status, String category, int spent, int remaining) {
@@ -379,7 +379,7 @@ public class JiraTest {
 	}
 
 	private static Dto.Task task(Dto.Snapshot s, String prefix) {
-		return s.tasks().stream().filter(t -> t.name().equals(prefix) || t.name().startsWith(prefix + JiraSync.SEP)).findFirst()
+		return s.tasks().stream().filter(t -> t.name().equals(prefix) || prefix.equals(JiraSync.keyOf(t.name()))).findFirst()
 				.orElseThrow(() -> new AssertionError("no task " + prefix));
 	}
 
@@ -430,7 +430,7 @@ public class JiraTest {
 		assertTrue("new tasks start no earlier than the day chosen", cart.start() >= from);
 		assertTrue("blocked by WEB-101", pay.start() >= cart.finish());
 		ops.undo(id);
-		assertTrue("one undo step", ops.snapshot(id).tasks().stream().noneMatch(t -> t.name().startsWith("WEB-10")));
+		assertTrue("one undo step", ops.snapshot(id).tasks().stream().noneMatch(t -> String.valueOf(JiraSync.keyOf(t.name())).startsWith("WEB-10")));
 
 		// 2. a placeholder in the roadmap, named like the epic but without its key, with an estimate and a person
 		long uid = ops.addTask(id, "Checkout", null, null).tasks().stream().filter(t -> t.name().equals("Checkout")).findFirst().orElseThrow().uid();
@@ -495,14 +495,159 @@ public class JiraTest {
 				false, true, List.of(goneUid)));
 		assertEquals(1.0, task(s, "WEB-101").percentComplete(), 0.001);
 		assertEquals("added inside the phase", Long.valueOf(uid), task(s, "WEB-103").parentUid());
-		assertTrue("gone", s.tasks().stream().noneMatch(t -> t.name().startsWith("WEB-102")));
+		assertTrue("gone", s.tasks().stream().noneMatch(t -> "WEB-102".equals(JiraSync.keyOf(t.name()))));
 		assertEquals("the kept deadline is not touched", s.tasks().stream().filter(t -> t.uid() == uid).findFirst().orElseThrow().deadline(),
 				ops.snapshot(id).tasks().stream().filter(t -> t.uid() == uid).findFirst().orElseThrow().deadline());
 		ops.undo(id);
 		Dto.Snapshot before = ops.snapshot(id);
 		assertEquals("one undo step", "kept by hand", task(before, "WEB-102").notes());
 		assertEquals(0.0, task(before, "WEB-101").percentComplete(), 0.001);
-		assertTrue(before.tasks().stream().noneMatch(t -> t.name().startsWith("WEB-103")));
+		assertTrue(before.tasks().stream().noneMatch(t -> "WEB-103".equals(JiraSync.keyOf(t.name()))));
 		assertTrue("Jira is only read", requests.stream().allMatch(r -> r.startsWith("GET ")));
+	}
+
+	/** D-56: any link type counts by its words, seen from either issue; «relates to» does not. */
+	@Test
+	public void readsDependsOnAndNeededByLinks() throws IOException {
+		assertEquals(-1, JiraClient.order("depends on"));
+		assertEquals(-1, JiraClient.order("is blocked by"));
+		assertEquals(-1, JiraClient.order("Requires"));
+		assertEquals(-1, JiraClient.order("está bloqueada por"));
+		assertEquals(1, JiraClient.order("is needed by"));
+		assertEquals(1, JiraClient.order("is depended on by"));
+		assertEquals(1, JiraClient.order("blocks"));
+		assertEquals(1, JiraClient.order("is required by"));
+		assertEquals(0, JiraClient.order("relates to"));
+		assertEquals(0, JiraClient.order("duplicates"));
+		assertEquals(0, JiraClient.order("is cloned by"));
+
+		String json = "{\"key\":\"WEB-20\",\"fields\":{\"summary\":\"s\",\"issuetype\":{\"name\":\"Bug\"},\"issuelinks\":["
+				+ link("Dependency", "is needed by", "depends on", "outwardIssue", "WEB-21") // WEB-20 depends on WEB-21
+				+ "," + link("Dependency", "is needed by", "depends on", "inwardIssue", "WEB-22") // WEB-20 is needed by WEB-22
+				+ "," + link("Blocks", "is blocked by", "blocks", "outwardIssue", "WEB-23") // WEB-20 blocks WEB-23
+				+ "," + link("Relates", "relates to", "relates to", "outwardIssue", "WEB-24") + "]}}";
+		Dto.JiraIssue i = JiraClient.issue("http://jira", new com.fasterxml.jackson.databind.ObjectMapper().readTree(json), null, null);
+		assertEquals(List.of("WEB-21"), i.blockedBy());
+		assertEquals(List.of("WEB-22", "WEB-23"), i.blocks());
+		assertEquals("Bug", i.type());
+	}
+
+	private static String link(String name, String inward, String outward, String side, String key) {
+		return "{\"type\":{\"name\":\"" + name + "\",\"inward\":\"" + inward + "\",\"outward\":\"" + outward + "\"},\"" + side
+				+ "\":{\"key\":\"" + key + "\"}}";
+	}
+
+	private static String linked(String key, String type, String assignee, String... links) {
+		return "{\"key\":\"" + key + "\",\"fields\":{\"summary\":\"Item " + key + "\",\"issuetype\":{\"name\":\"" + type + "\"},"
+				+ "\"status\":{\"name\":\"To Do\"},\"assignee\":" + (assignee == null ? "null" : "{\"displayName\":\"" + assignee + "\"}")
+				+ ",\"timeoriginalestimate\":28800,\"issuelinks\":[" + String.join(",", links) + "]}}";
+	}
+
+	/**
+	 * D-56: «depends on» and «is needed by» become predecessors like «is blocked by», also when the
+	 * task that waits is already in the plan and not imported again, and a loop in Jira does not stop
+	 * the import. Names start with the issue type.
+	 */
+	@Test
+	public void importsDependsOnAndNeededByAsPredecessors() {
+		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
+				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
+		issuesJson = issues(linked("WEB-5", "Story", null));
+		sync.apply(id, new Dto.JiraImport(new JiraClient(settings).search("key = WEB-5", 50), "Jira", true, null, null, null, null, null, null));
+
+		issuesJson = issues(linked("WEB-6", "Bug", null, link("Dependency", "is needed by", "depends on", "inwardIssue", "WEB-5")),
+				linked("WEB-7", "Task", null, link("Dependency", "is needed by", "depends on", "outwardIssue", "WEB-6")),
+				linked("WEB-8", "Task", null, link("Dependency", "is needed by", "depends on", "outwardIssue", "WEB-9")),
+				linked("WEB-9", "Sub-task", null, link("Dependency", "is needed by", "depends on", "outwardIssue", "WEB-8")));
+		List<Dto.JiraIssue> found = new JiraClient(settings).search("project = WEB", 50);
+		List<Dto.JiraPreviewItem> preview = sync.preview(id, found);
+		assertTrue(preview.get(0).changes().toString(), preview.get(0).changes().contains("before WEB-5"));
+		assertTrue(preview.get(1).changes().toString(), preview.get(1).changes().contains("after WEB-6"));
+
+		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(found, "Jira", true, null, null, null, null, null, null));
+		Dto.Task w5 = task(s, "WEB-5"), w6 = task(s, "WEB-6"), w7 = task(s, "WEB-7"), w8 = task(s, "WEB-8"), w9 = task(s, "WEB-9");
+		assertEquals("[Bug] WEB-6 · Item WEB-6", w6.name());
+		assertEquals("[Sub-task] WEB-9 · Item WEB-9", w9.name());
+		assertEquals("is needed by: the task already in the plan waits", List.of(w6.uid()), w5.predecessors().stream().map(Dto.Link::predecessorUid).toList());
+		assertEquals("depends on", List.of(w6.uid()), w7.predecessors().stream().map(Dto.Link::predecessorUid).toList());
+		assertEquals("a loop in Jira gives one link, not an error", 1, w8.predecessors().size() + w9.predecessors().size());
+		assertTrue(w5.start() >= w6.finish());
+
+		// importing again adds nothing: the links are there
+		assertTrue(sync.preview(id, found).stream().noneMatch(i -> i.changes().stream().anyMatch(c -> c.startsWith("after") || c.startsWith("before"))));
+		assertTrue(requests.stream().allMatch(r -> r.startsWith("GET ")));
+	}
+
+	/**
+	 * D-56: a person changed in the plan stays when the epic or query is imported again; a change
+	 * made in Jira since the last import is still brought. Kept in the .pod across save and reopen.
+	 */
+	@Test
+	public void aPersonChangedInThePlanIsNotPutBack() throws IOException {
+		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
+				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
+		ops.addResource(id, "Juan Pérez");
+		ops.addResource(id, "Luis");
+		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(new JiraClient(settings).search("project = WEB", 50), "Jira", true, null, null, null, null, null, null));
+		assertEquals("Juan Pérez", task(s, "WEB-1").resourceNames());
+		s = ops.updateTask(id, task(s, "WEB-1").uid(), Map.of("resourceNames", "Luis"));
+
+		List<Dto.JiraIssue> again = new JiraClient(settings).search("project = WEB", 50);
+		Dto.JiraPreviewItem p1 = sync.preview(id, again).get(0);
+		assertEquals(p1.changes().toString(), "same", p1.action());
+		assertTrue(p1.changes().toString(), p1.changes().contains("Jira: Juan Pérez, the plan keeps Luis"));
+		s = sync.apply(id, new Dto.JiraImport(again, "Jira", true, null, null, null, null, null, null));
+		assertEquals("imported again, the plan's person stays", "Luis", task(s, "WEB-1").resourceNames());
+
+		// saved and reopened, the plan still knows who Jira had
+		Path file = Files.createTempFile("cadence-jira", ".pod");
+		try {
+			OpenProject open = engine.find(id);
+			engine.save(open, file);
+			engine.close(open);
+			id = engine.open(file).id();
+			assertEquals("same", sync.preview(id, again).get(0).action());
+
+			// Jira reassigns it: that change is brought
+			issuesJson = issues(issue("WEB-1", "Login page", "Pérez, Ana", 16 * 3600, "2026-12-15", null));
+			List<Dto.JiraIssue> moved = new JiraClient(settings).search("project = WEB", 50);
+			Dto.JiraPreviewItem p2 = sync.preview(id, moved).get(0);
+			assertEquals("update", p2.action());
+			assertTrue(p2.changes().toString(), p2.changes().contains("reassigned to Ana Pérez (changed in Jira)"));
+			s = sync.apply(id, new Dto.JiraImport(moved, "Jira", true, null, null, null, null, null, null));
+			assertEquals("Ana Pérez", task(s, "WEB-1").resourceNames());
+		} finally {
+			for (OpenProject o : engine.list()) engine.close(o);
+			Files.deleteIfExists(file);
+		}
+	}
+
+	/**
+	 * D-56: tasks imported before the assignee was kept (no record): the plan's person stays, an
+	 * unassigned task gets Jira's, and the type is offered for the name.
+	 */
+	@Test
+	public void tasksImportedBeforeKeepTheirPerson() {
+		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
+				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
+		ops.addResource(id, "Juan Pérez");
+		ops.addResource(id, "Luis");
+		Dto.Snapshot s = ops.addTask(id, "WEB-1 · Login page", null, null);
+		s = ops.updateTask(id, task(s, "WEB-1").uid(), Map.of("resourceNames", "Luis"));
+		s = ops.addTask(id, "WEB-2 · Session API", null, task(s, "WEB-1").uid());
+		List<Dto.JiraIssue> found = new JiraClient(settings).search("project = WEB", 50);
+		List<Dto.JiraPreviewItem> preview = sync.preview(id, found);
+		assertFalse(preview.get(0).changes().toString(), preview.get(0).changes().stream().anyMatch(c -> c.contains("reassigned")));
+		assertTrue(preview.get(0).changes().contains("type «Story» at the start of the name"));
+		assertTrue(preview.get(1).changes().toString(), preview.get(1).changes().contains("assigned to Ana Pérez (new person)"));
+		s = sync.apply(id, new Dto.JiraImport(found, "Jira", true, null, null, null, null, null, null));
+		assertEquals("Luis", task(s, "WEB-1").resourceNames());
+		assertEquals("[Story] WEB-1 · Login page", task(s, "WEB-1").name());
+		assertEquals("Ana Pérez", task(s, "WEB-2").resourceNames());
+
+		assertEquals("WEB-12", JiraSync.keyOf("[Bug] WEB-12 · Crash"));
+		assertEquals("WEB-12", JiraSync.keyOf("[WEB-12] Crash"));
+		assertEquals("WEB-3", JiraSync.keyOf("[Sub-task] WEB-3 · x"));
+		assertNull(JiraSync.keyOf("[API] Login"));
 	}
 }

@@ -324,12 +324,12 @@ const ACTION: Record<JiraPreviewItem['action'], string> = { new: 'New', update: 
 type ImportMode = 'epic' | 'jql';
 
 /** a Jira key at the start of a task name (JiraSync.keyOf) */
-const JIRA_KEY = /^[\s[(]*[A-Z][A-Z0-9_]*-[0-9]+(?![A-Za-z0-9])/;
+const JIRA_KEY = /^\s*(?:\[[^[\]]{1,40}\]\s*)?[\s[(]*[A-Z][A-Z0-9_]*-[0-9]+(?![A-Za-z0-9])/;
 
 /**
  * Jira → plan: an epic with its issues, or a JQL search; a preview of what each issue would do to
  * the plan, and an import of the checked ones as a single undo step. Issues are matched to tasks by
- * key ("WEB-12 · …"). An epic's issues go inside a phase for the epic (D-42).
+ * key, after its type ("[Bug] WEB-12 · …", D-56). An epic's issues go inside a phase for the epic (D-42).
  */
 export function JiraImportDialog(props: {
   snapshot: Snapshot;
@@ -489,8 +489,9 @@ export function JiraImportDialog(props: {
         </button>
       </div>
       <p className="muted small">
-        Read only: Jira is queried and tasks are created or updated in this plan. Each task carries its issue's key («WEB-12 · …»),
-        so importing again updates instead of duplicating. A single Ctrl+Z undoes it all.
+        Read only: Jira is queried and tasks are created or updated in this plan. Each task carries its issue's type and key («[Bug] WEB-12 · …»),
+        so importing again updates instead of duplicating. Links such as «blocks», «depends on» or «is needed by» become predecessors, and a person you changed
+        in the plan stays unless Jira reassigns the issue. A single Ctrl+Z undoes it all.
       </p>
       {mode === 'epic' ? (
         <div className="jira-query">

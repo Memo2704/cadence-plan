@@ -168,7 +168,7 @@ public final class Dto {
 	/**
 	 * A Jira issue as Cadence Plan uses it. estimateHours: original estimate (or remaining when
 	 * there is none); dueDate: epoch millis at the end of that day; blockedBy: keys of the issues
-	 * linked as "is blocked by"; statusCategory: Jira's new | indeterminate | done; spentHours: time
+	 * that go before it (see below); statusCategory: Jira's new | indeterminate | done; spentHours: time
 	 * logged; remainingHours: Jira's remaining estimate.
 	 */
 	/**
@@ -176,9 +176,21 @@ public final class Dto {
 	 * chosen in the settings (end: the due date by default), as midnight UTC of that day.
 	 * resolved: when it was resolved, if it was.
 	 */
+	/**
+	 * blockedBy / blocks (D-56): the issues that go before this one («is blocked by», «depends on»,
+	 * «requires»…) and the ones that go after it («blocks», «is needed by», «is required by»…), read
+	 * from any link type by its wording. Either may be null when the browser sends an older answer.
+	 */
 	public record JiraIssue(String key, String summary, String type, String status, String assignee,
 			Double estimateHours, Long dueDate, List<String> blockedBy, String url, String statusCategory, Double spentHours,
-			Double remainingHours, Long startDate, Long endDate, Long resolved) {
+			Double remainingHours, Long startDate, Long endDate, Long resolved, List<String> blocks) {
+		public List<String> before() {
+			return blockedBy == null ? List.of() : blockedBy;
+		}
+
+		public List<String> after() {
+			return blocks == null ? List.of() : blocks;
+		}
 	}
 
 	/**
