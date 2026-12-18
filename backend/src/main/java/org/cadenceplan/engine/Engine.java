@@ -154,12 +154,26 @@ public final class Engine {
 			if (keepFile)
 				for (OpenProject o : open.values()) // same file already open: reuse it, keep unsaved edits
 					if (file.toAbsolutePath().equals(o.file())) return o;
+			// a .pod from a newer ProjectLibre is read in full through a classic copy, not through its XML (D-57)
+			Path classic = null;
+			if (isPod(file) && NewerPod.isNewer(file)) {
+				try {
+					classic = NewerPod.toClassic(file);
+				} catch (Exception e) {
+					System.out.println("Newer .pod not converted, the engine falls back to its XML: " + e);
+				}
+			}
 			LoadOptions opt = new LoadOptions();
-			opt.setFileName(file.toAbsolutePath().toString());
+			opt.setFileName((classic != null ? classic : file).toAbsolutePath().toString());
 			opt.setLocal(true);
 			opt.setSync(true);
 			opt.setImporter(isPod(file) ? LocalSession.LOCAL_PROJECT_IMPORTER : LocalSession.MICROSOFT_PROJECT_IMPORTER);
-			Project project = ProjectFactory.getInstance().openProject(opt);
+			Project project;
+			try {
+				project = ProjectFactory.getInstance().openProject(opt);
+			} finally {
+				if (classic != null) Files.deleteIfExists(classic);
+			}
 			if (project == null) throw new EngineException("The engine could not read " + file.getFileName());
 			// The portfolio refuses a second copy of the same project (desktop: "project already exists"),
 			// leaving the new instance orphaned (it could not be saved or closed), so refuse it here.
@@ -170,6 +184,10 @@ public final class Engine {
 							+ "»). Close it before opening " + file.getFileName() + ".");
 				}
 			OpenProject p = register(project, keepFile && isPod(file) ? file.toAbsolutePath() : null);
+			if (classic != null && keepFile)
+				p.note(new Dto.Message("warning", "«" + file.getFileName() + "» was saved by a newer version of ProjectLibre. Cadence read all of it"
+						+ " (tasks, people and their time off). Saving writes it in the classic .pod format; if that version of ProjectLibre"
+						+ " does not open it, use File → Export MS Project XML."));
 			reportAligned(p, Calendars.alignExceptions(p));
 			Calendars.unifyTwins(p);
 			return p;
