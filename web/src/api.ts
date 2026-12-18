@@ -172,6 +172,32 @@ export interface FileEntry {
   modified: number;
 }
 
+/** Another plan file read to be inserted into the open one (D-58); start: its start, the default for its tasks */
+export interface PlanInsertPreview {
+  name: string;
+  start: number;
+  finish: number;
+  tasks: number;
+  phases: number;
+  milestones: number;
+  links: number;
+  people: { name: string; inPlan: boolean; tasks: number; daysOff: number }[];
+  notes: string[];
+}
+
+/** where: a new phase at the end (phaseName) or into a task of the plan, which becomes the phase */
+export interface PlanInsertOptions {
+  where: 'new' | 'into';
+  phaseName?: string;
+  intoUid?: number;
+  start?: number;
+  createPeople: boolean;
+  keepFinish?: boolean;
+}
+
+/** a plan in the projects folder (by name) or a file from the computer */
+export type PlanSource = { name: string } | { file: File };
+
 /** add: they join each task; remove: they leave it; replace: each task keeps only them */
 export type AssignMode = 'add' | 'remove' | 'replace';
 
@@ -469,6 +495,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 const p = (id: string) => `/projects/${encodeURIComponent(id)}`;
 
+function planForm(source: PlanSource) {
+  const form = new FormData();
+  if ('file' in source) form.append('file', source.file);
+  else form.append('name', source.name);
+  return form;
+}
+
 export const api = {
   files: () => request<FileEntry[]>('GET', '/files'),
   recovery: () => request<FileEntry[]>('GET', '/recovery'),
@@ -483,6 +516,12 @@ export const api = {
     const form = new FormData();
     form.append('file', file);
     return request<Snapshot>('POST', '/projects/upload', form);
+  },
+  insertPlanPreview: (id: string, source: PlanSource) => request<PlanInsertPreview>('POST', `${p(id)}/insert-plan/preview`, planForm(source)),
+  insertPlan: (id: string, source: PlanSource, options: PlanInsertOptions) => {
+    const form = planForm(source);
+    form.append('options', JSON.stringify(options));
+    return request<Snapshot>('POST', `${p(id)}/insert-plan`, form);
   },
   snapshot: (id: string) => request<Snapshot>('GET', p(id)),
   rename: (id: string, name: string) => request<Snapshot>('PATCH', p(id), { name }),

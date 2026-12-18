@@ -43,6 +43,7 @@ final class Api {
 	private final org.cadenceplan.engine.Team team;
 	private final Scenarios scenarios;
 	private final org.cadenceplan.engine.Compare compare;
+	private final org.cadenceplan.engine.PlanInsert planInsert;
 	private final Settings settings;
 	private final JiraClient jira;
 	private final JiraSync jiraSync;
@@ -62,6 +63,7 @@ final class Api {
 		this.team = new org.cadenceplan.engine.Team(engine);
 		this.scenarios = new Scenarios(engine, ops, leveling);
 		this.compare = new org.cadenceplan.engine.Compare(engine, scenarios, leveling);
+		this.planInsert = new org.cadenceplan.engine.PlanInsert(engine, ops);
 		this.settings = settings;
 		this.jira = new JiraClient(settings);
 		this.jiraSync = new JiraSync(engine, ops);
@@ -212,6 +214,14 @@ final class Api {
 					file == null || file.isBlank() ? null : Engine.resolveInside(projects, file)));
 		});
 		app.post("/api/projects/{id}/adopt", ctx -> ctx.json(scenarios.adopt(id(ctx))));
+		// another plan's tasks copied into this one (D-58): a file in the projects folder (form field «name») or an uploaded one («file»)
+		app.post("/api/projects/{id}/insert-plan/preview", ctx -> withPlanFile(ctx, (file, name) -> ctx.json(planInsert.preview(id(ctx), file, name))));
+		app.post("/api/projects/{id}/insert-plan", ctx -> withPlanFile(ctx, (file, name) -> {
+			String options = ctx.formParam("options");
+			Dto.PlanInsertRequest req = options == null || options.isBlank() ? new Dto.PlanInsertRequest("new", null, null, null, true, null)
+					: ctx.jsonMapper().fromJsonString(options, Dto.PlanInsertRequest.class);
+			ctx.json(planInsert.apply(id(ctx), file, name, req));
+		}));
 
 		// integration settings: tokens are stored by the server and never sent back (only hasToken)
 		app.get("/api/settings", ctx -> ctx.json(settings.publicView()));
@@ -354,6 +364,41 @@ final class Api {
 			Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
 		}
 		ctx.json(ops.snapshot(engine.open(target).id()));
+	}
+
+	@FunctionalInterface
+	private interface PlanFileAction {
+		void run(Path file, String name) throws Exception;
+	}
+
+	/** The plan file a request names: uploaded (kept in a temporary file while it is read) or in the projects folder. */
+	private void withPlanFile(Context ctx, PlanFileAction action) throws Exception {
+		UploadedFile f = ctx.uploadedFile("file");
+		if (f != null) {
+			String name = Path.of(f.filename()).getFileName().toString();
+			String lower = name.toLowerCase();
+			if (!lower.endsWith(".pod") && !lower.endsWith(".xml") && !lower.endsWith(".mpp"))
+				throw new EngineException("Only .pod, .mpp or .xml (MS Project) are accepted");
+			Path tmp = Files.createTempFile("cadence-insert-", lower.substring(lower.lastIndexOf('.')));
+			try {
+				try (InputStream in = f.content()) {
+					Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+				}
+				action.run(tmp, withoutExtension(name));
+			} finally {
+				Files.deleteIfExists(tmp);
+			}
+			return;
+		}
+		String name = ctx.formParam("name");
+		if (name == null || name.isBlank()) throw new EngineException("Choose a plan file");
+		Path file = Engine.resolveInside(projects, name);
+		if (!Files.isRegularFile(file)) throw new EngineException.NotFound("File not found: " + name);
+		action.run(file, withoutExtension(file.getFileName().toString()));
+	}
+
+	private static String withoutExtension(String name) {
+		return name.replaceFirst("(?i)\\.(pod|mpp|xml)$", "");
 	}
 
 	private void download(Context ctx, String ext, String type) throws IOException {

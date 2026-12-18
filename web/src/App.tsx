@@ -9,6 +9,7 @@ import { Tooltips } from './components/Tooltips';
 import { CompareView } from './components/CompareView';
 import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
 import { JiraImportDialog, JiraRefreshDialog, SettingsDialog } from './components/Integrations';
+import { InsertPlanDialog } from './components/InsertPlan';
 import { JIRA_KEY, JiraView } from './components/JiraView';
 import { Portfolio } from './components/Portfolio';
 import { ProjectView } from './components/ProjectView';
@@ -52,6 +53,7 @@ export function App() {
   const [discardOpen, setDiscardOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [jiraOpen, setJiraOpen] = useState(false);
+  const [insertOpen, setInsertOpen] = useState(false);
   /** Import from Jira opened from the Jira section, with these tickets */
   const [jiraImportJql, setJiraImportJql] = useState<string | undefined>(undefined);
   const [jiraImportMode, setJiraImportMode] = useState<'epic' | 'jql' | undefined>(undefined);
@@ -294,6 +296,7 @@ export function App() {
       if (hasJiraTasks) act({ id: 'jira-refresh', label: 'Update progress from Jira…', icon: 'refresh', keywords: 'jira refresh status hours', run: openJiraRefresh });
       act({ id: 'baseline', label: 'Save baseline', icon: 'target', keywords: 'baseline approved plan', run: () => mutate(() => api.saveBaseline(id)) });
       act({ id: 'scenario', label: 'New scenario…', icon: 'compare', keywords: 'what if copy', run: () => setScenarioOpen(true) });
+      act({ id: 'insert-plan', label: 'Insert another plan…', icon: 'upload', keywords: 'pod merge import subproject copy tasks', run: () => setInsertOpen(true) });
       act({ id: 'report', label: 'Print or export to PDF…', icon: 'file', keywords: 'report pdf print', run: () => setReportOpen(true) });
       act({ id: 'info', label: 'Project information…', icon: 'pencil', keywords: 'start date status date manager notes', run: () => setInfoOpen(true) });
       act({ id: 'recalc', label: 'Recalculate the schedule', icon: 'refresh', run: () => mutate(() => api.recalculate(id)) });
@@ -339,6 +342,7 @@ export function App() {
             onRecalculate={() => mutate(() => api.recalculate(id))}
             onInfo={() => setInfoOpen(true)}
             onScenario={() => setScenarioOpen(true)}
+            onInsertPlan={() => setInsertOpen(true)}
             onJira={() => (integrations?.jira.configured ? setJiraOpen(true) : setSettingsOpen(true))}
             onJiraRefresh={openJiraRefresh}
             hasJiraTasks={hasJiraTasks}
@@ -575,6 +579,20 @@ export function App() {
           }}
         />
       )}
+      {insertOpen && snapshot && (
+        <InsertPlanDialog
+          snapshot={snapshot}
+          onCancel={() => setInsertOpen(false)}
+          onInsert={(source, options, preview) => {
+            setInsertOpen(false);
+            run(async () => {
+              apply(await api.insertPlan(id, source, options));
+              const n = preview.tasks + preview.phases;
+              setToast({ kind: 'ok', text: `«${preview.name}» inserted: ${n} ${n === 1 ? 'task' : 'tasks'}. Ctrl+Z undoes it all.` });
+            });
+          }}
+        />
+      )}
       {settingsOpen && <SettingsDialog run={run} onSaved={setIntegrations} onCancel={() => setSettingsOpen(false)} />}
       {jiraOpen && snapshot && (
         <JiraImportDialog
@@ -713,6 +731,7 @@ function FileMenu(props: {
   onRecalculate: () => void;
   onInfo: () => void;
   onScenario: () => void;
+  onInsertPlan: () => void;
   onJira: () => void;
   onJiraRefresh: () => void;
   hasJiraTasks: boolean;
@@ -752,6 +771,7 @@ function FileMenu(props: {
           <hr />
           {item('Project information…', props.onInfo, true, undefined, true, 'Name, start date, status date (the date progress is measured at), manager and notes.')}
           {item('New scenario…', props.onScenario, true, undefined, true, 'A copy of the plan to try changes in people («what if Ana is away in March?») without touching the original, and compare it with it.')}
+          {item('Insert another plan…', props.onInsertPlan, true, undefined, true, "Copies the tasks of another plan file (.pod, .mpp or .xml) into this one, as a new phase or inside one of its tasks, with their links and people.")}
           {item('Import from Jira…', props.onJira, true, undefined, true, 'Brings Jira issues in as tasks, with a preview. Only reads from Jira: it never creates or changes anything there.')}
           {item(
             'Update from Jira…',

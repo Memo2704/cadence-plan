@@ -98,6 +98,27 @@ public final class Dto {
 	public record CalendarException(long start, long end, boolean working, List<TimeRange> hours) {
 	}
 
+	/**
+	 * Another plan file read to be inserted into the open one (D-58): what it holds and which of its
+	 * people the open plan already has. start: the file's start, the default date for its tasks.
+	 */
+	public record PlanInsertPreview(String name, long start, long finish, int tasks, int phases, int milestones, int links,
+			List<PlanInsertPerson> people, List<String> notes) {
+	}
+
+	/** inPlan: matched by name to someone in the open plan; daysOff: their own days off in the file */
+	public record PlanInsertPerson(String name, boolean inPlan, int tasks, int daysOff) {
+	}
+
+	/**
+	 * How to insert it. where: "new" (a new phase at the end, called phaseName) or "into" (task intoUid
+	 * becomes the phase, D-42); start: the day its tasks start (default the file's start; constraint
+	 * dates and deadlines move with it); createPeople: add the people the plan does not have (else
+	 * their tasks stay unassigned); keepFinish: a task that becomes a phase keeps its finish as deadline (D-43).
+	 */
+	public record PlanInsertRequest(String where, String phaseName, Long intoUid, Long start, boolean createPeople, Boolean keepFinish) {
+	}
+
 	/** "HH:mm" clock times; an end of "00:00" is midnight of the next day. */
 	public record TimeRange(String start, String end) {
 	}

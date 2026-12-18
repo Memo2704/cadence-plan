@@ -498,6 +498,8 @@ select { padding: .25rem .55rem; min-height: 30px; max-width: 100%; cursor: poin
 .holiday-list { list-style: none; margin: 0; padding: .25rem 0; max-height: 16rem; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
 .holiday-list li { padding: .15rem .65rem; }
 .holiday-list .check-row { min-width: 0; }
+.insert-people { flex: none; list-style: none; margin: 0 0 .25rem; padding: .25rem 0; max-height: 12rem; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.insert-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .75rem; padding: .2rem .65rem; }
 .holiday-list .ellipsis { flex: 1; min-width: 0; }
 .holiday-date { min-width: 7.5rem; font-variant-numeric: tabular-nums; }
 .row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }

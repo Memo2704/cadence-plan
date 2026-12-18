@@ -169,6 +169,17 @@ public final class Calendars {
 			week.add(new Dto.WeekDay(dayNum, DAY_NAMES[dayNum - 1], dd.isWorking(), owner != null && !dd.isModified(),
 					ranges(dd.getWorkingHours())));
 		}
+		List<Dto.CalendarException> exceptions = exceptionsOf(cal);
+		String baseName = owner == null ? null : Mapper.text("Field.baseCalendar", owner);
+		return new Dto.Calendar(key, cal.getName() == null ? "(no name)" : cal.getName(),
+				owner == null ? "base" : "resource", owner == null ? null : owner.getUniqueId(),
+				owner == null ? null : owner.getName(), baseName, projectCalendar,
+				usedBy, week, exceptions);
+	}
+
+	/** A calendar's own exceptions (not its base calendar's), consecutive equal days as one. */
+	static List<Dto.CalendarException> exceptionsOf(WorkingCalendar cal) {
+		CalendarService service = CalendarService.getInstance();
 		List<Dto.CalendarException> exceptions = new ArrayList<>();
 		WorkDay[] days = cal.getExceptionDays();
 		if (days != null) {
@@ -190,11 +201,28 @@ public final class Calendars {
 					exceptions.add(new Dto.CalendarException(first, last, d.isWorking(), h));
 			}
 		}
-		String baseName = owner == null ? null : Mapper.text("Field.baseCalendar", owner);
-		return new Dto.Calendar(key, cal.getName() == null ? "(no name)" : cal.getName(),
-				owner == null ? "base" : "resource", owner == null ? null : owner.getUniqueId(),
-				owner == null ? null : owner.getName(), baseName, projectCalendar,
-				usedBy, week, exceptions);
+		return exceptions;
+	}
+
+	/**
+	 * Gives a person the days off and special hours they had in another plan (D-58), inside a change
+	 * already running, so it is undone with it. Like {@link #edit}: a scratch copy is changed and
+	 * then assigned, with the engine's own undo edit.
+	 */
+	static void copyExceptions(OpenProject p, ResourceImpl person, List<Dto.CalendarException> exceptions) throws Exception {
+		if (exceptions == null || exceptions.isEmpty() || !(person.getWorkCalendar() instanceof WorkingCalendar dest)) return;
+		CalendarService s = CalendarService.getInstance();
+		WorkingCalendar copy = s.makeScratchCopy(dest);
+		for (Dto.CalendarException x : exceptions) {
+			Set<Object> intervals = new HashSet<>();
+			for (long d = Math.floorDiv(x.start(), DAY) * DAY; d <= x.end() && intervals.size() < 1000; d += DAY) intervals.add(new ImmutableInterval(d, d));
+			apply(copy, intervals, new boolean[7], x.working() && !x.hours().isEmpty() ? "hours" : "nonworking", x.hours());
+		}
+		UndoController undo = p.project().getResourcePool().getUndoController();
+		if (undo != null && undo.getEditSupport() != null) undo.getEditSupport().postEdit(new CalendarEdit(dest, copy));
+		s.assignCalendar(dest, copy);
+		s.saveAndUpdate(dest);
+		refresh(p);
 	}
 
 	private static List<Dto.TimeRange> ranges(WorkingHours h) {
