@@ -201,16 +201,23 @@ public final class Dto {
 	 * blockedBy / blocks (D-56): the issues that go before this one («is blocked by», «depends on»,
 	 * «requires»…) and the ones that go after it («blocks», «is needed by», «is required by»…), read
 	 * from any link type by its wording. Either may be null when the browser sends an older answer.
+	 * parentKey (D-59): for a sub-task, the issue it belongs to; null for any other issue.
 	 */
 	public record JiraIssue(String key, String summary, String type, String status, String assignee,
 			Double estimateHours, Long dueDate, List<String> blockedBy, String url, String statusCategory, Double spentHours,
-			Double remainingHours, Long startDate, Long endDate, Long resolved, List<String> blocks) {
+			Double remainingHours, Long startDate, Long endDate, Long resolved, List<String> blocks, String parentKey) {
 		public List<String> before() {
 			return blockedBy == null ? List.of() : blockedBy;
 		}
 
 		public List<String> after() {
 			return blocks == null ? List.of() : blocks;
+		}
+
+		/** the same issue with another estimate, person and parent (what a sub-task takes from its parent, D-59) */
+		JiraIssue with(Double estimate, String person, String parent) {
+			return new JiraIssue(key, summary, type, status, person, estimate, dueDate, blockedBy, url, statusCategory, spentHours,
+					remainingHours, startDate, endDate, resolved, blocks, parent);
 		}
 	}
 

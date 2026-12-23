@@ -274,6 +274,17 @@ public final class Ops {
 		});
 	}
 
+	/** Moves a task (with what it holds) to the end of another one, inside a mutation: cut and paste as in {@link #moveTasks}. */
+	Node moveInto(OpenProject p, Node node, Node parent) {
+		NodeModel model = p.project().getTaskOutline();
+		List<Node> one = new ArrayList<>();
+		one.add(node);
+		@SuppressWarnings("unchecked")
+		List<Node> pasted = model.cut(one, NodeModel.NORMAL);
+		model.paste(parent, pasted, parent.getChildCount(), NodeModel.NORMAL);
+		return pasted.get(0);
+	}
+
 	private static boolean isAncestor(NodeModel model, Node ancestor, Node node) {
 		for (Node n = model.getParent(node); n != null; n = model.getParent(n)) if (n == ancestor) return true;
 		return false;

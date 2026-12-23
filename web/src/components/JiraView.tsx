@@ -77,11 +77,16 @@ export function JiraView({ snapshot, version, run, integrations, onIntegrations,
   const configured = !!integrations?.jira.configured;
 
   const withKey = useMemo(() => snapshot.tasks.filter((t) => JIRA_KEY.test(t.name)).length, [snapshot.tasks]);
-  /** phases named with a Jira key: the plan's epics (D-42) */
-  const epics = useMemo(
-    () => snapshot.tasks.filter((t) => t.summary && JIRA_KEY.test(t.name)).map((t) => ({ task: t, key: t.name.match(/[A-Z][A-Z0-9_]*-\d+/)![0] })),
-    [snapshot.tasks],
-  );
+  /** phases named with a Jira key: the plan's epics (D-42). One inside another is a task with its sub-tasks (D-59), checked with its epic. */
+  const epics = useMemo(() => {
+    const keyed = new Set(snapshot.tasks.filter((t) => t.summary && JIRA_KEY.test(t.name)).map((t) => t.uid));
+    const parent = new Map(snapshot.tasks.map((t) => [t.uid, t.parentUid]));
+    const inside = (t: Task) => {
+      for (let p = t.parentUid; p != null; p = parent.get(p) ?? null) if (keyed.has(p)) return true;
+      return false;
+    };
+    return snapshot.tasks.filter((t) => keyed.has(t.uid) && !inside(t)).map((t) => ({ task: t, key: t.name.match(/[A-Z][A-Z0-9_]*-\d+/)![0] }));
+  }, [snapshot.tasks]);
   const [epicChecks, setEpicChecks] = useState<Record<string, EpicCheck> | null>(epicCache.get(p.id)?.checks ?? null);
   const [checkingEpics, setCheckingEpics] = useState(false);
   const epicsStale = epicCache.get(p.id) != null && epicCache.get(p.id)!.version !== version;

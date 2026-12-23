@@ -31,6 +31,7 @@ import com.projity.pm.task.NormalTask;
 public final class JiraSync {
 	public static final String SEP = " · ";
 	private static final double HOUR = 3_600_000.0;
+	private static final long DAY = 86_400_000L;
 
 	private final Engine engine;
 	private final Ops ops;
@@ -42,6 +43,11 @@ public final class JiraSync {
 
 	/** What importing each issue would do to the plan (nothing is changed). */
 	public List<Dto.JiraPreviewItem> preview(String id, List<Dto.JiraIssue> issues) {
+		return preview(id, arrange(issues, null), issues);
+	}
+
+	/** @param asked the same issues as Jira gave them, to tell what a sub-task takes from its parent (D-59) */
+	private List<Dto.JiraPreviewItem> preview(String id, List<Dto.JiraIssue> issues, List<Dto.JiraIssue> asked) {
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			Map<String, NormalTask> byKey = tasksByKey(p);
@@ -49,23 +55,35 @@ public final class JiraSync {
 			List<Dto.JiraPreviewItem> out = new ArrayList<>();
 			/** said for information only: they do not make an issue an update */
 			Map<String, List<String>> notes = new HashMap<>();
+			Map<String, Dto.JiraIssue> raw = new HashMap<>();
+			for (Dto.JiraIssue i : asked) raw.put(i.key(), i);
+			Map<String, String> into = nesting(issues, byKey);
 			for (Dto.JiraIssue i : issues) {
 				NormalTask t = byKey.get(i.key());
 				List<String> changes = new ArrayList<>();
+				boolean section = into.containsValue(i.key()) || (t != null && t.isWbsParent());
+				if (section) sectionText(i, t, issues, into, raw.get(i.key()), changes, notes);
+				Dto.JiraIssue own = raw.get(i.key()), parent = i.parentKey() == null ? null : raw.get(i.parentKey());
+				boolean shared = own != null && parent != null && !Objects.equals(own.estimateHours(), i.estimateHours());
+				String part = shared ? " (part of " + i.parentKey() + "'s " + fmt(parent.estimateHours()) + " h)" : "";
+				String whose = own != null && parent != null && own.assignee() == null && i.assignee() != null ? ", as " + i.parentKey() : "";
+				if (t != null && i.parentKey() != null && into.containsKey(i.key())) changes.add("moves inside " + i.parentKey());
+				else if (t != null && parent != null && !isInside(t, byKey.get(i.parentKey())))
+					notes.computeIfAbsent(i.key(), k -> new ArrayList<>()).add("in the plan outside " + i.parentKey() + ": it stays there");
 				if (t == null) {
-					if (i.estimateHours() != null) changes.add("duration " + hours(i.estimateHours()) + " h");
-					if (i.assignee() != null) changes.add(assigneeText(resources, i.assignee()));
+					if (!section && i.estimateHours() != null) changes.add("duration " + fmt(hours(i.estimateHours())) + " h" + part);
+					if (!section && i.assignee() != null) changes.add(assigneeText(resources, i.assignee(), whose));
 					if (i.dueDate() != null) changes.add("deadline " + Mapper.dateText(i.dueDate()));
 					out.add(new Dto.JiraPreviewItem(i, null, "new", changes));
 					continue;
 				}
 				if (!t.getName().equals(taskName(i)))
 					changes.add(typeTag(i.type()) != null && t.getName().equals(plainName(i)) ? "type «" + typeTag(i.type()) + "» at the start of the name" : "name");
-				Assignment a = assignment(t, i);
-				if (a.to() != null) changes.add(a.change() + (resources.containsKey(a.to().toLowerCase(Locale.ROOT)) ? "" : " (new person)"));
+				Assignment a = section ? Assignment.NONE : assignment(t, i);
+				if (a.to() != null) changes.add(a.change() + whose + (resources.containsKey(a.to().toLowerCase(Locale.ROOT)) ? "" : " (new person)"));
 				else if (a.note() != null) notes.computeIfAbsent(i.key(), k -> new ArrayList<>()).add(a.note());
-				if (i.estimateHours() != null && Math.abs(Duration.millis(t.getDuration()) / HOUR - hours(i.estimateHours())) > 0.01)
-					changes.add("duration " + fmt(Duration.millis(t.getDuration()) / HOUR) + " → " + hours(i.estimateHours()) + " h");
+				if (!section && i.estimateHours() != null && Math.abs(Duration.millis(t.getDuration()) / HOUR - hours(i.estimateHours())) > 0.01)
+					changes.add("duration " + fmt(Duration.millis(t.getDuration()) / HOUR) + " → " + fmt(hours(i.estimateHours())) + " h" + part);
 				if (i.dueDate() != null && t.getDeadline() != i.dueDate()) changes.add("deadline " + Mapper.dateText(i.dueDate()));
 				out.add(new Dto.JiraPreviewItem(i, t.getUniqueId(), changes.isEmpty() ? "same" : "update", changes));
 			}
@@ -100,15 +118,125 @@ public final class JiraSync {
 	}
 
 	/**
+	 * The issues with each sub-task right after its parent, and what a sub-task lacks taken from it
+	 * (D-59). The parent becomes a section of the plan, whose effort is the sum of its tasks, so its
+	 * own estimate cannot stay on it: the sub-tasks without one share what is left of it, and a
+	 * sub-task with nobody assigned goes to the parent's person. Doing it twice changes nothing.
+	 *
+	 * @param phase the issue all of them hang from, when it is a story and they are its sub-tasks; or null
+	 */
+	static List<Dto.JiraIssue> arrange(List<Dto.JiraIssue> issues, Dto.JiraIssue phase) {
+		Map<String, Dto.JiraIssue> byKey = new HashMap<>();
+		for (Dto.JiraIssue i : issues) byKey.put(i.key(), i);
+		Map<String, List<Dto.JiraIssue>> subtasks = new HashMap<>();
+		for (Dto.JiraIssue i : issues) {
+			String parent = parentIn(byKey, i);
+			if (parent == null && phase != null && phase.key().equals(i.parentKey())) parent = phase.key();
+			if (parent != null) subtasks.computeIfAbsent(parent, k -> new ArrayList<>()).add(i);
+		}
+		Map<String, Dto.JiraIssue> filled = new HashMap<>();
+		for (Map.Entry<String, List<Dto.JiraIssue>> e : subtasks.entrySet()) {
+			Dto.JiraIssue parent = byKey.containsKey(e.getKey()) ? byKey.get(e.getKey()) : phase;
+			Map<String, Double> shares = shares(parent.estimateHours(), e.getValue());
+			for (Dto.JiraIssue s : e.getValue())
+				filled.put(s.key(), s.with(shares.getOrDefault(s.key(), s.estimateHours()),
+						s.assignee() == null ? parent.assignee() : s.assignee(), s.parentKey()));
+		}
+		List<Dto.JiraIssue> out = new ArrayList<>();
+		for (Dto.JiraIssue i : issues) {
+			if (parentIn(byKey, i) != null) continue; // goes after its parent
+			out.add(filled.getOrDefault(i.key(), i));
+			for (Dto.JiraIssue s : subtasks.getOrDefault(i.key(), List.of())) out.add(filled.get(s.key()));
+		}
+		return out;
+	}
+
+	/** the parent of a sub-task when it is among these issues too (one level: Jira has no sub-tasks of sub-tasks) */
+	private static String parentIn(Map<String, Dto.JiraIssue> byKey, Dto.JiraIssue i) {
+		Dto.JiraIssue parent = i.parentKey() == null || i.parentKey().equals(i.key()) ? null : byKey.get(i.parentKey());
+		return parent == null || (parent.parentKey() != null && byKey.containsKey(parent.parentKey())) ? null : parent.key();
+	}
+
+	/**
+	 * What each sub-task without an estimate gets of its parent's: an equal part of what the others
+	 * leave, in whole hours when there is at least one for each. The odd hours go by key, so another
+	 * order in Jira does not change them. Nothing left to share: they stay without an estimate.
+	 */
+	static Map<String, Double> shares(Double estimate, List<Dto.JiraIssue> subtasks) {
+		double left = estimate == null ? 0 : estimate;
+		List<String> without = new ArrayList<>();
+		for (Dto.JiraIssue s : subtasks) {
+			if (s.estimateHours() != null && s.estimateHours() > 0) left -= s.estimateHours();
+			else without.add(s.key());
+		}
+		Map<String, Double> out = new HashMap<>();
+		if (without.isEmpty() || left < 0.01) return out;
+		without.sort(java.util.Comparator.comparingInt(String::length).thenComparing(java.util.Comparator.naturalOrder()));
+		int n = without.size();
+		boolean whole = Math.abs(left - Math.rint(left)) < 0.01 && left >= n - 0.01;
+		long base = Math.round(left) / n, odd = Math.round(left) % n;
+		for (int k = 0; k < n; k++) out.put(without.get(k), whole ? base + (k < odd ? 1 : 0) : left / n);
+		return out;
+	}
+
+	/**
+	 * The sub-tasks that go inside their parent's task, by key, with the parent's key (D-59): the new
+	 * ones, and the ones an earlier import left next to it. One placed elsewhere by hand stays there.
+	 * The parent has to be in the import too, or be a section already: a query that only brings some
+	 * sub-tasks does not turn a task of the plan into a section.
+	 */
+	private static Map<String, String> nesting(List<Dto.JiraIssue> issues, Map<String, NormalTask> byKey) {
+		Map<String, Dto.JiraIssue> here = new HashMap<>();
+		for (Dto.JiraIssue i : issues) here.put(i.key(), i);
+		Map<String, String> out = new HashMap<>();
+		for (Dto.JiraIssue i : issues) {
+			String parent = parentIn(here, i);
+			if (parent == null && i.parentKey() != null && byKey.get(i.parentKey()) != null && byKey.get(i.parentKey()).isWbsParent())
+				parent = i.parentKey();
+			if (parent == null) continue;
+			NormalTask t = byKey.get(i.key()), p = byKey.get(parent);
+			if (t == null || (p != null && p != t && !isInside(t, p) && !isInside(p, t) && t.getWbsParentTask() == p.getWbsParentTask()))
+				out.put(i.key(), parent);
+		}
+		return out;
+	}
+
+	private static boolean isInside(NormalTask t, NormalTask section) {
+		return section != null && inside(t, section);
+	}
+
+	/** What the preview says of an issue whose sub-tasks go inside it (D-59). */
+	private static void sectionText(Dto.JiraIssue i, NormalTask t, List<Dto.JiraIssue> issues, Map<String, String> into, Dto.JiraIssue own,
+			List<String> changes, Map<String, List<String>> notes) {
+		List<Dto.JiraIssue> subtasks = issues.stream().filter(s -> i.key().equals(s.parentKey())).toList();
+		String its = subtasks.size() == 1 ? "its sub-task" : "its " + subtasks.size() + " sub-tasks";
+		if (t == null) changes.add("a section with " + its);
+		else if (!t.isWbsParent()) {
+			String who = t.getResourceNames() == null ? "" : t.getResourceNames().trim();
+			changes.add("becomes a section with " + its + (who.isEmpty() ? "" : ", no longer assigned to " + who + " itself"));
+		}
+		if (subtasks.isEmpty() || own == null || own.estimateHours() == null || own.estimateHours() <= 0) return;
+		double sum = 0;
+		for (Dto.JiraIssue s : subtasks) sum += s.estimateHours() == null ? 0 : s.estimateHours();
+		if (Math.abs(sum - own.estimateHours()) > 0.05)
+			notes.computeIfAbsent(i.key(), k -> new ArrayList<>())
+					.add("estimated at " + fmt(own.estimateHours()) + " h, but its sub-tasks add up to " + fmt(sum) + " h: the sub-tasks count");
+	}
+
+	/**
 	 * The order the issues' links give, as [goes first, waits] pairs, each pair once: Jira lists a
 	 * link on both issues («depends on» on one, «is needed by» on the other), D-56.
 	 */
 	static List<String[]> links(List<Dto.JiraIssue> issues) {
 		java.util.LinkedHashMap<String, String[]> out = new java.util.LinkedHashMap<>();
+		Map<String, String> parents = new HashMap<>();
 		for (Dto.JiraIssue i : issues) {
+			if (i.parentKey() != null) parents.put(i.key(), i.parentKey());
 			for (String b : i.before()) if (!b.equals(i.key())) out.putIfAbsent(b + ">" + i.key(), new String[] { b, i.key() });
 			for (String a : i.after()) if (!a.equals(i.key())) out.putIfAbsent(i.key() + ">" + a, new String[] { i.key(), a });
 		}
+		// a section cannot wait for its own task, nor the other way round (D-59)
+		out.values().removeIf(e -> e[0].equals(parents.get(e[1])) || e[1].equals(parents.get(e[0])));
 		return new ArrayList<>(out.values());
 	}
 
@@ -173,12 +301,17 @@ public final class JiraSync {
 	 * epic's name («Checkout»). The user confirms or picks another one, or a new phase.
 	 */
 	public Dto.JiraEpic epicPreview(String id, Dto.JiraIssue epic, List<Dto.JiraIssue> children) {
-		List<Dto.JiraPreviewItem> preview = preview(id, children);
+		// a story's own sub-tasks go straight into the phase chosen for it, with what they take from it (D-59)
+		List<Dto.JiraIssue> issues = new ArrayList<>();
+		for (Dto.JiraIssue i : arrange(children, epic)) issues.add(epic.key().equals(i.parentKey()) ? i.with(i.estimateHours(), i.assignee(), null) : i);
+		List<Dto.JiraPreviewItem> preview = preview(id, issues, children);
 		return engine.call(() -> {
 			OpenProject p = engine.find(id);
 			Map<String, NormalTask> byKey = tasksByKey(p);
 			List<Dto.JiraPreviewItem> items = new ArrayList<>();
-			for (Dto.JiraPreviewItem item : preview) items.add(withProgress(item, byKey.get(item.issue().key())));
+			Map<String, String> into = nesting(issues, byKey);
+			for (Dto.JiraPreviewItem item : preview) // a section's progress comes from its tasks
+				items.add(into.containsValue(item.issue().key()) ? item : withProgress(item, byKey.get(item.issue().key())));
 			NormalTask t = byKey.get(epic.key());
 			String by = t == null ? null : "key";
 			if (t == null && (t = placeholder(p, epic.summary())) != null) by = "name";
@@ -264,6 +397,17 @@ public final class JiraSync {
 		return n;
 	}
 
+	/**
+	 * The task that gets its issue's sub-tasks (D-59). Like an epic's placeholder (D-42), it keeps no
+	 * people of its own: the engine would add their work to the sub-tasks'.
+	 */
+	private Node section(OpenProject p, NormalTask t) throws Exception {
+		Node n = Ops.taskNode(p.project(), t.getUniqueId());
+		if (!t.isWbsParent() && t.getResourceNames() != null && !t.getResourceNames().isBlank())
+			ops.setField(p.project().getTaskOutline(), n, "Field.resourceNames", "");
+		return n;
+	}
+
 	/** Creates or updates one task per issue (and the people who are not resources yet), in one undoable step. */
 	public Dto.Snapshot apply(String id, Dto.JiraImport req) {
 		List<Dto.JiraIssue> issues = req.issues() == null ? List.of() : req.issues();
@@ -276,8 +420,10 @@ public final class JiraSync {
 			Map<String, NormalTask> byKey = tasksByKey(p);
 			Map<String, ResourceImpl> resources = resourcesByName(p);
 			// who each task goes to, decided before anything changes (D-56: a person changed in the plan stays)
+			Map<String, String> into = nesting(issues, byKey);
 			Map<String, String> assignTo = new HashMap<>();
 			for (Dto.JiraIssue i : issues) {
+				if (into.containsValue(i.key())) continue; // a section: its people are its sub-tasks' (D-59)
 				String to = assignment(byKey.get(i.key()), i).to();
 				if (to != null) assignTo.put(i.key(), to);
 			}
@@ -288,11 +434,22 @@ public final class JiraSync {
 			Node group = null;
 			List<Long> touched = new ArrayList<>();
 			Set<String> created = new HashSet<>();
-			for (Dto.JiraIssue i : issues) { // 1. the tasks
+			/** where the plan already had a task that gets sub-tasks: they do not start before it did */
+			Map<String, Long> sectionStart = new HashMap<>();
+			for (String parent : into.values())
+				if (byKey.get(parent) != null) sectionStart.put(parent, Math.floorDiv(byKey.get(parent).getStart(), DAY) * DAY);
+			List<Dto.JiraIssue> parentsFirst = new ArrayList<>(issues);
+			parentsFirst.sort(java.util.Comparator.comparing(i -> into.containsKey(i.key()))); // stable: Jira's order otherwise
+			for (Dto.JiraIssue i : parentsFirst) { // 1. the tasks, and the sub-tasks inside their parent's (D-59)
 				NormalTask t = byKey.get(i.key());
+				String parent = into.get(i.key());
+				if (t != null && parent != null) {
+					t = (NormalTask) ops.moveInto(p, Ops.taskNode(p.project(), t.getUniqueId()), section(p, byKey.get(parent))).getImpl();
+					byKey.put(i.key(), t);
+				}
 				if (t == null) {
-					if (group == null) group = req.groupUid() != null ? target(p, req) : group(p, req.group());
-					Node n = ops.newTask(p, group, -1, taskName(i));
+					if (parent == null && group == null) group = req.groupUid() != null ? target(p, req) : group(p, req.group());
+					Node n = ops.newTask(p, parent == null ? group : section(p, byKey.get(parent)), -1, taskName(i));
 					t = (NormalTask) n.getImpl();
 					byKey.put(i.key(), t);
 					created.add(i.key());
@@ -300,8 +457,8 @@ public final class JiraSync {
 				} else if (!t.getName().equals(taskName(i))) {
 					ops.setField(model, Ops.taskNode(p.project(), t.getUniqueId()), "Field.name", taskName(i));
 				}
-				touched.add(t.getUniqueId());
 			}
+			for (Dto.JiraIssue i : issues) touched.add(byKey.get(i.key()).getUniqueId());
 			// 2. the order links give («is blocked by», «depends on», «is needed by»…, D-56) becomes
 			// finish-to-start, once every task exists (ids are row numbers). A task already in the plan
 			// can be the one that waits. Links the engine would refuse (a loop, a phase and its own
@@ -339,12 +496,13 @@ public final class JiraSync {
 				}
 				keepAssignee(model, n, t, i);
 				// a new task always gets it: 8 h equals the default duration, but is no longer "estimated" (1 day?)
-				if (i.estimateHours() != null
+				if (i.estimateHours() != null && !t.isWbsParent()
 						&& (created.contains(i.key()) || Math.abs(Duration.millis(t.getDuration()) / HOUR - hours(i.estimateHours())) > 0.01))
-					ops.setField(model, n, "Field.duration", hours(i.estimateHours()) + "h");
+					ops.setField(model, n, "Field.duration", hoursText(hours(i.estimateHours())));
 				if (i.dueDate() != null && t.getDeadline() != i.dueDate()) ops.setField(model, n, "Field.deadline", i.dueDate());
 				// new tasks only: the plan's own dates for tasks already in it stay as they are
-				if (req.startNotBefore() != null && created.contains(i.key())) ops.setField(model, n, "Field.start", req.startNotBefore());
+				if (req.startNotBefore() != null && created.contains(i.key()) && !t.isWbsParent())
+					ops.setField(model, n, "Field.start", Math.max(req.startNotBefore(), sectionStart.getOrDefault(into.get(i.key()), Long.MIN_VALUE)));
 				// where the issue stands in Jira (D-44): done is 100 %, time logged gives logged ÷ (logged + remaining)
 				Double pct = Boolean.TRUE.equals(req.progress()) && !t.isWbsParent() ? percentFrom(i) : null;
 				if (pct != null && Math.abs(pct - t.getPercentComplete()) > 0.005) ops.setField(model, n, "Field.percentComplete", pct);
@@ -355,6 +513,9 @@ public final class JiraSync {
 				gone.add(Ops.taskNode(p.project(), uid));
 				touched.remove(uid);
 			}
+			// sub-tasks go with their section when both left (D-59)
+			List<Node> all = List.copyOf(gone);
+			gone.removeIf(n -> all.stream().anyMatch(o -> o != n && inside((NormalTask) n.getImpl(), (NormalTask) o.getImpl())));
 			if (!gone.isEmpty()) model.remove(gone, NodeModel.NORMAL);
 			p.setFocus(touched);
 			p.project().setGroupDirty(true);
@@ -478,7 +639,7 @@ public final class JiraSync {
 
 	/** hours as the engine parses them: its number format follows the system language (1,5 in Spanish) */
 	static String hoursText(double h) {
-		double r = Math.round(h * 10) / 10.0;
+		double r = Math.round(h * 100) / 100.0;
 		return (r == Math.rint(r) ? String.valueOf((long) r) : java.text.NumberFormat.getNumberInstance().format(r)) + "h";
 	}
 
@@ -512,18 +673,19 @@ public final class JiraSync {
 		return n.replaceAll("[;\\[\\]]", " ").replaceAll("\\s+", " ").trim();
 	}
 
-	/** whole hours, at least one (the engine's duration text) */
-	static long hours(double h) {
-		return Math.max(1, Math.round(h));
+	/** an estimate as a task's length: to the minute or so (sub-tasks of 30 min or 1.5 h, D-59); an estimate of 0 is one hour */
+	static double hours(double h) {
+		return h < 0.005 ? 1 : Math.max(0.01, Math.round(h * 100) / 100.0);
 	}
 
-	private static String assigneeText(Map<String, ResourceImpl> resources, String assignee) {
+	private static String assigneeText(Map<String, ResourceImpl> resources, String assignee, String whose) {
 		String name = resourceName(assignee);
-		return "assigned to " + name + (resources.containsKey(name.toLowerCase(Locale.ROOT)) ? "" : " (new person)");
+		return "assigned to " + name + whose + (resources.containsKey(name.toLowerCase(Locale.ROOT)) ? "" : " (new person)");
 	}
 
 	private static String fmt(double h) {
-		return h == Math.rint(h) ? String.valueOf((long) h) : String.format(Locale.ROOT, "%.1f", h);
+		double r = Math.round(h * 100) / 100.0;
+		return r == Math.rint(r) ? String.valueOf((long) r) : String.valueOf(r);
 	}
 
 	private static boolean isPredecessor(NormalTask pred, NormalTask succ) {

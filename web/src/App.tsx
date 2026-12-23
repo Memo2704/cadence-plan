@@ -9,6 +9,7 @@ import { Tooltips } from './components/Tooltips';
 import { CompareView } from './components/CompareView';
 import { AdoptDialog, ConfirmCloseDialog, DiscardScenarioDialog, ProjectInfoDialog, ScenarioDialog } from './components/Dialogs';
 import { JiraImportDialog, JiraRefreshDialog, SettingsDialog } from './components/Integrations';
+import { EffortDialog } from './components/EffortDialog';
 import { InsertPlanDialog } from './components/InsertPlan';
 import { JIRA_KEY, JiraView } from './components/JiraView';
 import { Portfolio } from './components/Portfolio';
@@ -19,7 +20,7 @@ import { RiskView } from './components/RiskView';
 import { TeamView } from './components/TeamView';
 import { ITEMS, type Section, Sidebar } from './components/Sidebar';
 import { type Command, CommandPalette } from './components/CommandPalette';
-import { formatDate } from './time';
+import { formatDate, manDays } from './time';
 
 type Theme = 'light' | 'dark';
 
@@ -54,6 +55,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [jiraOpen, setJiraOpen] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
+  const [effortOpen, setEffortOpen] = useState(false);
   /** Import from Jira opened from the Jira section, with these tickets */
   const [jiraImportJql, setJiraImportJql] = useState<string | undefined>(undefined);
   const [jiraImportMode, setJiraImportMode] = useState<'epic' | 'jql' | undefined>(undefined);
@@ -267,6 +269,8 @@ export function App() {
       }
     });
 
+  /** top rows only: a phase already carries the work of what it holds */
+  const planWork = snapshot?.tasks.reduce((s, t) => (t.parentUid == null ? s + t.workHours : s), 0) ?? 0;
   const openTask = (uid: number) => {
     if (!snapshot) return;
     setSnapshot({ ...snapshot, focus: [uid] });
@@ -297,6 +301,7 @@ export function App() {
       act({ id: 'baseline', label: 'Save baseline', icon: 'target', keywords: 'baseline approved plan', run: () => mutate(() => api.saveBaseline(id)) });
       act({ id: 'scenario', label: 'New scenario…', icon: 'compare', keywords: 'what if copy', run: () => setScenarioOpen(true) });
       act({ id: 'insert-plan', label: 'Insert another plan…', icon: 'upload', keywords: 'pod merge import subproject copy tasks', run: () => setInsertOpen(true) });
+      act({ id: 'effort', label: 'Effort in man-days, by section…', icon: 'users', keywords: 'man days person days work total phase estimate', run: () => setEffortOpen(true) });
       act({ id: 'report', label: 'Print or export to PDF…', icon: 'file', keywords: 'report pdf print', run: () => setReportOpen(true) });
       act({ id: 'info', label: 'Project information…', icon: 'pencil', keywords: 'start date status date manager notes', run: () => setInfoOpen(true) });
       act({ id: 'recalc', label: 'Recalculate the schedule', icon: 'refresh', run: () => mutate(() => api.recalculate(id)) });
@@ -361,7 +366,11 @@ export function App() {
                 <button className="link-btn" onClick={() => setInfoOpen(true)} title="The plan's start and finish. Click to see or change the project information: start date, status date, manager and notes.">
                   {formatDate(snapshot.project.start)} → {formatDate(snapshot.project.finish)}
                 </button>{' '}
-                · {snapshot.tasks.length} tasks · {snapshot.project.file ?? 'not saved'}
+                · {snapshot.tasks.length} tasks ·{' '}
+                <button className="link-btn" onClick={() => setEffortOpen(true)} title="The plan's total effort. Click to see it by section and copy it.">
+                  {manDays(planWork, snapshot.project.hoursPerDay)} man-days
+                </button>{' '}
+                · {snapshot.project.file ?? 'not saved'}
                 {snapshot.project.dirty && (
                   <span className="dot" title="There are unsaved changes. A recovery copy is kept every minute, but use Save to keep them." aria-label="Unsaved changes" />
                 )}
@@ -579,6 +588,7 @@ export function App() {
           }}
         />
       )}
+      {effortOpen && snapshot && <EffortDialog snapshot={snapshot} onOpenTask={openTask} onClose={() => setEffortOpen(false)} />}
       {insertOpen && snapshot && (
         <InsertPlanDialog
           snapshot={snapshot}

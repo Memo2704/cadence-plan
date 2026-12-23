@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, type AiModel, type AiProvider, type IntegrationSettings, type JiraEpic, type JiraImportBody, type JiraIssue, type JiraPreviewItem, type JiraProgressItem, type Snapshot } from '../api';
 import { Actions, Modal } from './Dialogs';
-import { DAY, formatDate, toInputDate } from '../time';
+import { DAY, formatDate, manDays, toInputDate } from '../time';
 
 type Run = (job: () => Promise<unknown>) => Promise<boolean>;
 
@@ -426,12 +426,45 @@ export function JiraImportDialog(props: {
     return c;
   }, [items, checked]);
 
+  /** sub-tasks by their parent's key, when both are in the list: the parent becomes a section (D-59) */
+  const subtasks = useMemo(() => {
+    const m = new Map<string, JiraPreviewItem[]>();
+    const keys = new Set(items?.map((i) => i.issue.key));
+    items?.forEach((i) => {
+      const p = i.issue.parentKey;
+      if (p && keys.has(p)) m.set(p, [...(m.get(p) ?? []), i]);
+    });
+    return m;
+  }, [items]);
+  /** the sub-tasks an issue will hold in the plan: the checked ones and those already there */
+  const holds = (i: JiraPreviewItem) => (subtasks.get(i.issue.key) ?? []).filter((s) => s.taskUid != null || checked.has(s.issue.key));
+  const estimate = (i: JiraPreviewItem): number | null => {
+    const inside = holds(i).filter((s) => s.issue.estimateHours != null);
+    if (holds(i).length === 0) return i.issue.estimateHours;
+    return inside.length ? inside.reduce((s, x) => s + x.issue.estimateHours!, 0) : null;
+  };
+
+  /** a task goes with its sub-tasks; a sub-task needs its parent there to go inside it */
   const toggle = (key: string) => {
     const next = new Set(checked);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
+    const on = !next.has(key);
+    const item = items?.find((i) => i.issue.key === key);
+    if (on) next.add(key);
+    else next.delete(key);
+    subtasks.get(key)?.forEach((s) => (on ? s.action !== 'same' && next.add(s.issue.key) : next.delete(s.issue.key)));
+    const parent = on && item?.issue.parentKey ? items?.find((i) => i.issue.key === item.issue.parentKey) : undefined;
+    if (parent && parent.action !== 'same') next.add(parent.issue.key);
     setChecked(next);
   };
+  /** what the checked issues add up to: sections count through their sub-tasks */
+  const effort = useMemo(() => {
+    const leaves = items?.filter((i) => checked.has(i.issue.key) && holds(i).length === 0) ?? [];
+    return {
+      hours: leaves.reduce((s, i) => s + (i.issue.estimateHours ?? 0), 0),
+      without: leaves.filter((i) => i.issue.estimateHours == null).length,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, checked, subtasks]);
   const all = items != null && items.length > 0 && items.every((i) => checked.has(i.issue.key));
   const where = !epic
     ? ''
@@ -491,7 +524,8 @@ export function JiraImportDialog(props: {
       <p className="muted small">
         Read only: Jira is queried and tasks are created or updated in this plan. Each task carries its issue's type and key («[Bug] WEB-12 · …»),
         so importing again updates instead of duplicating. Links such as «blocks», «depends on» or «is needed by» become predecessors, and a person you changed
-        in the plan stays unless Jira reassigns the issue. A single Ctrl+Z undoes it all.
+        in the plan stays unless Jira reassigns the issue. A task with sub-tasks becomes a section with them inside: each one keeps its estimate, and the
+        ones without share what is left of the task's. A single Ctrl+Z undoes it all.
       </p>
       {mode === 'epic' ? (
         <div className="jira-query">
@@ -600,10 +634,14 @@ export function JiraImportDialog(props: {
               </tr>
             </thead>
             <tbody>
-              {items.map((i) => (
-                <tr key={i.issue.key} className={checked.has(i.issue.key) ? '' : 'unchecked'}>
+              {items.map((i) => {
+                const section = holds(i).length > 0;
+                const nested = !!i.issue.parentKey && subtasks.has(i.issue.parentKey);
+                const est = estimate(i);
+                return (
+                <tr key={i.issue.key} className={`${checked.has(i.issue.key) ? '' : 'unchecked'}${section ? ' section' : ''}${nested ? ' nested' : ''}`}>
                   <td className="num">
-                    <input type="checkbox" checked={checked.has(i.issue.key)} onChange={() => toggle(i.issue.key)} aria-label={`Importar ${i.issue.key}`} />
+                    <input type="checkbox" checked={checked.has(i.issue.key)} onChange={() => toggle(i.issue.key)} aria-label={`Import ${i.issue.key}${nested ? `, sub-task of ${i.issue.parentKey}` : ''}`} />
                   </td>
                   <td className="jira-issue">
                     <div className="ellipsis" title={`${i.issue.key} · ${i.issue.summary}${i.issue.status ? ` (${i.issue.status})` : ''}`}>
@@ -615,13 +653,16 @@ export function JiraImportDialog(props: {
                         .join(' · ')}
                     </div>
                   </td>
-                  <td className="nowrap">{i.issue.assignee ?? <span className="muted">—</span>}</td>
-                  <td className="right nowrap">{i.issue.estimateHours == null ? <span className="muted">—</span> : `${Math.round(i.issue.estimateHours * 10) / 10} h`}</td>
+                  <td className="nowrap">{(!section && i.issue.assignee) || <span className="muted">—</span>}</td>
+                  <td className="right nowrap" title={section ? 'The sum of its sub-tasks' : undefined}>
+                    {est == null ? <span className="muted">—</span> : `${Math.round(est * 100) / 100} h`}
+                  </td>
                   <td>
                     <span className={`pill ${i.action === 'new' ? 'added' : i.action === 'update' ? 'changed' : ''}`}>{ACTION[i.action]}</span>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -652,6 +693,12 @@ export function JiraImportDialog(props: {
         </section>
       )}
 
+      {items && items.length > 0 && checked.size > 0 && (
+        <p className="muted small" role="status">
+          Checked: {manDays(effort.hours, props.snapshot.project.hoursPerDay)} man-days ({hText(effort.hours)}) estimated in Jira
+          {effort.without > 0 && `, and ${effort.without} ${effort.without === 1 ? 'issue' : 'issues'} without an estimate (a new one gets 1 day)`}.
+        </p>
+      )}
       {items && items.length > 0 && (
         <div className="jira-options">
           {mode === 'epic' ? (

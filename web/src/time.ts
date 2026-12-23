@@ -42,6 +42,8 @@ export function withDay(original: number, inputDate: string) {
 }
 
 export const hours = (h: number) => `${(Math.round(h * 10) / 10).toLocaleString('en-GB')} h`;
+/** work as man-days of the plan's working day: «12.5» */
+export const manDays = (h: number, hoursPerDay: number) => (Math.round((h / (hoursPerDay || 8)) * 10) / 10).toLocaleString('en-GB');
 export const money = (v: number) =>
   v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const percent = (v: number) => `${Math.round(v * 100)} %`;

@@ -339,6 +339,8 @@ export interface JiraIssue {
   blockedBy: string[];
   /** issues that go after it: «blocks», «is needed by», «is required by»… (D-56) */
   blocks?: string[] | null;
+  /** for a sub-task, the issue it belongs to (D-59) */
+  parentKey?: string | null;
   url: string;
   /** Jira's status category: new | indeterminate | done */
   statusCategory?: string | null;

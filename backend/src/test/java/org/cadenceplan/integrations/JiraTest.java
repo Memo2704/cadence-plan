@@ -369,7 +369,7 @@ public class JiraTest {
 	}
 
 	private static Dto.JiraIssue jira(String category, Double spent, Double remaining, Double estimate) {
-		return new Dto.JiraIssue("X-1", "x", null, null, null, estimate, null, List.of(), null, category, spent, remaining, null, null, null, null);
+		return new Dto.JiraIssue("X-1", "x", null, null, null, estimate, null, List.of(), null, category, spent, remaining, null, null, null, null, null);
 	}
 
 	private static String progress(String key, String assignee, String status, String category, int spent, int remaining) {
@@ -649,5 +649,201 @@ public class JiraTest {
 		assertEquals("WEB-12", JiraSync.keyOf("[WEB-12] Crash"));
 		assertEquals("WEB-3", JiraSync.keyOf("[Sub-task] WEB-3 · x"));
 		assertNull(JiraSync.keyOf("[API] Login"));
+	}
+
+	private static String sub(String key, String parent, String assignee, Integer estimate) {
+		return "{\"key\":\"" + key + "\",\"fields\":{\"summary\":\"Part " + key + "\",\"issuetype\":{\"name\":\"Sub-task\",\"subtask\":true},"
+				+ "\"parent\":{\"key\":\"" + parent + "\"},\"status\":{\"name\":\"To Do\"},\"assignee\":"
+				+ (assignee == null ? "null" : "{\"displayName\":\"" + assignee + "\"}") + ",\"timeoriginalestimate\":" + estimate + ",\"issuelinks\":[]}}";
+	}
+
+	/** An epic as Data Center gives it: its stories by "Epic Link", and their sub-tasks only by their own parent. */
+	private void epicWithSubtasks(String stories, String... subtasks) {
+		searchByJql = jql -> {
+			if (jql.startsWith("key in (WEB-200)")) return issues(issue("WEB-200", "Search", null, null, null, null));
+			if (jql.equals("\"Epic Link\" = WEB-200")) return stories;
+			if (jql.startsWith("parent in (")) {
+				if (jql.contains("ORDER BY")) return null; // no Rank field in this Jira
+				List<String> keys = List.of(jql.substring(11, jql.indexOf(')')).split(","));
+				return issues(java.util.Arrays.stream(subtasks).filter(t -> keys.stream().anyMatch(k -> t.contains("\"parent\":{\"key\":\"" + k + "\"}")))
+						.toArray(String[]::new));
+			}
+			return jql.startsWith("parent = ") && !jql.contains("ORDER BY") ? issues() : null;
+		};
+	}
+
+	/** the length of a task in working hours */
+	private static double length(Dto.Snapshot s, String key) {
+		return com.projity.datatype.Duration.millis(task(s, key).duration()) / 3_600_000.0;
+	}
+
+	/**
+	 * D-59: an epic's tasks come with their sub-tasks inside. A sub-task keeps its own estimate; the
+	 * ones without share what is left of the parent's, so the section adds up to it.
+	 */
+	@Test
+	public void importsSubtasksInsideTheirParentWithEstimates() {
+		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
+				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
+		Dto.Snapshot base = ops.snapshot(id);
+		epicWithSubtasks(issues(
+				issue("WEB-201", "Only the parent is estimated", "Juan Pérez", 16 * 3600, null, null),
+				issue("WEB-202", "Sub-tasks estimated", "Juan Pérez", 40 * 3600, null, "WEB-201"),
+				issue("WEB-203", "Some estimated", null, 10 * 3600, null, null),
+				issue("WEB-204", "No sub-tasks", null, 8 * 3600, null, null),
+				issue("WEB-205", "Nothing estimated", null, null, null, null)),
+				sub("WEB-211", "WEB-201", null, null), sub("WEB-212", "WEB-201", "Pérez, Ana", null), sub("WEB-213", "WEB-201", null, null),
+				sub("WEB-221", "WEB-202", "Pérez, Ana", 5400), sub("WEB-222", "WEB-202", "Juan Pérez", 6 * 3600),
+				sub("WEB-231", "WEB-203", null, 4 * 3600), sub("WEB-232", "WEB-203", null, null), sub("WEB-233", "WEB-203", null, null),
+				sub("WEB-251", "WEB-205", null, null));
+		JiraClient.Epic e = new JiraClient(settings).epic("WEB-200");
+		assertEquals("5 tasks and their 9 sub-tasks", 14, e.children().size());
+		assertTrue("asked for in one query", requests.stream().filter(r -> r.contains("parent+in+%28WEB-201%2CWEB-202%2CWEB-203%2CWEB-204%2CWEB-205%29")).count() <= 2);
+
+		Dto.JiraEpic preview = sync.epicPreview(id, e.epic(), e.children());
+		assertEquals("each sub-task right after its parent",
+				List.of("WEB-201", "WEB-211", "WEB-212", "WEB-213", "WEB-202", "WEB-221", "WEB-222", "WEB-203", "WEB-231", "WEB-232", "WEB-233",
+						"WEB-204", "WEB-205", "WEB-251"),
+				preview.items().stream().map(i -> i.issue().key()).toList());
+		java.util.Map<String, Dto.JiraPreviewItem> by = new java.util.HashMap<>();
+		for (Dto.JiraPreviewItem i : preview.items()) by.put(i.issue().key(), i);
+		assertEquals(List.of("a section with its 3 sub-tasks"), by.get("WEB-201").changes());
+		assertTrue(by.get("WEB-211").changes().toString(), by.get("WEB-211").changes().contains("duration 6 h (part of WEB-201's 16 h)"));
+		assertTrue(by.get("WEB-211").changes().toString(), by.get("WEB-211").changes().contains("assigned to Juan Pérez, as WEB-201 (new person)"));
+		assertTrue(by.get("WEB-212").changes().toString(), by.get("WEB-212").changes().contains("duration 5 h (part of WEB-201's 16 h)"));
+		assertTrue(by.get("WEB-221").changes().toString(), by.get("WEB-221").changes().contains("duration 1.5 h"));
+		assertTrue(by.get("WEB-202").changes().toString(),
+				by.get("WEB-202").changes().contains("estimated at 40 h, but its sub-tasks add up to 7.5 h: the sub-tasks count"));
+
+		List<Dto.JiraIssue> issues = preview.items().stream().map(Dto.JiraPreviewItem::issue).toList();
+		long day = 86_400_000L, from = Math.floorDiv(base.project().start(), day) * day + 14 * day;
+		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(issues, preview.group(), true, from, null, null, null, true, null));
+		for (String[] pair : new String[][] { { "WEB-211", "WEB-201" }, { "WEB-213", "WEB-201" }, { "WEB-221", "WEB-202" }, { "WEB-233", "WEB-203" }, { "WEB-251", "WEB-205" } })
+			assertEquals(pair[0] + " inside " + pair[1], Long.valueOf(task(s, pair[1]).uid()), task(s, pair[0]).parentUid());
+		assertEquals(Long.valueOf(task(s, "WEB-200").uid()), task(s, "WEB-201").parentUid());
+		assertTrue(task(s, "WEB-201").summary());
+		assertFalse(task(s, "WEB-204").summary());
+		assertEquals("[Sub-task] WEB-211 · Part WEB-211", task(s, "WEB-211").name());
+		assertEquals(6.0, length(s, "WEB-211"), 0.001);
+		assertEquals(5.0, length(s, "WEB-212"), 0.001);
+		assertEquals(5.0, length(s, "WEB-213"), 0.001);
+		assertEquals("its own estimate, to the minute", 1.5, length(s, "WEB-221"), 0.001);
+		assertEquals(6.0, length(s, "WEB-222"), 0.001);
+		assertEquals("its own", 4.0, length(s, "WEB-231"), 0.001);
+		assertEquals("half of the 6 h left", 3.0, length(s, "WEB-232"), 0.001);
+		assertEquals(3.0, length(s, "WEB-233"), 0.001);
+		assertEquals("nobody estimated it: Jira says nothing, one day as any new task", 8.0, length(s, "WEB-251"), 0.001);
+
+		// people on the sub-tasks only: the section's work is theirs, not counted twice
+		assertTrue(task(s, "WEB-201").resourceNames() == null || task(s, "WEB-201").resourceNames().isBlank());
+		assertEquals("the parent's person", "Juan Pérez", task(s, "WEB-211").resourceNames());
+		assertEquals("its own person", "Ana Pérez", task(s, "WEB-212").resourceNames());
+		assertEquals("adds up to the parent's 16 h", 16.0, task(s, "WEB-201").workHours(), 0.01);
+		assertEquals(7.5, task(s, "WEB-202").workHours(), 0.01);
+		assertTrue("the section waits as its issue does", task(s, "WEB-221").start() >= task(s, "WEB-201").finish());
+		assertTrue(task(s, "WEB-231").start() >= from);
+
+		// nothing changed in Jira: nothing to do, though the shares were worked out again
+		Dto.JiraEpic again = sync.epicPreview(id, e.epic(), e.children());
+		assertTrue(again.items().toString(), again.items().stream().allMatch(i -> i.action().equals("same")));
+		assertTrue("sub-tasks are part of the epic", again.gone().isEmpty());
+
+		ops.undo(id);
+		assertEquals("one undo step", base.tasks().size(), ops.snapshot(id).tasks().size());
+		assertEquals(base.resources().size(), ops.snapshot(id).resources().size());
+		assertEquals(s.tasks().size(), ops.redo(id).tasks().size());
+
+		// later in Jira: WEB-222 deleted and WEB-203 moved to another epic with its sub-tasks
+		epicWithSubtasks(issues(issue("WEB-201", "Only the parent is estimated", "Juan Pérez", 16 * 3600, null, null),
+				issue("WEB-202", "Sub-tasks estimated", "Juan Pérez", 40 * 3600, null, "WEB-201")),
+				sub("WEB-211", "WEB-201", null, null), sub("WEB-212", "WEB-201", "Pérez, Ana", null),
+				sub("WEB-221", "WEB-202", "Pérez, Ana", 5400));
+		JiraClient.Epic later = new JiraClient(settings).epic("WEB-200");
+		Dto.JiraEpic changed = sync.epicPreview(id, later.epic(), later.children());
+		assertTrue(changed.gone().stream().map(Dto.JiraEpicGone::key).toList().containsAll(List.of("WEB-213", "WEB-222", "WEB-203", "WEB-231")));
+		s = sync.apply(id, new Dto.JiraImport(changed.items().stream().map(Dto.JiraPreviewItem::issue).toList(), null, true, null,
+				task(ops.snapshot(id), "WEB-200").uid(), "WEB-200", false, true, changed.gone().stream().map(Dto.JiraEpicGone::taskUid).toList()));
+		assertEquals("shared between the two left", 8.0, length(s, "WEB-211"), 0.001);
+		assertEquals(8.0, length(s, "WEB-212"), 0.001);
+		assertTrue(s.tasks().stream().noneMatch(t -> List.of("WEB-203", "WEB-231", "WEB-222").contains(String.valueOf(JiraSync.keyOf(t.name())))));
+		ops.undo(id);
+		assertEquals(6.0, length(ops.snapshot(id), "WEB-211"), 0.001);
+		assertNotNull(task(ops.snapshot(id), "WEB-231"));
+		assertTrue("Jira is only read", requests.stream().allMatch(r -> r.startsWith("GET ")));
+	}
+
+	/**
+	 * D-59, a plan imported before: the task is in the plan alone, with its estimate and its person,
+	 * and one sub-task next to it. Bringing the epic again makes it a section with its sub-tasks.
+	 */
+	@Test
+	public void aTaskImportedBeforeBecomesASectionWithItsSubtasks() {
+		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
+				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
+		epicWithSubtasks(issues(issue("WEB-201", "Filters", "Juan Pérez", 24 * 3600, null, null), issue("WEB-204", "Ranking", null, 8 * 3600, null, "WEB-201")));
+		long day = 86_400_000L, from = Math.floorDiv(ops.snapshot(id).project().start(), day) * day + 14 * day;
+		Dto.JiraEpic first = sync.epicPreview(id, new JiraClient(settings).epic("WEB-200").epic(), new JiraClient(settings).epic("WEB-200").children());
+		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(first.items().stream().map(Dto.JiraPreviewItem::issue).toList(), first.group(), true, from,
+				null, null, null, null, null));
+		assertEquals(24.0, task(s, "WEB-201").workHours(), 0.01);
+		s = ops.updateTask(id, task(s, "WEB-201").uid(), Map.of("start", from + 14 * day));
+		long moved = Math.floorDiv(task(s, "WEB-201").start(), day) * day;
+		long epicUid = task(s, "WEB-200").uid();
+		s = ops.addTask(id, "[Sub-task] WEB-212 · Part WEB-212", epicUid, null);
+		s = ops.updateTask(id, task(s, "WEB-212").uid(), Map.of("notes", "kept by hand"));
+
+		epicWithSubtasks(issues(issue("WEB-201", "Filters", "Juan Pérez", 24 * 3600, null, null), issue("WEB-204", "Ranking", null, 8 * 3600, null, "WEB-201")),
+				sub("WEB-211", "WEB-201", null, 8 * 3600), sub("WEB-212", "WEB-201", null, null));
+		JiraClient.Epic e = new JiraClient(settings).epic("WEB-200");
+		Dto.JiraEpic preview = sync.epicPreview(id, e.epic(), e.children());
+		Dto.JiraPreviewItem parent = preview.items().get(0), flat = preview.items().get(2);
+		assertEquals("update", parent.action());
+		assertEquals(List.of("becomes a section with its 2 sub-tasks, no longer assigned to Juan Pérez itself"), parent.changes());
+		assertTrue(flat.changes().toString(), flat.changes().contains("moves inside WEB-201"));
+
+		Dto.Snapshot before = ops.snapshot(id);
+		s = sync.apply(id, new Dto.JiraImport(preview.items().stream().map(Dto.JiraPreviewItem::issue).toList(), null, true, from, epicUid, null, false, true, null));
+		Dto.Task section = task(s, "WEB-201");
+		assertTrue(section.summary());
+		assertEquals(Long.valueOf(section.uid()), task(s, "WEB-211").parentUid());
+		assertEquals(Long.valueOf(section.uid()), task(s, "WEB-212").parentUid());
+		assertEquals("moved, not created again", "kept by hand", task(s, "WEB-212").notes());
+		assertEquals("what WEB-211 leaves of the 24 h", 16.0, length(s, "WEB-212"), 0.001);
+		assertEquals("the same work as before, on the sub-tasks", 24.0, section.workHours(), 0.01);
+		assertEquals(24.0, s.resources().stream().filter(r -> r.name().equals("Juan Pérez")).findFirst().orElseThrow().workHours(), 0.01);
+		assertTrue("the new one starts where the task was, not at the epic's start", task(s, "WEB-211").start() >= moved);
+		assertTrue("what waited for the task waits for the section", task(s, "WEB-204").start() >= section.finish());
+		assertTrue(sync.epicPreview(id, e.epic(), e.children()).items().stream().allMatch(i -> i.action().equals("same")));
+
+		Dto.Snapshot undone = ops.undo(id);
+		assertEquals(before.tasks().size(), undone.tasks().size());
+		assertEquals("Juan Pérez", task(undone, "WEB-201").resourceNames());
+		assertEquals(24.0, length(undone, "WEB-201"), 0.001);
+		assertEquals(s.tasks().size(), ops.redo(id).tasks().size());
+	}
+
+	/** D-59: a query that brings only some sub-tasks does not turn a task of the plan into a section; a story's own sub-tasks share its estimate. */
+	@Test
+	public void subtasksWithoutTheirParentInTheImport() {
+		String id = engine.open(java.nio.file.Paths.get(System.getProperty("cadence.root", ".."))
+				.resolve("openproj_build/resources/samples/New Product.pod").toAbsolutePath()).id();
+		issuesJson = issues(issue("WEB-201", "Filters", null, 24 * 3600, null, null));
+		sync.apply(id, new Dto.JiraImport(new JiraClient(settings).search("key = WEB-201", 50), "Jira", true, null, null, null, null, null, null));
+		issuesJson = issues(sub("WEB-211", "WEB-201", null, 8 * 3600));
+		List<Dto.JiraIssue> mine = new JiraClient(settings).search("assignee = currentUser()", 50);
+		assertEquals("WEB-201", mine.get(0).parentKey());
+		Dto.Snapshot s = sync.apply(id, new Dto.JiraImport(mine, "Jira", true, null, null, null, null, null, null));
+		assertFalse(task(s, "WEB-201").summary());
+		assertEquals(task(s, "WEB-201").parentUid(), task(s, "WEB-211").parentUid());
+
+		// a story's key instead of an epic's: its sub-tasks go straight into the phase
+		searchByJql = jql -> jql.startsWith("key in (WEB-300)") ? issues(issue("WEB-300", "Export", null, 9 * 3600, null, null))
+				: jql.startsWith("parent = WEB-300") ? issues(sub("WEB-301", "WEB-300", null, null), sub("WEB-302", "WEB-300", null, 3 * 3600)) : null;
+		JiraClient.Epic story = new JiraClient(settings).epic("WEB-300");
+		Dto.JiraEpic preview = sync.epicPreview(id, story.epic(), story.children());
+		s = sync.apply(id, new Dto.JiraImport(preview.items().stream().map(Dto.JiraPreviewItem::issue).toList(), preview.group(), true, null, null, null, null, null, null));
+		assertEquals(Long.valueOf(task(s, "WEB-300").uid()), task(s, "WEB-301").parentUid());
+		assertEquals(6.0, length(s, "WEB-301"), 0.001);
+		assertEquals(3.0, length(s, "WEB-302"), 0.001);
 	}
 }

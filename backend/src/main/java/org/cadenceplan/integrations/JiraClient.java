@@ -30,7 +30,7 @@ import org.cadenceplan.engine.EngineException;
  * </ul>
  */
 public final class JiraClient {
-	static final String FIELDS = "summary,issuetype,status,assignee,timeoriginalestimate,timeestimate,timespent,duedate,issuelinks,resolutiondate";
+	static final String FIELDS = "summary,issuetype,status,assignee,timeoriginalestimate,timeestimate,timespent,duedate,issuelinks,resolutiondate,parent";
 	/** keys per query: keeps the URL short */
 	private static final int KEYS_PER_QUERY = 50;
 	private static final int PAGE = 100;
@@ -134,7 +134,7 @@ public final class JiraClient {
 		return out;
 	}
 
-	/** An issue (usually an epic) and the issues under it, in Jira's order. */
+	/** An issue (usually an epic) and the issues under it, in Jira's order; their sub-tasks too (D-59). */
 	public record Epic(Dto.JiraIssue epic, List<Dto.JiraIssue> children) {
 	}
 
@@ -154,12 +154,37 @@ public final class JiraClient {
 			try {
 				List<Dto.JiraIssue> children = search(jql, MAX);
 				children.removeIf(i -> i.key().equals(k));
-				if (!children.isEmpty()) return new Epic(found.get(0), children);
+				if (!children.isEmpty()) return new Epic(found.get(0), withSubtasks(children));
 			} catch (Http.Status e) {
 				if (e.status != 400) throw e;
 			}
 		}
 		return new Epic(found.get(0), List.of());
+	}
+
+	/**
+	 * These issues plus their sub-tasks (D-59), which neither "parent = epic" nor "Epic Link" lists:
+	 * a sub-task only knows its own parent. Asked for with {@code parent in (...)}, GET like the rest.
+	 */
+	private List<Dto.JiraIssue> withSubtasks(List<Dto.JiraIssue> children) {
+		java.util.LinkedHashMap<String, Dto.JiraIssue> all = new java.util.LinkedHashMap<>();
+		List<String> parents = new ArrayList<>();
+		for (Dto.JiraIssue c : children) {
+			all.put(c.key(), c);
+			if (c.parentKey() == null) parents.add(c.key()); // a sub-task has no sub-tasks
+		}
+		for (int from = 0; from < parents.size(); from += KEYS_PER_QUERY) {
+			String in = "parent in (" + String.join(",", parents.subList(from, Math.min(parents.size(), from + KEYS_PER_QUERY))) + ")";
+			for (String jql : List.of(in + " ORDER BY Rank", in)) {
+				try {
+					for (Dto.JiraIssue s : search(jql, MAX)) if (s.parentKey() != null) all.putIfAbsent(s.key(), s);
+					break;
+				} catch (Http.Status e) {
+					if (e.status != 400) throw e; // no Rank to sort by: ask again without it
+				}
+			}
+		}
+		return new ArrayList<>(all.values());
 	}
 
 	/** The issue key in what the user pasted: the key itself or a link (the last key in it: hosts can look like keys). */
@@ -225,7 +250,13 @@ public final class JiraClient {
 				blockedBy, base + "/browse/" + key, text(f.path("status").path("statusCategory").path("key")),
 				seconds(f.path("timespent")), seconds(f.path("timeestimate")),
 				startField == null ? null : day(f.path(startField)), day(f.path(endField == null ? "duedate" : endField)),
-				day(f.path("resolutiondate")), blocks);
+				day(f.path("resolutiondate")), blocks, parentKey(f));
+	}
+
+	/** A sub-task's parent, or null. Cloud also gives an epic as «parent» of its issues: only sub-tasks count. */
+	private static String parentKey(JsonNode fields) {
+		if (!fields.path("issuetype").path("subtask").asBoolean(true)) return null;
+		return text(fields.path("parent").path("key"));
 	}
 
 	/**

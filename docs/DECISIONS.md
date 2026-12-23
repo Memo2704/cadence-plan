@@ -440,3 +440,25 @@ Cada decisión indica el contexto, la opción elegida y su consecuencia. Ante am
 - **People:** matched by name without case, accents or extra spaces; they keep this plan's calendar. People the plan does not have are added (optional) with their maximum units and their own days off and special hours from the file; unchecked, their tasks stay without them.
 - **Dates:** «Tasks start on» defaults to the file's start or, inside a task, that task's start. Tasks without links and without a constraint start no earlier than that day; constraint dates and deadlines move by the same number of calendar days.
 - Covered by `PlanInsertTest` (a new phase, a task that becomes the phase, people matched and added with a day off, moved dates, one undo step).
+
+## D-59 · Sub-tasks inside their task, and effort in man-days
+
+**Sub-tasks of an epic's tasks**
+
+- **Problem:** importing an epic brought its tasks but not their sub-tasks. Jira lists neither with «parent = epic» nor with «Epic Link» the sub-tasks of the epic's tasks: a sub-task only knows its own parent.
+- **Asked for apart:** after the epic's issues, `parent in (…)` for all of them, 50 keys per query, GET like everything else (D-26). `JiraIssue.parentKey` carries the parent; Cloud also gives an epic as «parent» of its tasks, so only issues whose type is a sub-task have it.
+- **In the plan:** the task becomes a section and its sub-tasks go inside. As with an epic's placeholder (D-42), a section has no people or duration of its own, or its work would count twice; its progress comes from its sub-tasks too.
+- **Estimates:** a sub-task keeps its own. The ones without share equally what the others leave of the task's estimate, in whole hours when there is at least one for each (16 h between three: 6, 5 and 5), so the section adds up to the task's estimate. The odd hours go by key, so another order in Jira proposes nothing. With nothing left to share they stay without an estimate (1 day?), like any issue without one. When every sub-task is estimated and they do not add up to the task's estimate, the sub-tasks count and the preview says so.
+- **People:** a sub-task nobody has goes to the task's assignee, who otherwise would be lost when the task becomes a section. The preview says «as WEB-201». The D-56 rule still holds: a person changed in the plan stays.
+- **Plans imported before:** a task that is in the plan alone becomes a section when its epic is brought again: its person leaves it, and its new sub-tasks start no earlier than it did. A sub-task that sits next to its task (from an earlier flat import) moves inside; one placed anywhere else stays there. A query that brings some sub-tasks without their task does not turn it into a section.
+- **To the minute:** estimates were rounded to whole hours, at least one, so 30 min became 1 h and 1.5 h became 2 h. With sub-tasks that adds up. They now keep two decimals of an hour; tasks imported with a rounded estimate are offered the exact one once.
+- **Preview:** sub-tasks are listed under their task; checking or clearing a task does the same to its sub-tasks, and a checked sub-task brings its task. Below, the man-days of what is checked. In the Jira section, «The plan's epics» leaves out the sections inside an epic: they are checked with it.
+
+**Effort in man-days**
+
+- **Request:** an easier way to get the man-days needed, in total and by section.
+- **What it is:** the engine's work divided by the plan's hours per day. Phases carry the work of what they hold. A task with nobody assigned counts as one person for as long as it lasts, which is what the engine already does (checked on the six samples: no such task has zero work, and every phase equals the sum of its tasks).
+- **Where:** next to the plan's dates in the top bar, always visible. It opens **Effort in man-days** (also Ctrl+K): total, left by % complete and the part with nobody assigned, and a table by main sections, all sections or down to tasks, which can be copied to a spreadsheet (numbers in the browser's format, so a comma-decimal spreadsheet reads them). The **Effort** view has a **Man-days** column, and with several tasks selected the toolbar adds them up, counting once a task inside a selected phase.
+- A plan that hangs from a single phase starts one level down: that phase would only repeat the total.
+
+Covered by `JiraTest` (own, shared and mixed estimates; a plan imported before; an epic that loses tasks; one undo step). `PlanInsertTest` now starts from a Monday: it failed when run on some weekdays.

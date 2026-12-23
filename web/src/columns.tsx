@@ -5,7 +5,7 @@ export type ViewChip = 'entry' | 'effort' | 'tracking' | 'baseline' | 'cost' | '
 
 export const CHIPS: { id: ViewChip; label: string; help: string }[] = [
   { id: 'entry', label: 'Entry', help: "To build the plan: each task's name, duration, dates, predecessors and people." },
-  { id: 'effort', label: 'Effort', help: 'Work in hours next to duration, allocation and task type: what changes when you change the work.' },
+  { id: 'effort', label: 'Effort', help: 'Work in man-days and hours next to duration, allocation and task type: what changes when you change the work.' },
   { id: 'tracking', label: 'Tracking', help: 'To record progress: % complete and actual start and finish dates.' },
   { id: 'baseline', label: 'Baseline', help: 'Compares the current dates with the baseline (the approved plan that was saved) and shows how many days each task is off.' },
   { id: 'cost', label: 'Cost', help: "Each task's cost and work, worked out from its people's rates." },

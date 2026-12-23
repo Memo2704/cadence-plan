@@ -37,7 +37,7 @@ public class PlanInsertTest {
 		return Math.floorDiv(t, DAY) * DAY;
 	}
 
-	/** Build (Design 2d Ana; Code 3d Ana and Luis at 50 % after Design; Release, a milestone after Code) and Docs (1 day? from day 10, deadline day 20). Luis has a day off. */
+	/** Build (Design 2d Ana; Code 3d Ana and Luis at 50 % after Design; Release, a milestone after Code) and Docs (1 day? from day 9, deadline day 18). Luis has a day off. */
 	private record Source(Path file, Dto.Snapshot snapshot, long dayOff) {
 	}
 
@@ -46,7 +46,10 @@ public class PlanInsertTest {
 		ops.addResource(id, "Ana");
 		Dto.Snapshot s = ops.addResource(id, "Luis");
 		long luis = s.resources().stream().filter(r -> r.name().equals("Luis")).findFirst().orElseThrow().uid();
-		long start = day(s.project().start());
+		// from a Monday, whatever day the test runs: the days counted from it are then working days
+		long today = day(s.project().start()), start = today + Math.floorMod(4 - today / DAY, 7) * DAY;
+		s = ops.updateProject(id, Map.of("start", start + 8 * 3_600_000L));
+		assertEquals(start, day(s.project().start()));
 		long dayOff = start + 14 * DAY;
 		calendars.setDays(id, "r" + luis, dayOff, dayOff, "nonworking", null);
 
@@ -59,7 +62,7 @@ public class PlanInsertTest {
 		long release = task(ops.addTask(id, "Release", build, null), "Release").uid();
 		s = ops.updateTask(id, release, Map.of("duration", "0d", "predecessors", String.valueOf(task(s, "Code").id())));
 		long docs = task(ops.addTask(id, "Docs", null, null), "Docs").uid();
-		s = ops.updateTask(id, docs, Map.of("start", start + 10 * DAY, "deadline", start + 20 * DAY));
+		s = ops.updateTask(id, docs, Map.of("start", start + 9 * DAY, "deadline", start + 18 * DAY));
 
 		Path file = Files.createTempFile("cadence-insert-source", ".pod");
 		OpenProject o = engine.find(id);

@@ -5,7 +5,8 @@ import { CHIPS, COLUMNS, type Column, type ViewChip } from '../columns';
 import { sameName, useMe } from '../me';
 import { fold, ROW_H, visibleRows } from '../rows';
 import { makeScale, ZOOMS } from '../scale';
-import { DAY, startOfDay, toInputDate } from '../time';
+import { workOf } from '../effort';
+import { DAY, manDays, startOfDay, toInputDate } from '../time';
 import { AssignDialog, BulkAssignDialog, LinkDialog } from './Dialogs';
 import { cachedJiraDates, JIRA_KEY, loadJiraDates } from './JiraView';
 import { Gantt, type DragKind, type SelectMode } from './Gantt';
@@ -254,7 +255,20 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
     () => makeScale(snapshot.project.start, snapshot.project.finish, ZOOMS[zoom]),
     [snapshot.project.start, snapshot.project.finish, zoom],
   );
-  const columns = chip === 'effort' ? [...COLUMNS.effort, calendarColumn] : COLUMNS[chip];
+  const hoursPerDay = snapshot.project.hoursPerDay;
+  /** man-days right after the name: on a phase, those of everything it holds (D-59) */
+  const manDaysColumn = useMemo<Column>(
+    () => ({
+      id: 'manDays',
+      label: 'Man-days',
+      width: 6,
+      align: 'right',
+      help: `Total effort in days of one person (${hoursPerDay || 8} h). On a phase, that of all its tasks. A task with nobody assigned counts as one person for as long as it lasts.`,
+      render: (t) => (t.milestone && !t.workHours ? '' : manDays(t.workHours, hoursPerDay)),
+    }),
+    [hoursPerDay],
+  );
+  const columns = chip === 'effort' ? [COLUMNS.effort[0], manDaysColumn, ...COLUMNS.effort.slice(1), calendarColumn] : COLUMNS[chip];
 
   useLayoutEffect(() => {
     const el = bodyRef.current;
@@ -427,7 +441,9 @@ export function ProjectView({ snapshot, version, onEdit, onAdd, onDelete, onInde
             <Icon name="users" /> People…
           </button>
           <button className="btn" disabled={!selectedUids.length} onClick={() => onDelete(selectedUids)} title="Deletes the selected tasks (Del). Ctrl+Z undoes it."><Icon name="trash" /> Delete</button>
-          {selectedUids.length > 1 && <span className="muted" role="status">{selectedUids.length} selected</span>}
+          {selectedUids.length > 1 && <span className="muted" role="status" title="Effort of the selected tasks together. A task inside a phase that is also selected counts once.">
+              {selectedUids.length} selected · {manDays(workOf(selectedOrdered, byUid), hoursPerDay)} man-days
+            </span>}
         </div>
         <div className="toolbar-group">
           <span className="muted" title="The Gantt's time scale: from days to quarters.">Scale</span>
